@@ -1,0 +1,12 @@
+{
+  "name": "@invoice-maker/storage",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@invoice-maker/core": "workspace:*"
+  }
+}

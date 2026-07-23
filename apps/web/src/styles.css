@@ -1,0 +1,17 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family:
+    Inter,
+    -apple-system,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  background: #f2f2f0;
+  color: #111;
+}

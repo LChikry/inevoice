@@ -1,0 +1,25 @@
+{
+  "name": "@invoice-maker/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@invoice-maker/core": "workspace:*",
+    "@invoice-maker/pdf": "workspace:*",
+    "@invoice-maker/storage": "workspace:*",
+    "@invoice-maker/templates": "workspace:*",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.4",
+    "vite": "8.1.5"
+  }
+}

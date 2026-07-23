@@ -1,10 +1,13 @@
 import { CURRENCIES, formatMoney } from "@invoice-maker/core";
-import { STORAGE_READY } from "@invoice-maker/storage";
+import { DexieAdapter } from "@invoice-maker/storage";
 import { PDF_READY } from "@invoice-maker/pdf";
 import { tokens } from "@invoice-maker/templates";
 
+const storage = new DexieAdapter();
+void storage;
+
 export function App() {
-  const wired = CURRENCIES.length > 0 && STORAGE_READY && PDF_READY;
+  const wired = CURRENCIES.length > 0 && PDF_READY;
   return (
     <main style={{ padding: tokens.space.lg }}>
       <h1>Invoice Maker</h1>

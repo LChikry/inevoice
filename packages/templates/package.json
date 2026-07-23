@@ -6,13 +6,16 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens": "./src/tokens.ts",
+    "./pdf": "./src/pdf/index.ts",
     "./editor.css": "./src/html/editor.css"
   },
   "dependencies": {
     "@invoice-maker/core": "workspace:*",
+    "@react-pdf/renderer": "4.5.1",
     "react": "19.2.8"
   },
   "devDependencies": {
+    "@react-pdf/types": "2.11.1",
     "@types/react": "19.2.17"
   }
 }

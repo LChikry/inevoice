@@ -1,0 +1,83 @@
+import { Text, View } from "@react-pdf/renderer";
+import { formatMoney, lineAmount, t } from "@invoice-maker/core";
+import { color, font, space } from "../tokens";
+import { PdfMicro, hairlineBottom, hairlineTop, type PdfCtx } from "./common";
+
+/** items/A — Item (title + gray description), Qty, Unit Price, [Tax %], Amount. */
+export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
+  const { invoice, showTax } = ctx;
+  const lang = invoice.language;
+  const currency = invoice.currency;
+
+  // Column widths in pt; the item column flexes.
+  const num = { qty: 40, price: 70, tax: 40, amount: 75 };
+
+  return (
+    <View style={{ marginBottom: space.lg }}>
+      <View
+        style={{
+          flexDirection: "row",
+          columnGap: space.md,
+          paddingVertical: 5,
+          ...hairlineTop,
+          ...hairlineBottom,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <PdfMicro>{t(lang, "item")}</PdfMicro>
+        </View>
+        <View style={{ width: num.qty }}>
+          <PdfMicro style={{ textAlign: "right" }}>{t(lang, "qty")}</PdfMicro>
+        </View>
+        <View style={{ width: num.price }}>
+          <PdfMicro style={{ textAlign: "right" }}>{t(lang, "unitPrice")}</PdfMicro>
+        </View>
+        {showTax ? (
+          <View style={{ width: num.tax }}>
+            <PdfMicro style={{ textAlign: "right" }}>{t(lang, "taxPct")}</PdfMicro>
+          </View>
+        ) : null}
+        <View style={{ width: num.amount }}>
+          <PdfMicro style={{ textAlign: "right" }}>{t(lang, "amount")}</PdfMicro>
+        </View>
+      </View>
+
+      {invoice.items.map((item) => (
+        <View
+          key={item.id}
+          wrap={false}
+          style={{
+            flexDirection: "row",
+            columnGap: space.md,
+            paddingVertical: 7,
+            alignItems: "flex-start",
+            ...hairlineBottom,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: font.size.body, fontWeight: 500 }}>{item.title}</Text>
+            {item.description ? (
+              <Text style={{ fontSize: font.size.small, color: color.muted, marginTop: 1 }}>
+                {item.description}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={{ width: num.qty, fontSize: font.size.body, textAlign: "right" }}>
+            {String(item.qty)}
+          </Text>
+          <Text style={{ width: num.price, fontSize: font.size.body, textAlign: "right" }}>
+            {formatMoney(item.unitPrice, currency).replace(/^[^\d-]+/, "")}
+          </Text>
+          {showTax ? (
+            <Text style={{ width: num.tax, fontSize: font.size.body, textAlign: "right" }}>
+              {item.taxPct ? `${item.taxPct}%` : "—"}
+            </Text>
+          ) : null}
+          <Text style={{ width: num.amount, fontSize: font.size.body, textAlign: "right" }}>
+            {formatMoney(lineAmount(item, currency), currency)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}

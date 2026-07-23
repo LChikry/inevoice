@@ -1,8 +1,23 @@
+import { useState } from "react";
 import type { EditorApi } from "@invoice-maker/templates";
+import { exportInvoicePdf } from "../export/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
 
 export function TopBar({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
+  const [exporting, setExporting] = useState(false);
+
+  const onExport = async () => {
+    setExporting(true);
+    try {
+      await exportInvoicePdf(invoice);
+    } catch (err) {
+      alert(`PDF export failed: ${err instanceof Error ? err.message : err}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <header className="topbar">
       <div className="topbar-title">Invoice Maker</div>
@@ -27,6 +42,15 @@ export function TopBar({ api }: { api: EditorApi }) {
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="topbar-btn"
+          disabled={exporting}
+          onClick={() => void onExport()}
+        >
+          {exporting ? "Exporting…" : "Export PDF"}
+        </button>
 
         {locked ? (
           <button

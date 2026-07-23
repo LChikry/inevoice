@@ -5,9 +5,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./tokens": "./src/tokens.ts"
+    "./tokens": "./src/tokens.ts",
+    "./editor.css": "./src/html/editor.css"
   },
   "dependencies": {
-    "@invoice-maker/core": "workspace:*"
+    "@invoice-maker/core": "workspace:*",
+    "react": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17"
   }
 }

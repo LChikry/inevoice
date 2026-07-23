@@ -1,3 +1,5 @@
+@import "@invoice-maker/templates/editor.css";
+
 *,
 *::before,
 *::after {
@@ -12,6 +14,174 @@ body {
     "Helvetica Neue",
     Arial,
     sans-serif;
-  background: #f2f2f0;
+  background: #ececea;
   color: #111;
+}
+
+.loading {
+  padding: 40px;
+  color: #999;
+}
+
+.editor-root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- top bar ---- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e2e0;
+}
+
+.topbar-title {
+  font-weight: 650;
+  font-size: 14px;
+  letter-spacing: -0.2px;
+}
+
+.topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-btn,
+.topbar-chip,
+.topbar-seg-btn {
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid #d8d8d6;
+  background: #fff;
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.topbar-btn:hover {
+  border-color: #999;
+}
+
+.topbar-seg {
+  display: inline-flex;
+  border: 1px solid #d8d8d6;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.topbar-seg-btn {
+  border: none;
+  border-radius: 0;
+  background: #fff;
+  color: #888;
+}
+
+.topbar-seg-btn.active {
+  background: #111;
+  color: #fff;
+}
+
+.topbar-chip.draft {
+  color: #555;
+}
+
+.topbar-chip.final {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.topbar-picker {
+  position: relative;
+}
+
+.topbar-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 260px;
+  background: #fff;
+  border: 1px solid #d8d8d6;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+.topbar-search {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid #eee;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.topbar-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.topbar-item {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+  align-items: baseline;
+}
+
+.topbar-item:hover {
+  background: #f4f4f2;
+}
+
+.topbar-item.active .code {
+  font-weight: 700;
+}
+
+.topbar-item .code {
+  font-weight: 600;
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.topbar-item .name {
+  color: #777;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- canvas & page ---- */
+
+.canvas {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  padding: 36px 20px 80px;
+  overflow-x: auto;
+}
+
+.a4-page {
+  background: #fff;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 12px 40px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
 }

@@ -1,0 +1,85 @@
+/* Shared chrome for HTML slot variants. Typography/sizing come from tokens
+   via inline styles; this file only covers input resets and affordances. */
+
+.inv-field {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 0;
+  margin: 0;
+  min-width: 1.5em;
+  field-sizing: content;
+  border-radius: 2px;
+}
+
+.inv-field:focus {
+  background: #f4f6f8;
+  box-shadow: 0 0 0 3px #f4f6f8;
+}
+
+.inv-field::placeholder {
+  color: #bbbbbb;
+  opacity: 1;
+}
+
+.inv-field:disabled {
+  cursor: default;
+}
+
+.inv-area {
+  resize: none;
+  overflow: hidden;
+  display: block;
+  width: 100%;
+}
+
+.inv-num {
+  text-align: right;
+}
+
+.inv-datebtn {
+  cursor: pointer;
+  text-align: inherit;
+}
+
+.inv-add {
+  font: inherit;
+  font-size: 8.5pt;
+  color: #999999;
+  background: transparent;
+  border: 1px dashed #dddddd;
+  border-radius: 3px;
+  padding: 1pt 6pt;
+  cursor: pointer;
+}
+
+.inv-add:hover {
+  color: #111111;
+  border-color: #999999;
+}
+
+.inv-row-delete {
+  position: absolute;
+  left: -18pt;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #cccccc;
+  font-size: 10pt;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.inv-item-row:hover .inv-row-delete {
+  opacity: 1;
+}
+
+.inv-row-delete:hover {
+  color: #b00020;
+}

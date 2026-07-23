@@ -49,7 +49,21 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
           {invoice.footer.extra}
         </Text>
       ) : null}
-      {/* Annex index renders here from M5 on. */}
+
+      {invoice.attachments.length > 0 ? (
+        <View style={{ marginTop: space.md, paddingTop: space.sm, ...hairlineTop }}>
+          <PdfMicro style={{ marginBottom: 4 }}>{t(lang, "annexes")}</PdfMicro>
+          <Text style={{ fontSize: font.size.small, color: color.muted, lineHeight: 1.5 }}>
+            {invoice.attachments.map((a, i) => (
+              <Text key={a.id}>
+                {i > 0 ? "    " : ""}
+                <Text style={{ fontWeight: 600, color: color.ink }}>{a.letter}</Text>
+                {` ${a.title || a.fileName}`}
+              </Text>
+            ))}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }

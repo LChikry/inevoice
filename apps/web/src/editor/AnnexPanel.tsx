@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from "react";
+import type { EditorApi } from "@invoice-maker/templates";
+import { firstPageThumbnail } from "./thumbnail";
+
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+
+/** Cache first-page thumbnails by attachment id (data never changes per id). */
+function useThumbnails(ids: string[], blobFor: (id: string) => Blob | undefined) {
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const cache = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      for (const id of ids) {
+        if (cache.current[id]) continue;
+        const blob = blobFor(id);
+        if (!blob) continue;
+        try {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const url = await firstPageThumbnail(bytes);
+          if (cancelled) return;
+          cache.current[id] = url;
+          setThumbs((t) => ({ ...t, [id]: url }));
+        } catch {
+          /* leave placeholder */
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ids, blobFor]);
+
+  return thumbs;
+}
+
+export function AnnexPanel({ api }: { api: EditorApi }) {
+  const { invoice, locked } = api;
+  const attachments = invoice.attachments;
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const thumbs = useThumbnails(
+    attachments.map((a) => a.id),
+    (id) => attachments.find((a) => a.id === id)?.data,
+  );
+
+  const totalBytes = attachments.reduce((n, a) => n + a.data.size, 0);
+  const over = totalBytes > MAX_TOTAL_BYTES;
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files) return;
+    for (const file of Array.from(files)) {
+      if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+        alert(`${file.name} is not a PDF — only PDF annexes are supported.`);
+        continue;
+      }
+      const buf = await file.arrayBuffer();
+      api.addAttachment({
+        title: file.name.replace(/\.pdf$/i, ""),
+        fileName: file.name,
+        data: new Blob([buf], { type: "application/pdf" }),
+      });
+    }
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  return (
+    <aside className="annex-panel">
+      <div className="annex-head">
+        <span className="annex-title">Annexes</span>
+        <span className="annex-count">{attachments.length}</span>
+      </div>
+
+      <div className="annex-list">
+        {attachments.map((a, i) => (
+          <div key={a.id} className="annex-card">
+            <div className="annex-thumb">
+              {thumbs[a.id] ? (
+                <img src={thumbs[a.id]} alt={`Annex ${a.letter}`} />
+              ) : (
+                <span className="annex-thumb-ph">PDF</span>
+              )}
+              <span className="annex-letter">{a.letter}</span>
+            </div>
+            <div className="annex-meta">
+              <input
+                className="annex-name"
+                value={a.title}
+                disabled={locked}
+                placeholder={a.fileName}
+                onChange={(e) => api.patchAttachment(a.id, { title: e.target.value })}
+              />
+              <div className="annex-file">{a.fileName}</div>
+              {!locked && (
+                <div className="annex-actions">
+                  <button
+                    type="button"
+                    disabled={i === 0}
+                    title="Move up"
+                    onClick={() => api.moveAttachment(a.id, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    disabled={i === attachments.length - 1}
+                    title="Move down"
+                    onClick={() => api.moveAttachment(a.id, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="annex-del"
+                    title="Remove annex"
+                    onClick={() => api.removeAttachment(a.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {attachments.length === 0 && (
+          <div className="annex-empty">
+            No annexes yet. Add PDF attachments and cite them from line items.
+          </div>
+        )}
+      </div>
+
+      {over && (
+        <div className="annex-warn">
+          Attachments total {(totalBytes / 1024 / 1024).toFixed(1)} MB — JSON backups embed
+          them as base64 (~33% larger). Consider keeping under 25 MB.
+        </div>
+      )}
+
+      {!locked && (
+        <button
+          type="button"
+          className="annex-add"
+          onClick={() => fileRef.current?.click()}
+        >
+          + annex
+        </button>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        hidden
+        onChange={(e) => void onFiles(e.target.files)}
+      />
+    </aside>
+  );
+}

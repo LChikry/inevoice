@@ -5,6 +5,7 @@ import {
   deriveAcronym,
   dueDateFromTerms,
   newInvoice,
+  relabelAttachments,
   suggestNumber,
   todayISO,
   type Invoice,
@@ -147,6 +148,46 @@ export function useInvoiceEditor(): EditorApi | undefined {
               d.dueDate = dueDateFromTerms(terms.preset, d.issueDate ?? todayISO());
             }
           }
+        }),
+      addAttachment: (a) =>
+        update((d) => {
+          d.attachments.push({
+            id: crypto.randomUUID(),
+            letter: "",
+            title: a.title,
+            fileName: a.fileName,
+            data: a.data,
+          });
+          d.attachments = relabelAttachments(d.attachments);
+        }),
+      patchAttachment: (id, p) =>
+        update((d) => {
+          const a = d.attachments.find((x) => x.id === id);
+          if (a && p.title !== undefined) a.title = p.title;
+        }),
+      removeAttachment: (id) =>
+        update((d) => {
+          d.attachments = relabelAttachments(d.attachments.filter((a) => a.id !== id));
+          for (const item of d.items) {
+            item.annexRefs = item.annexRefs.filter((ref) => ref !== id);
+          }
+        }),
+      moveAttachment: (id, dir) =>
+        update((d) => {
+          const i = d.attachments.findIndex((a) => a.id === id);
+          const j = i + dir;
+          if (i < 0 || j < 0 || j >= d.attachments.length) return;
+          const [moved] = d.attachments.splice(i, 1);
+          d.attachments.splice(j, 0, moved!);
+          d.attachments = relabelAttachments(d.attachments);
+        }),
+      toggleCitation: (itemId, attachmentId) =>
+        update((d) => {
+          const item = d.items.find((x) => x.id === itemId);
+          if (!item) return;
+          item.annexRefs = item.annexRefs.includes(attachmentId)
+            ? item.annexRefs.filter((ref) => ref !== attachmentId)
+            : [...item.annexRefs, attachmentId];
         }),
       showTax,
       setShowTax: setShowTaxManual,

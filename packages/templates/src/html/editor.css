@@ -83,3 +83,82 @@
 .inv-row-delete:hover {
   color: #b00020;
 }
+
+/* ---- citation picker ---- */
+
+.cite-picker {
+  position: relative;
+  display: inline-block;
+}
+
+.cite-btn {
+  font: inherit;
+  font-size: 7pt;
+  letter-spacing: 0.4pt;
+  text-transform: uppercase;
+  color: #aaa;
+  background: transparent;
+  border: 1px dashed #ddd;
+  border-radius: 3px;
+  padding: 0 3pt;
+  margin-left: 4pt;
+  cursor: pointer;
+  vertical-align: middle;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.inv-item-row:hover .cite-btn,
+.cite-btn:focus {
+  opacity: 1;
+}
+
+.cite-menu {
+  position: absolute;
+  top: calc(100% + 4pt);
+  left: 0;
+  z-index: 20;
+  min-width: 160pt;
+  background: #fff;
+  border: 1px solid #d8d8d6;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 3pt;
+  display: flex;
+  flex-direction: column;
+}
+
+.cite-option {
+  display: flex;
+  align-items: baseline;
+  gap: 6pt;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 9pt;
+  text-align: left;
+  padding: 4pt 6pt;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cite-option:hover {
+  background: #f4f4f2;
+}
+
+.cite-check {
+  width: 10pt;
+  color: #111;
+}
+
+.cite-letter {
+  font-weight: 700;
+  width: 16pt;
+}
+
+.cite-title {
+  color: #666;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

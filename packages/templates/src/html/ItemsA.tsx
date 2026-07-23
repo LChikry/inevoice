@@ -1,6 +1,7 @@
-import { formatMoney, lineAmount, t } from "@invoice-maker/core";
+import { citedLetters, formatMoney, lineAmount, t } from "@invoice-maker/core";
 import { color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
+import { CitationPicker } from "./CitationPicker";
 import { AddAffordance, AreaField, MoneyField, NumField, TextField } from "./fields";
 import { Micro, hairline } from "./micro";
 
@@ -62,14 +63,25 @@ export function ItemsA({ api }: { api: EditorApi }) {
             </button>
           )}
           <div>
-            <div style={{ fontWeight: 500 }}>
+            <div style={{ fontWeight: 500, display: "flex", alignItems: "baseline" }}>
               <TextField
                 value={item.title}
                 placeholder="Item title"
                 disabled={locked}
-                style={{ width: "100%" }}
+                style={{ flex: "0 1 auto", minWidth: "4em", maxWidth: "100%" }}
                 onCommit={(title) => api.patchItem(item.id, { title: title ?? "" })}
               />
+              {citedLetters(item.annexRefs, invoice.attachments).map((letter) => (
+                <sup
+                  key={letter}
+                  style={{ fontSize: "0.65em", color: color.muted, marginLeft: "1pt" }}
+                >
+                  [{letter}]
+                </sup>
+              ))}
+              {invoice.attachments.length > 0 && !locked && (
+                <CitationPicker api={api} itemId={item.id} />
+              )}
             </div>
             {(item.description !== undefined || !locked) && (
               <div style={{ color: color.muted, fontSize: `${font.size.small}pt`, marginTop: "1pt" }}>

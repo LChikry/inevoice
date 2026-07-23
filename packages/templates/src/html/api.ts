@@ -1,4 +1,5 @@
 import type {
+  Attachment,
   BankDetails,
   Invoice,
   InvoiceFooter,
@@ -28,6 +29,16 @@ export interface EditorApi {
   removeItem(id: string): void;
   /** Applies preset↔due-date coupling. */
   setTerms(t: TermsChoice | undefined): void;
+
+  /** Append a PDF; letter is assigned from position. */
+  addAttachment(a: { title: string; fileName: string; data: Blob }): void;
+  patchAttachment(id: string, p: Partial<Pick<Attachment, "title">>): void;
+  /** Remove an annex, relabel the rest, and drop citations to it. */
+  removeAttachment(id: string): void;
+  /** Move an annex one slot up/down; letters reassigned. */
+  moveAttachment(id: string, dir: -1 | 1): void;
+  /** Toggle whether an item cites an annex (many-to-many). */
+  toggleCitation(itemId: string, attachmentId: string): void;
 
   /** Tax column visibility (hidden when every row is 0% unless forced). */
   showTax: boolean;

@@ -168,12 +168,18 @@ body {
 
 /* ---- canvas & page ---- */
 
+.editor-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
 .canvas {
   flex: 1;
   display: flex;
   justify-content: center;
   padding: 36px 20px 80px;
-  overflow-x: auto;
+  overflow: auto;
 }
 
 .a4-page {
@@ -184,4 +190,220 @@ body {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+}
+
+/* ---- export menu ---- */
+
+.export-menu {
+  width: 240px;
+}
+
+.export-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.export-item:hover {
+  background: #f4f4f2;
+}
+
+.export-item-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.export-item-sub {
+  font-size: 11px;
+  color: #888;
+}
+
+/* ---- annex panel ---- */
+
+.annex-panel {
+  width: 260px;
+  flex-shrink: 0;
+  border-left: 1px solid #e2e2e0;
+  background: #fafafa;
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.annex-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.annex-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #666;
+}
+
+.annex-count {
+  font-size: 11px;
+  color: #999;
+  background: #eee;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+
+.annex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.annex-card {
+  display: flex;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid #e6e6e4;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.annex-thumb {
+  position: relative;
+  width: 54px;
+  height: 72px;
+  flex-shrink: 0;
+  background: #f0f0ee;
+  border: 1px solid #e2e2e0;
+  border-radius: 4px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.annex-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.annex-thumb-ph {
+  font-size: 10px;
+  color: #aaa;
+  letter-spacing: 0.5px;
+}
+
+.annex-letter {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: #111;
+  border-radius: 3px;
+  padding: 0 5px;
+}
+
+.annex-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.annex-name {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  background: transparent;
+  width: 100%;
+}
+
+.annex-name:focus {
+  outline: none;
+  border-color: #ccc;
+  background: #fff;
+}
+
+.annex-file {
+  font-size: 10px;
+  color: #999;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annex-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.annex-actions button {
+  font: inherit;
+  font-size: 11px;
+  border: 1px solid #ddd;
+  background: #fff;
+  border-radius: 4px;
+  padding: 1px 6px;
+  cursor: pointer;
+  color: #555;
+}
+
+.annex-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.annex-del {
+  margin-left: auto;
+  color: #b00020 !important;
+}
+
+.annex-empty {
+  font-size: 12px;
+  color: #999;
+  line-height: 1.5;
+  padding: 8px 0;
+}
+
+.annex-warn {
+  font-size: 11px;
+  color: #8a6d00;
+  background: #fff8e1;
+  border: 1px solid #f0e0a0;
+  border-radius: 6px;
+  padding: 8px;
+  line-height: 1.4;
+}
+
+.annex-add {
+  font: inherit;
+  font-size: 12.5px;
+  color: #555;
+  background: #fff;
+  border: 1px dashed #ccc;
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.annex-add:hover {
+  border-color: #999;
+  color: #111;
 }

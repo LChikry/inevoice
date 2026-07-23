@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { formatMoney, lineAmount, t } from "@invoice-maker/core";
+import { citedLetters, formatMoney, lineAmount, t } from "@invoice-maker/core";
 import { color, font, space } from "../tokens";
 import { PdfMicro, hairlineBottom, hairlineTop, type PdfCtx } from "./common";
 
@@ -55,7 +55,17 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: font.size.body, fontWeight: 500 }}>{item.title}</Text>
+            <Text style={{ fontSize: font.size.body, fontWeight: 500 }}>
+              {item.title}
+              {citedLetters(item.annexRefs, invoice.attachments).map((letter) => (
+                <Text
+                  key={letter}
+                  style={{ fontSize: font.size.micro, color: color.muted, verticalAlign: "super" }}
+                >
+                  {` [${letter}]`}
+                </Text>
+              ))}
+            </Text>
             {item.description ? (
               <Text style={{ fontSize: font.size.small, color: color.muted, marginTop: 1 }}>
                 {item.description}

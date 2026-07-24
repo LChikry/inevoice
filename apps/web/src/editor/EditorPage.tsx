@@ -1,13 +1,17 @@
+import { useRef } from "react";
 import { htmlVariants, SLOT_ORDER, tokens } from "@invoice-maker/templates";
 import { navigate } from "../router";
 import { AnnexPanel } from "./AnnexPanel";
 import { TopBar } from "./TopBar";
+import { usePagination } from "./usePagination";
 import { EDITOR_NOT_FOUND, useInvoiceEditor } from "./useInvoiceEditor";
 
 const { page } = tokens;
 
 export function EditorPage({ invoiceId }: { invoiceId: string }) {
   const api = useInvoiceEditor(invoiceId);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const pages = usePagination(contentRef, page.height);
 
   if (api === EDITOR_NOT_FOUND) {
     return (
@@ -27,10 +31,11 @@ export function EditorPage({ invoiceId }: { invoiceId: string }) {
       <div className="editor-body">
         <div className="canvas">
           <div
+            ref={contentRef}
             className="a4-page"
             style={{
               width: `${page.width}pt`,
-              minHeight: `${page.height}pt`,
+              minHeight: `${page.height * pages}pt`,
               padding: `${page.margin.top}pt ${page.margin.right}pt ${page.margin.bottom}pt ${page.margin.left}pt`,
             }}
           >
@@ -40,6 +45,17 @@ export function EditorPage({ invoiceId }: { invoiceId: string }) {
               if (!Variant) return null;
               return <Variant key={slot} api={api} />;
             })}
+
+            {Array.from({ length: pages - 1 }, (_, i) => (
+              <div
+                key={i}
+                data-page-overlay="true"
+                className="page-break"
+                style={{ top: `${page.height * (i + 1)}pt` }}
+              >
+                <span className="page-break-label">Page {i + 2}</span>
+              </div>
+            ))}
           </div>
         </div>
         <AnnexPanel api={api} />

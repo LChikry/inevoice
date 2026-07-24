@@ -670,6 +670,7 @@ body {
 }
 
 .a4-page {
+  position: relative;
   background: #fff;
   box-shadow:
     0 1px 3px rgba(0, 0, 0, 0.08),
@@ -677,6 +678,131 @@ body {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+}
+
+.page-break {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #c9c9c7;
+  pointer-events: none;
+}
+
+.page-break-label {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #b3b3b1;
+}
+
+/* ---- template switcher menu ---- */
+
+.template-menu {
+  width: 240px;
+  padding: 10px;
+}
+
+.tmpl-slot {
+  margin-bottom: 10px;
+}
+
+.tmpl-slot-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #999;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+
+.tmpl-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tmpl-variant {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  border: 1px solid #e2e2e0;
+  background: #fff;
+  border-radius: 6px;
+  padding: 6px 9px;
+  cursor: pointer;
+  color: #444;
+}
+
+.tmpl-variant:hover {
+  border-color: #999;
+}
+
+.tmpl-variant.active {
+  background: #111;
+  color: #fff;
+  border-color: #111;
+}
+
+.tmpl-divider {
+  height: 1px;
+  background: #eee;
+  margin: 8px 0;
+}
+
+.tmpl-preset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tmpl-preset-apply {
+  flex: 1;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+
+.tmpl-preset-apply:hover {
+  background: #f4f4f2;
+}
+
+.tmpl-preset-del {
+  border: none;
+  background: none;
+  color: #ccc;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.tmpl-preset-del:hover {
+  color: #b00020;
+}
+
+.tmpl-save {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  color: #555;
+  background: #fff;
+  border: 1px dashed #ccc;
+  border-radius: 6px;
+  padding: 7px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.tmpl-save:hover {
+  border-color: #999;
+  color: #111;
 }
 
 /* ---- export menu ---- */

@@ -5,6 +5,7 @@ import { navigate } from "../router";
 import { exportInvoiceJSON } from "../backup";
 import { exportInvoicePdf } from "../export/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
+import { TemplateSwitcher } from "./TemplateSwitcher";
 
 export function TopBar({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
@@ -58,6 +59,8 @@ export function TopBar({ api }: { api: EditorApi }) {
       </div>
 
       <div className="topbar-group">
+        <TemplateSwitcher api={api} />
+
         <CurrencyPicker
           value={invoice.currency}
           disabled={locked}

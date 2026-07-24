@@ -2,4 +2,9 @@
 
 export * as tokens from "./tokens";
 export type { EditorApi, HtmlVariant } from "./html/api";
-export { htmlVariants, SLOT_ORDER, VARIANTS_BY_SLOT } from "./html/registry";
+export {
+  htmlVariants,
+  SLOT_ORDER,
+  VARIANTS_BY_SLOT,
+  VARIANT_LABELS,
+} from "./html/registry";

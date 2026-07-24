@@ -4,14 +4,18 @@ import { color, font, page } from "../tokens";
 import { registerFonts } from "./fonts";
 import { PdfFooterA } from "./FooterA";
 import { PdfHeaderA } from "./HeaderA";
+import { PdfHeaderB } from "./HeaderB";
 import { PdfItemsA } from "./ItemsA";
 import { PdfPartiesA } from "./PartiesA";
+import { PdfPartiesB } from "./PartiesB";
 import { PdfTotalsA } from "./TotalsA";
 import type { PdfCtx, PdfVariant } from "./common";
 
 export const pdfVariants: Record<VariantId, PdfVariant> = {
   "header/A": PdfHeaderA,
+  "header/B": PdfHeaderB,
   "parties/A": PdfPartiesA,
+  "parties/B": PdfPartiesB,
   "items/A": PdfItemsA,
   "totals/A": PdfTotalsA,
   "footer/A": PdfFooterA,

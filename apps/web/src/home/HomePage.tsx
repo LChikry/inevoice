@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   computeTotals,
   formatDate,
@@ -6,6 +6,7 @@ import {
   type Client,
   type Invoice,
 } from "@invoice-maker/core";
+import { exportAllJSONL, importFromFile } from "../backup";
 import { createInvoice } from "../data";
 import { navigate } from "../router";
 import { storage } from "../storage";
@@ -32,6 +33,33 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
 export function HomePage() {
   const { clients, invoices, loading, refresh } = useHomeData();
   const [editing, setEditing] = useState<{ client?: Client } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const onImportFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    try {
+      let total = 0;
+      let dup = 0;
+      for (const file of Array.from(files)) {
+        const r = await importFromFile(file, {
+          onCollision: (inv) =>
+            confirm(
+              `Invoice ${inv.number ?? inv.id.slice(0, 8)} already exists. ` +
+                `Import as a duplicate with a new id? (Cancel to skip.)`,
+            )
+              ? "duplicate"
+              : "skip",
+        });
+        total += r.invoices;
+        dup += r.duplicated;
+      }
+      await refresh();
+      alert(`Imported ${total} invoice(s).${dup ? ` ${dup} duplicated (id collision).` : ""}`);
+    } catch (err) {
+      alert(`Import failed: ${err instanceof Error ? err.message : err}`);
+    }
+    if (importRef.current) importRef.current.value = "";
+  };
 
   const byClient = useMemo(() => {
     const map = new Map<string, Invoice[]>();
@@ -78,6 +106,14 @@ export function HomePage() {
       <header className="home-header">
         <span className="home-title">Invoice Maker</span>
         <div className="home-actions">
+          <button className="btn-ghost" onClick={() => importRef.current?.click()}>
+            Import
+          </button>
+          {invoices.length > 0 && (
+            <button className="btn-ghost" onClick={() => void exportAllJSONL()}>
+              Export all
+            </button>
+          )}
           <button className="btn-ghost" onClick={() => setEditing({})}>
             + New client
           </button>
@@ -87,6 +123,14 @@ export function HomePage() {
           <button className="btn-ghost" onClick={() => navigate({ name: "settings" })}>
             Settings
           </button>
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,.jsonl,application/json"
+            multiple
+            hidden
+            onChange={(e) => void onImportFiles(e.target.files)}
+          />
         </div>
       </header>
 

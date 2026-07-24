@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PdfExportMode } from "@invoice-maker/pdf";
 import type { EditorApi } from "@invoice-maker/templates";
 import { navigate } from "../router";
+import { exportInvoiceJSON } from "../backup";
 import { exportInvoicePdf } from "../export/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
 
@@ -30,6 +31,15 @@ export function TopBar({ api }: { api: EditorApi }) {
       alert(`PDF export failed: ${err instanceof Error ? err.message : err}`);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const onExportJSON = async () => {
+    setMenuOpen(false);
+    try {
+      await exportInvoiceJSON(invoice);
+    } catch (err) {
+      alert(`JSON export failed: ${err instanceof Error ? err.message : err}`);
     }
   };
 
@@ -73,19 +83,32 @@ export function TopBar({ api }: { api: EditorApi }) {
             type="button"
             className="topbar-btn"
             disabled={exporting}
-            onClick={() => (hasAnnexes ? setMenuOpen((v) => !v) : void onExport("merged"))}
+            onClick={() => setMenuOpen((v) => !v)}
           >
-            {exporting ? "Exporting…" : hasAnnexes ? "Export ▾" : "Export PDF"}
+            {exporting ? "Exporting…" : "Export ▾"}
           </button>
-          {menuOpen && hasAnnexes && (
+          {menuOpen && (
             <div className="topbar-dropdown export-menu">
-              <button type="button" className="export-item" onClick={() => void onExport("merged")}>
-                <span className="export-item-title">Merged PDF</span>
-                <span className="export-item-sub">Invoice + stamped annex pages, one file</span>
-              </button>
-              <button type="button" className="export-item" onClick={() => void onExport("separate")}>
-                <span className="export-item-title">Invoice + annex bundle</span>
-                <span className="export-item-sub">Two files: invoice and annexes</span>
+              {hasAnnexes ? (
+                <>
+                  <button type="button" className="export-item" onClick={() => void onExport("merged")}>
+                    <span className="export-item-title">Merged PDF</span>
+                    <span className="export-item-sub">Invoice + stamped annex pages, one file</span>
+                  </button>
+                  <button type="button" className="export-item" onClick={() => void onExport("separate")}>
+                    <span className="export-item-title">Invoice + annex bundle</span>
+                    <span className="export-item-sub">Two files: invoice and annexes</span>
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="export-item" onClick={() => void onExport("merged")}>
+                  <span className="export-item-title">PDF</span>
+                  <span className="export-item-sub">A4 invoice document</span>
+                </button>
+              )}
+              <button type="button" className="export-item" onClick={() => void onExportJSON()}>
+                <span className="export-item-title">JSON (this invoice)</span>
+                <span className="export-item-sub">Backup with embedded attachments</span>
               </button>
             </div>
           )}

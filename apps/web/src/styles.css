@@ -472,6 +472,44 @@ body {
   padding: 1pt 5pt;
 }
 
+/* ---- import drop overlay + toast ---- */
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(17, 17, 17, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.drop-card {
+  background: #fff;
+  border: 2px dashed #999;
+  border-radius: 14px;
+  padding: 40px 60px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #333;
+}
+
+.import-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  background: #111;
+  color: #fff;
+  border-radius: 10px;
+  padding: 12px 20px;
+  font-size: 13.5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  max-width: 90vw;
+}
+
 .editor-root {
   min-height: 100vh;
   display: flex;

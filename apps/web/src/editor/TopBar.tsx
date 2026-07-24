@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PdfExportMode } from "@invoice-maker/pdf";
 import type { EditorApi } from "@invoice-maker/templates";
+import { navigate } from "../router";
 import { exportInvoicePdf } from "../export/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
 
@@ -34,7 +35,17 @@ export function TopBar({ api }: { api: EditorApi }) {
 
   return (
     <header className="topbar">
-      <div className="topbar-title">Invoice Maker</div>
+      <div className="topbar-left">
+        <button
+          type="button"
+          className="topbar-back"
+          title="Back to home"
+          onClick={() => navigate({ name: "home" })}
+        >
+          ← Home
+        </button>
+        <span className="topbar-title">{invoice.number ?? "Untitled invoice"}</span>
+      </div>
 
       <div className="topbar-group">
         <CurrencyPicker

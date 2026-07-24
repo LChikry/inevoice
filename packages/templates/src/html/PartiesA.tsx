@@ -1,6 +1,7 @@
 import { t, type Party } from "@invoice-maker/core";
 import { font, space } from "../tokens";
 import type { EditorApi } from "./api";
+import { ClientLink } from "./ClientLink";
 import { AddAffordance, AreaField, TextField } from "./fields";
 import { Micro, hairline } from "./micro";
 
@@ -26,7 +27,18 @@ function PartyBlock({
 
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
-      <Micro style={{ marginBottom: "6pt" }}>{label}</Micro>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: `${space.sm}pt`,
+          marginBottom: "6pt",
+        }}
+      >
+        <Micro>{label}</Micro>
+        {which === "billTo" && <ClientLink api={api} />}
+      </div>
       <div style={{ fontSize: `${font.size.body}pt`, fontWeight: 600, marginBottom: "3pt" }}>
         <TextField
           value={party.name}

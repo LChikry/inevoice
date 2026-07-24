@@ -4,10 +4,10 @@ import {
   computeTotals,
   deriveAcronym,
   dueDateFromTerms,
-  newInvoice,
   relabelAttachments,
   suggestNumber,
   todayISO,
+  type Client,
   type Invoice,
   type Party,
   type TermsChoice,
@@ -15,8 +15,6 @@ import {
 import { createAutosaver } from "@invoice-maker/storage";
 import type { EditorApi } from "@invoice-maker/templates";
 import { storage } from "../storage";
-
-const CURRENT_KEY = "invoice-maker:currentInvoiceId";
 
 /** Assign patch keys, deleting keys whose value is undefined. */
 function assignPruned<T extends object>(target: T, patch: Partial<T>) {
@@ -26,8 +24,22 @@ function assignPruned<T extends object>(target: T, patch: Partial<T>) {
   }
 }
 
-export function useInvoiceEditor(): EditorApi | undefined {
+function partyFromClient(c: Client): Party {
+  return {
+    name: c.name,
+    ...(c.email !== undefined ? { email: c.email } : {}),
+    ...(c.phone !== undefined ? { phone: c.phone } : {}),
+    ...(c.address !== undefined ? { address: c.address } : {}),
+    ...(c.website !== undefined ? { website: c.website } : {}),
+  };
+}
+
+export const EDITOR_NOT_FOUND = Symbol("editor-not-found");
+
+export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typeof EDITOR_NOT_FOUND {
   const [invoice, setInvoice] = useState<Invoice>();
+  const [clients, setClients] = useState<Client[]>([]);
+  const [notFound, setNotFound] = useState(false);
   const [showTaxManual, setShowTaxManual] = useState(false);
   const invoiceRef = useRef<Invoice>(undefined);
   invoiceRef.current = invoice;
@@ -37,26 +49,25 @@ export function useInvoiceEditor(): EditorApi | undefined {
     [],
   );
 
-  // Load the last-open invoice, else the newest, else create one.
+  // Load the requested invoice + the client list for the BILL TO picker.
   useEffect(() => {
     let cancelled = false;
+    setInvoice(undefined);
+    setNotFound(false);
     (async () => {
-      const savedId = localStorage.getItem(CURRENT_KEY);
-      let inv = savedId ? await storage.getInvoice(savedId) : undefined;
-      inv ??= (await storage.listInvoices())[0];
-      if (!inv) {
-        inv = newInvoice(await storage.getProfile());
-        await storage.putInvoice(inv);
-      }
-      if (!cancelled) {
-        localStorage.setItem(CURRENT_KEY, inv.id);
-        setInvoice(inv);
-      }
+      const [inv, cs] = await Promise.all([
+        storage.getInvoice(invoiceId),
+        storage.listClients(),
+      ]);
+      if (cancelled) return;
+      setClients(cs);
+      if (inv) setInvoice(inv);
+      else setNotFound(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [invoiceId]);
 
   // Never lose the tail edit on tab close.
   useEffect(() => {
@@ -85,20 +96,24 @@ export function useInvoiceEditor(): EditorApi | undefined {
 
   const suggestNumberFromName = useCallback(
     async (name: string) => {
-      if (invoiceRef.current?.number) return;
+      // Only ad-hoc (unregistered) invoices auto-suggest from the typed name;
+      // client invoices already carry a number from the client's sequence.
+      const cur = invoiceRef.current;
+      if (!cur || cur.number || cur.clientId) return;
       const invoices = await storage.listInvoices();
       const suggestion = suggestNumber(
         deriveAcronym(name),
         invoices.map((i) => i.number),
       );
       update((d) => {
-        if (!d.number) d.number = suggestion;
+        if (!d.number && !d.clientId) d.number = suggestion;
       });
     },
     [update],
   );
 
-  return useMemo<EditorApi | undefined>(() => {
+  return useMemo<EditorApi | undefined | typeof EDITOR_NOT_FOUND>(() => {
+    if (notFound) return EDITOR_NOT_FOUND;
     if (!invoice) return undefined;
     const totals = computeTotals(invoice);
     const showTax = showTaxManual || totals.hasTax;
@@ -149,6 +164,19 @@ export function useInvoiceEditor(): EditorApi | undefined {
             }
           }
         }),
+      clients,
+      linkClient: (clientId) => {
+        const client = clients.find((c) => c.id === clientId);
+        if (!client) return;
+        update((d) => {
+          d.clientId = client.id;
+          d.billTo = partyFromClient(client);
+        });
+      },
+      unlinkClient: () =>
+        update((d) => {
+          delete d.clientId;
+        }),
       addAttachment: (a) =>
         update((d) => {
           d.attachments.push({
@@ -192,7 +220,7 @@ export function useInvoiceEditor(): EditorApi | undefined {
       showTax,
       setShowTax: setShowTaxManual,
     };
-  }, [invoice, showTaxManual, update, suggestNumberFromName]);
+  }, [invoice, notFound, clients, showTaxManual, update, suggestNumberFromName]);
 }
 
 export type { Party };

@@ -1,6 +1,7 @@
 import type {
   Attachment,
   BankDetails,
+  Client,
   Invoice,
   InvoiceFooter,
   InvoiceTotals,
@@ -29,6 +30,13 @@ export interface EditorApi {
   removeItem(id: string): void;
   /** Applies preset↔due-date coupling. */
   setTerms(t: TermsChoice | undefined): void;
+
+  /** Existing clients available to link from the BILL TO block. */
+  clients: Client[];
+  /** Link this invoice to a client: sets clientId and prefills BILL TO. */
+  linkClient(clientId: string): void;
+  /** Detach from a client without clearing the typed BILL TO. */
+  unlinkClient(): void;
 
   /** Append a PDF; letter is assigned from position. */
   addAttachment(a: { title: string; fileName: string; data: Blob }): void;

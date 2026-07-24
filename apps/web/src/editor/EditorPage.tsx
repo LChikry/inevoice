@@ -1,12 +1,24 @@
 import { htmlVariants, SLOT_ORDER, tokens } from "@invoice-maker/templates";
+import { navigate } from "../router";
 import { AnnexPanel } from "./AnnexPanel";
 import { TopBar } from "./TopBar";
-import { useInvoiceEditor } from "./useInvoiceEditor";
+import { EDITOR_NOT_FOUND, useInvoiceEditor } from "./useInvoiceEditor";
 
 const { page } = tokens;
 
-export function EditorPage() {
-  const api = useInvoiceEditor();
+export function EditorPage({ invoiceId }: { invoiceId: string }) {
+  const api = useInvoiceEditor(invoiceId);
+
+  if (api === EDITOR_NOT_FOUND) {
+    return (
+      <div className="loading">
+        Invoice not found.{" "}
+        <button className="link-btn" onClick={() => navigate({ name: "home" })}>
+          Back to home
+        </button>
+      </div>
+    );
+  }
   if (!api) return <div className="loading">Loading…</div>;
 
   return (

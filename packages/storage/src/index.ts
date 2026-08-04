@@ -4,4 +4,9 @@
 export type { StorageAdapter } from "./adapter";
 export { InMemoryAdapter } from "./memory";
 export { DexieAdapter } from "./dexie";
-export { createAutosaver, type Autosaver } from "./autosave";
+export {
+  createAutosaver,
+  type Autosaver,
+  type SaveState,
+  type SaveStatus,
+} from "./autosave";

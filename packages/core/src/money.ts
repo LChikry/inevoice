@@ -99,14 +99,20 @@ export function computeTotals({ items, discount, paid, currency }: TotalsInput):
   }
 
   // Prorate the discount across lines so per-line taxable bases sum exactly.
+  //
+  // Negative (credit) lines are supported, but `allocate` rejects negative
+  // ratios — and an all-zero ratio set — by throwing. So the ratios clamp to 0,
+  // which spreads the discount over the positive lines only; credit lines get a
+  // zero share and keep their own amount as their tax base. When nothing is
+  // left to prorate over, skip allocation entirely. computeTotals must never
+  // throw, whatever the caller passes.
   const subtotalMinor = toMinor(subtotal, exponent);
-  const canAllocate = subtotalMinor > 0 && toSnapshot(discountD).amount !== 0;
-  const prorated = canAllocate
-    ? allocate(
-        discountD,
-        lineAmounts.map((d) => toSnapshot(d).amount),
-      )
-    : lineAmounts.map(() => zero);
+  const ratios = lineAmounts.map((d) => Math.max(0, toSnapshot(d).amount));
+  const canAllocate =
+    subtotalMinor > 0 &&
+    toSnapshot(discountD).amount !== 0 &&
+    ratios.some((r) => r > 0);
+  const prorated = canAllocate ? allocate(discountD, ratios) : lineAmounts.map(() => zero);
 
   const taxD = items.reduce((acc, it, i) => {
     if (it.taxPct === 0) return acc;

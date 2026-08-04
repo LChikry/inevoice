@@ -1,4 +1,5 @@
-import type { Attachment, Invoice } from "./types";
+import { coerceSlots, formatIssues, InvoiceJSONSchema } from "./schema";
+import type { Attachment, Invoice, SlotName } from "./types";
 
 export interface AttachmentJSON {
   id: string;
@@ -59,18 +60,35 @@ export async function invoiceToJSON(inv: Invoice): Promise<InvoiceJSON> {
   };
 }
 
+export interface ParsedInvoice {
+  invoice: Invoice;
+  /** Slots whose variant id was unknown and fell back to the default. */
+  coercedSlots: SlotName[];
+}
+
 /**
- * Parse + migrate an exported invoice. Migrations run forward from the
- * payload's schemaVersion; unknown (newer) versions are rejected.
+ * Validate an exported invoice and rebuild the runtime record. Unknown
+ * (newer) schemaVersions are rejected; so is any structurally invalid payload.
+ * Returns what had to be coerced so the caller can report it.
  */
+export function parseInvoiceJSON(json: unknown): ParsedInvoice {
+  const result = InvoiceJSONSchema.safeParse(json);
+  if (!result.success) {
+    throw new Error(`Invalid invoice JSON — ${formatIssues(result.error)}`);
+  }
+  const parsed = result.data;
+  const { slots, coerced } = coerceSlots(parsed.slots);
+  return {
+    invoice: {
+      ...parsed,
+      slots,
+      attachments: parsed.attachments.map(attachmentFromJSON),
+    },
+    coercedSlots: coerced,
+  };
+}
+
+/** As `parseInvoiceJSON`, discarding the coercion report. */
 export function invoiceFromJSON(json: unknown): Invoice {
-  if (typeof json !== "object" || json === null) {
-    throw new Error("Invalid invoice JSON: not an object");
-  }
-  const version = (json as { schemaVersion?: unknown }).schemaVersion;
-  if (version !== 1) {
-    throw new Error(`Unsupported invoice schemaVersion: ${String(version)}`);
-  }
-  const parsed = json as InvoiceJSON;
-  return { ...parsed, attachments: parsed.attachments.map(attachmentFromJSON) };
+  return parseInvoiceJSON(json).invoice;
 }

@@ -114,6 +114,93 @@ describe("computeTotals (USD, 2-decimal)", () => {
   });
 });
 
+describe("computeTotals with negative (credit) lines", () => {
+  // Regression: `allocate` rejects negative and all-zero ratio sets, so a
+  // credit line plus any discount used to throw straight through the editor
+  // render path. computeTotals must never throw, for any input.
+  it("does not throw on a credit line + discount", () => {
+    expect(() =>
+      computeTotals({
+        items: [
+          item({ qty: 1, unitPrice: 10000 }),
+          item({ qty: 1, unitPrice: -2500 }),
+        ],
+        discount: { kind: "pct", value: 10 },
+        currency: "USD",
+      }),
+    ).not.toThrow();
+  });
+
+  it("prorates the discount across positive lines only", () => {
+    const t = computeTotals({
+      items: [
+        item({ qty: 1, unitPrice: 10000, taxPct: 10 }), // +100.00
+        item({ qty: 1, unitPrice: -2500, taxPct: 10 }), // −25.00 credit
+      ],
+      discount: { kind: "fixed", value: 1000 }, // −10.00, all onto the positive line
+      currency: "USD",
+    });
+    expect(t.subtotal).toBe(7500);
+    expect(t.discountAmt).toBe(1000);
+    // Positive line's base 10000−1000 = 9000 → 900; credit keeps its own base
+    // −2500 → −250. Net tax 650.
+    expect(t.taxAmt).toBe(650);
+    expect(t.total).toBe(7150);
+  });
+
+  it("skips proration when every line is negative", () => {
+    const t = computeTotals({
+      items: [
+        item({ qty: 1, unitPrice: -1000, taxPct: 10 }),
+        item({ qty: 1, unitPrice: -2000, taxPct: 10 }),
+      ],
+      discount: { kind: "fixed", value: 500 },
+      currency: "USD",
+    });
+    expect(t.subtotal).toBe(-3000);
+    expect(t.discountAmt).toBe(500);
+    // No positive line to absorb the discount: each line taxes its own amount.
+    expect(t.taxAmt).toBe(-300);
+    expect(t.total).toBe(-3800);
+  });
+
+  it("skips proration when every line is zero", () => {
+    const t = computeTotals({
+      items: [item({ qty: 1, unitPrice: 0, taxPct: 10 }), item({ qty: 0, unitPrice: 5000 })],
+      discount: { kind: "fixed", value: 500 },
+      currency: "USD",
+    });
+    expect(t.subtotal).toBe(0);
+    expect(t.taxAmt).toBe(0);
+    expect(t.total).toBe(-500);
+  });
+
+  it("handles a discount larger than the subtotal", () => {
+    const t = computeTotals({
+      items: [item({ qty: 1, unitPrice: 1000, taxPct: 20 })],
+      discount: { kind: "fixed", value: 5000 },
+      currency: "USD",
+    });
+    expect(t.subtotal).toBe(1000);
+    expect(t.discountAmt).toBe(5000);
+    // Over-discounting drives the taxable base negative, same as an all-credit
+    // invoice — the result is a credit note, not a clamped zero.
+    expect(t.taxAmt).toBe(-800);
+    expect(t.total).toBe(-4800);
+  });
+
+  it("nets to zero when a credit cancels a charge", () => {
+    const t = computeTotals({
+      items: [item({ qty: 1, unitPrice: 5000 }), item({ qty: 1, unitPrice: -5000 })],
+      discount: { kind: "pct", value: 10 },
+      currency: "USD",
+    });
+    expect(t.subtotal).toBe(0);
+    expect(t.discountAmt).toBe(0);
+    expect(t.total).toBe(0);
+  });
+});
+
 describe("computeTotals (JPY, 0-decimal)", () => {
   it("stays in whole yen", () => {
     const t = computeTotals({

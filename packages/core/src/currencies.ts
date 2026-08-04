@@ -34,6 +34,15 @@ export function currencyInfo(code: string): CurrencyInfo {
   return info;
 }
 
+/**
+ * Whether `currencyInfo` will resolve this code. Import validation checks it up
+ * front: an unknown code reaches `computeTotals` on the editor's render path,
+ * where the throw would white-screen the app.
+ */
+export function isKnownCurrency(code: string): boolean {
+  return byCode.has(code);
+}
+
 const displayNames =
   typeof Intl.DisplayNames === "function"
     ? new Intl.DisplayNames(["en"], { type: "currency" })

@@ -2,9 +2,29 @@
 export type Money = number;
 
 export type Lang = "en" | "fr";
-export type SlotName = "header" | "parties" | "items" | "totals" | "footer";
-/** Stable variant identifier, e.g. "header/A". Defined by @invoice-maker/templates. */
-export type VariantId = string;
+
+/** The five slots, in render order. Both render paths iterate this. */
+export const SLOT_ORDER = ["header", "parties", "items", "totals", "footer"] as const;
+export type SlotName = (typeof SLOT_ORDER)[number];
+
+/**
+ * Stable variant identifiers. Owned by core rather than by
+ * @invoice-maker/templates: these strings are persisted in IndexedDB and in JSON
+ * exports, so they are part of the data model, and the schema needs the closed
+ * set to validate an import. Adding a variant means adding it here first — the
+ * two registries in @invoice-maker/templates are typed against this union and
+ * will fail to compile until they implement it. See docs/adr/0003.
+ */
+export const VARIANT_IDS = [
+  "header/A",
+  "header/B",
+  "parties/A",
+  "parties/B",
+  "items/A",
+  "totals/A",
+  "footer/A",
+] as const;
+export type VariantId = (typeof VARIANT_IDS)[number];
 
 export interface Party {
   name?: string;
@@ -92,6 +112,12 @@ export interface Invoice {
   items: LineItem[];
   discount?: Discount;
   paid?: Money;
+  /**
+   * Force the Tax column/line visible even when every row is 0%. Absent means
+   * "derive from the rows" — purely additive, so schemaVersion stays 1 and
+   * older readers tolerate its absence.
+   */
+  showTax?: boolean;
   footer: InvoiceFooter;
   /** The invoice's own snapshot; template presets copy into this. */
   slots: Record<SlotName, VariantId>;

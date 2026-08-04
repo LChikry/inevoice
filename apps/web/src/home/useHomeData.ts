@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Client, Invoice } from "@invoice-maker/core";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 
 export interface HomeData {
   clients: Client[];

@@ -14,7 +14,7 @@ import {
 } from "@invoice-maker/core";
 import { createAutosaver } from "@invoice-maker/storage";
 import type { EditorApi } from "@invoice-maker/templates";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 
 /** Assign patch keys, deleting keys whose value is undefined. */
 function assignPruned<T extends object>(target: T, patch: Partial<T>) {

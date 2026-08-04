@@ -8,7 +8,7 @@ import {
   type TermsPreset,
 } from "@invoice-maker/core";
 import { navigate } from "../router";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 
 const EMPTY: Profile = { from: {}, footer: {} };
 

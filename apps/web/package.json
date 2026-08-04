@@ -13,6 +13,7 @@
     "@invoice-maker/pdf": "workspace:*",
     "@invoice-maker/storage": "workspace:*",
     "@invoice-maker/templates": "workspace:*",
+    "@tanstack/react-query": "5.101.4",
     "immer": "11.1.15",
     "pdfjs-dist": "6.1.200",
     "react": "19.2.8",

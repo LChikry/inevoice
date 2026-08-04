@@ -9,7 +9,7 @@ import {
 import { exportAllJSONL, importFromFile } from "../backup";
 import { createInvoice } from "../data";
 import { navigate } from "../router";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 import { ClientEditor } from "./ClientEditor";
 import { useHomeData } from "./useHomeData";
 

@@ -7,7 +7,7 @@ import {
   type InvoiceJSON,
   type Profile,
 } from "@invoice-maker/core";
-import { storage } from "./storage";
+import { storage } from "./data/storage";
 
 const MAX_WARN_BYTES = 25 * 1024 * 1024;
 

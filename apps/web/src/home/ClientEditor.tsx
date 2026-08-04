@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { deriveAcronym, disambiguateAcronym, type Client } from "@invoice-maker/core";
 import { newId } from "@invoice-maker/core";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 
 interface Props {
   /** Existing client to edit, or undefined to create a new one. */

@@ -5,7 +5,7 @@ import {
   VARIANT_LABELS,
   type EditorApi,
 } from "@invoice-maker/templates";
-import { storage } from "../storage";
+import { storage } from "../data/storage";
 
 const SWITCHABLE: SlotName[] = ["header", "parties"];
 const SLOT_TITLE: Record<string, string> = { header: "Header", parties: "Parties" };

@@ -1,5 +1,6 @@
 import { Document, Page } from "@react-pdf/renderer";
-import { computeTotals, type Invoice, type VariantId } from "@invoice-maker/core";
+import { computeTotals, DEFAULT_SLOTS, SLOT_ORDER, type Invoice } from "@invoice-maker/core";
+import type { VariantRegistry } from "../variantSpec";
 import { color, font, page } from "../tokens";
 import { registerFonts } from "./fonts";
 import { PdfFooterA } from "./FooterA";
@@ -11,7 +12,7 @@ import { PdfPartiesB } from "./PartiesB";
 import { PdfTotalsA } from "./TotalsA";
 import type { PdfCtx, PdfVariant } from "./common";
 
-export const pdfVariants: Record<VariantId, PdfVariant> = {
+export const pdfVariants: VariantRegistry<PdfVariant> = {
   "header/A": PdfHeaderA,
   "header/B": PdfHeaderB,
   "parties/A": PdfPartiesA,
@@ -21,12 +22,10 @@ export const pdfVariants: Record<VariantId, PdfVariant> = {
   "footer/A": PdfFooterA,
 };
 
-const SLOT_ORDER = ["header", "parties", "items", "totals", "footer"] as const;
-
 export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
   registerFonts();
   const totals = computeTotals(invoice);
-  const ctx: PdfCtx = { invoice, totals, showTax: totals.hasTax };
+  const ctx: PdfCtx = { invoice, totals, showTax: invoice.showTax === true || totals.hasTax };
 
   return (
     <Document title={invoice.number ?? "Invoice"} creator="Invoice Maker">
@@ -44,8 +43,11 @@ export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
         }}
       >
         {SLOT_ORDER.map((slot) => {
-          const Variant = pdfVariants[invoice.slots[slot]];
-          return Variant ? <Variant key={slot} ctx={ctx} /> : null;
+          // Fall back rather than render nothing (F8): an unrecognised id used
+          // to drop the whole slot, so an invoice could export with no items
+          // table and no error anywhere.
+          const Variant = pdfVariants[invoice.slots[slot]] ?? pdfVariants[DEFAULT_SLOTS[slot]];
+          return <Variant key={slot} ctx={ctx} />;
         })}
       </Page>
     </Document>

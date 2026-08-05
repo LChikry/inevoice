@@ -1,5 +1,5 @@
 import { citedLetters, formatMoney, lineAmount, t } from "@invoice-maker/core";
-import { color, font, space } from "../tokens";
+import { color, font, itemsTable, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { CitationPicker } from "./CitationPicker";
 import { AddAffordance, AreaField, MoneyField, NumField, TextField } from "./fields";
@@ -11,12 +11,15 @@ export function ItemsA({ api }: { api: EditorApi }) {
   const lang = invoice.language;
   const currency = invoice.currency;
 
+  // Column widths and row padding come from tokens so the react-pdf
+  // implementation of items/A stays dimensionally identical (F9).
+  const { col, padY } = itemsTable;
   const cols = showTax
-    ? "1fr 40pt 70pt 40pt 75pt"
-    : "1fr 40pt 70pt 75pt";
+    ? `1fr ${col.qty}pt ${col.price}pt ${col.tax}pt ${col.amount}pt`
+    : `1fr ${col.qty}pt ${col.price}pt ${col.amount}pt`;
 
   const headCell = (label: string, align: "left" | "right" = "right") => (
-    <Micro style={{ textAlign: align, padding: "5pt 0" }}>{label}</Micro>
+    <Micro style={{ textAlign: align, padding: `${padY.head}pt 0` }}>{label}</Micro>
   );
 
   return (
@@ -46,7 +49,7 @@ export function ItemsA({ api }: { api: EditorApi }) {
             display: "grid",
             gridTemplateColumns: cols,
             columnGap: `${space.md}pt`,
-            padding: "7pt 0",
+            padding: `${padY.row}pt 0`,
             borderBottom: hairline,
             fontSize: `${font.size.body}pt`,
             alignItems: "start",

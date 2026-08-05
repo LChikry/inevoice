@@ -9,6 +9,7 @@
   "dependencies": {
     "@invoice-maker/core": "workspace:*",
     "@invoice-maker/templates": "workspace:*",
+    "@pdf-lib/fontkit": "1.1.1",
     "@react-pdf/renderer": "4.5.1",
     "pdf-lib": "1.17.1",
     "react": "19.2.8"

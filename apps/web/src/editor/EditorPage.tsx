@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { htmlVariants, SLOT_ORDER, tokens } from "@invoice-maker/templates";
+import { DEFAULT_SLOTS, SLOT_ORDER } from "@invoice-maker/core";
+import { htmlVariants, tokens } from "@invoice-maker/templates";
 import { navigate } from "../router";
 import { AnnexPanel } from "./AnnexPanel";
 import { TopBar } from "./TopBar";
@@ -40,9 +41,10 @@ export function EditorPage({ invoiceId }: { invoiceId: string }) {
             }}
           >
             {SLOT_ORDER.map((slot) => {
-              const variantId = api.invoice.slots[slot];
-              const Variant = htmlVariants[variantId];
-              if (!Variant) return null;
+              // Fall back rather than render nothing (F8): an unrecognised id
+              // used to drop the whole slot silently.
+              const Variant =
+                htmlVariants[api.invoice.slots[slot]] ?? htmlVariants[DEFAULT_SLOTS[slot]];
               return <Variant key={slot} api={api} />;
             })}
 

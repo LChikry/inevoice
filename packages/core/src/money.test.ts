@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeTotals, formatMoney, lineAmount, toScaled } from "./money";
+import { computeTotals, formatMoney, formatMoneyPlain, lineAmount, toScaled } from "./money";
 import type { LineItem } from "./types";
 
 function item(partial: Partial<LineItem>): LineItem {
@@ -241,5 +241,24 @@ describe("formatMoney", () => {
     expect(formatMoney(123456, "USD")).toBe("$1,234.56");
     expect(formatMoney(1235, "JPY")).toBe("¥1,235");
     expect(formatMoney(-50, "USD")).toBe("-$0.50");
+  });
+});
+
+describe("formatMoneyPlain", () => {
+  it("drops the symbol but keeps the currency's own precision", () => {
+    expect(formatMoneyPlain(123456, "USD")).toBe("1,234.56");
+    expect(formatMoneyPlain(123456, "MAD")).toBe("1,234.56");
+    expect(formatMoneyPlain(1235, "JPY")).toBe("1,235");
+    expect(formatMoneyPlain(1234567, "BHD")).toBe("1,234.567");
+  });
+
+  it("keeps the sign", () => {
+    expect(formatMoneyPlain(-5000, "USD")).toBe("-50.00");
+  });
+
+  it("leaves no symbol behind, wherever the locale would place it", () => {
+    for (const code of ["USD", "MAD", "EUR", "JPY", "BHD"]) {
+      expect(formatMoneyPlain(123456, code)).toMatch(/^-?[\d,.]+$/);
+    }
   });
 });

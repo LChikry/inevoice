@@ -1124,3 +1124,18 @@ body {
   align-items: center;
   gap: 12px;
 }
+
+.inv-note-remove {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  border: none;
+  background: none;
+  color: #ccc;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.inv-note-remove:hover {
+  color: #b00020;
+}

@@ -1,17 +1,8 @@
-import { t, type BankDetails } from "@invoice-maker/core";
-import { color, font, space } from "../tokens";
+import { BANK_FIELDS, t } from "@invoice-maker/core";
+import { bankGrid, color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { AddAffordance, AreaField, TextField } from "./fields";
 import { Micro, hairline } from "./micro";
-
-const BANK_FIELDS: Array<{ key: keyof BankDetails; labelKey: "accountName" | "bankName" | "iban" | "rib" | "swift" | "accountNumber" }> = [
-  { key: "accountName", labelKey: "accountName" },
-  { key: "bankName", labelKey: "bankName" },
-  { key: "iban", labelKey: "iban" },
-  { key: "rib", labelKey: "rib" },
-  { key: "swift", labelKey: "swift" },
-  { key: "accountNumber", labelKey: "accountNumber" },
-];
 
 /** footer/A — payment block (label column + bank fields), thank-you line, annex index. */
 export function FooterA({ api }: { api: EditorApi }) {
@@ -20,16 +11,44 @@ export function FooterA({ api }: { api: EditorApi }) {
   const bank = invoice.footer.bank ?? {};
   const unset = BANK_FIELDS.filter(({ key }) => bank[key] === undefined);
 
+  // `note` is a three-state field (see ADR-0007):
+  //   undefined → the localized default          "" → suppressed
+  //   anything else → the user's own text
+  // Shown as real text rather than a ghost placeholder, because a placeholder
+  // reads as "nothing here" while the PDF prints it.
+  const note = invoice.footer.note;
+  const suppressed = note === "";
+
   return (
     <div style={{ marginTop: "auto" }}>
       <div style={{ fontSize: `${font.size.body}pt`, marginBottom: `${space.md}pt` }}>
-        <TextField
-          value={invoice.footer.note}
-          placeholder={t(lang, "thankYou")}
-          disabled={locked}
-          style={{ width: "100%" }}
-          onCommit={(note) => api.patchFooter({ note })}
-        />
+        {suppressed ? (
+          <AddAffordance
+            label="thank-you line"
+            hidden={locked}
+            onClick={() => api.patchFooter({ note: undefined })}
+          />
+        ) : (
+          <div style={{ display: "flex", alignItems: "baseline", gap: "4pt" }}>
+            <TextField
+              value={note ?? t(lang, "thankYou")}
+              disabled={locked}
+              style={{ flex: 1 }}
+              // Clearing the text restores the default; the × removes the line.
+              onCommit={(v) => api.patchFooter({ note: v })}
+            />
+            {!locked && (
+              <button
+                type="button"
+                className="inv-note-remove"
+                title="Remove the thank-you line"
+                onClick={() => api.patchFooter({ note: "" })}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ borderTop: hairline, paddingTop: `${space.sm}pt` }}>
@@ -37,8 +56,8 @@ export function FooterA({ api }: { api: EditorApi }) {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: `${space.sm}pt ${space.lg}pt`,
+            gridTemplateColumns: `repeat(${bankGrid.columns}, 1fr)`,
+            gap: `${bankGrid.rowGap}pt ${bankGrid.columnGap}pt`,
           }}
         >
           {BANK_FIELDS.map(({ key, labelKey }) =>

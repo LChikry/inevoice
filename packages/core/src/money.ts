@@ -141,15 +141,33 @@ export function computeTotals({ items, discount, paid, currency }: TotalsInput):
  * "$1,234.56", "MAD 1,234.56", "¥1,235".
  */
 export function formatMoney(amount: Money, currency: string): string {
+  return format(amount, currency, { style: "currency", currency });
+}
+
+/**
+ * The same number without the currency symbol, for a column whose currency is
+ * already established elsewhere (the Amount column's own total, say).
+ *
+ * Formatting properly and omitting the symbol is not the same as stripping a
+ * leading symbol off `formatMoney`: plenty of locales put the symbol after the
+ * number, so the old `.replace(/^[^\d-]+/, "")` silently left it in place.
+ */
+export function formatMoneyPlain(amount: Money, currency: string): string {
+  return format(amount, currency, {});
+}
+
+function format(amount: Money, currency: string, options: Intl.NumberFormatOptions): string {
   const { exponent } = currencyInfo(currency);
   const sign = amount < 0 ? "-" : "";
   const abs = Math.abs(amount).toString().padStart(exponent + 1, "0");
   const int = exponent === 0 ? abs : abs.slice(0, -exponent);
   const frac = exponent === 0 ? "" : `.${abs.slice(-exponent)}`;
   return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
+    ...options,
     minimumFractionDigits: exponent,
     maximumFractionDigits: exponent,
+    // The string form is deliberate: ES2023 Intl accepts a decimal string for
+    // arbitrary precision, which is what keeps large minor-unit amounts exact.
+    // The cast is TS's types lagging the spec, not a workaround.
   }).format(`${sign}${int}${frac}` as unknown as number);
 }

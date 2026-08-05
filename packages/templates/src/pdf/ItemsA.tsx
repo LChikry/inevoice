@@ -1,6 +1,6 @@
 import { Text, View } from "@react-pdf/renderer";
-import { citedLetters, formatMoney, lineAmount, t } from "@invoice-maker/core";
-import { color, font, space } from "../tokens";
+import { citedLetters, formatMoney, formatMoneyPlain, lineAmount, t } from "@invoice-maker/core";
+import { color, font, itemsTable, space } from "../tokens";
 import { PdfMicro, hairlineBottom, hairlineTop, type PdfCtx } from "./common";
 
 /** items/A — Item (title + gray description), Qty, Unit Price, [Tax %], Amount. */
@@ -9,8 +9,9 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
   const lang = invoice.language;
   const currency = invoice.currency;
 
-  // Column widths in pt; the item column flexes.
-  const num = { qty: 40, price: 70, tax: 40, amount: 75 };
+  // Column widths and row padding are shared with the HTML implementation of
+  // items/A (F9); the item column flexes.
+  const { col: num, padY } = itemsTable;
 
   return (
     <View style={{ marginBottom: space.lg }}>
@@ -18,7 +19,7 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
         style={{
           flexDirection: "row",
           columnGap: space.md,
-          paddingVertical: 5,
+          paddingVertical: padY.head,
           ...hairlineTop,
           ...hairlineBottom,
         }}
@@ -49,7 +50,7 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
           style={{
             flexDirection: "row",
             columnGap: space.md,
-            paddingVertical: 7,
+            paddingVertical: padY.row,
             alignItems: "flex-start",
             ...hairlineBottom,
           }}
@@ -76,7 +77,7 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
             {String(item.qty)}
           </Text>
           <Text style={{ width: num.price, fontSize: font.size.body, textAlign: "right" }}>
-            {formatMoney(item.unitPrice, currency).replace(/^[^\d-]+/, "")}
+            {formatMoneyPlain(item.unitPrice, currency)}
           </Text>
           {showTax ? (
             <Text style={{ width: num.tax, fontSize: font.size.body, textAlign: "right" }}>

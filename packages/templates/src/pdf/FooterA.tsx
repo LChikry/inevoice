@@ -1,16 +1,7 @@
 import { Text, View } from "@react-pdf/renderer";
-import { t, type BankDetails, type LabelKey } from "@invoice-maker/core";
-import { color, font, space } from "../tokens";
+import { BANK_FIELDS, t } from "@invoice-maker/core";
+import { bankGrid, color, font, space } from "../tokens";
 import { PdfMicro, hairlineTop, type PdfCtx } from "./common";
-
-const BANK_FIELDS: Array<{ key: keyof BankDetails; labelKey: LabelKey }> = [
-  { key: "accountName", labelKey: "accountName" },
-  { key: "bankName", labelKey: "bankName" },
-  { key: "iban", labelKey: "iban" },
-  { key: "rib", labelKey: "rib" },
-  { key: "swift", labelKey: "swift" },
-  { key: "accountNumber", labelKey: "accountNumber" },
-];
 
 /** footer/A — thank-you line, payment block, extra note. Sits at the page bottom. */
 export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
@@ -20,20 +11,32 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
   const bankEntries = BANK_FIELDS.filter(({ key }) => bank[key]);
   const hasPayment = bankEntries.length > 0;
 
+  // Three-state (ADR-0007): undefined → the localized default, "" → the user
+  // removed it, anything else → their own text. The default never used to
+  // reach the PDF at all — it was only ever an editor placeholder (F13).
+  const note = invoice.footer.note ?? t(lang, "thankYou");
+
   return (
     <View wrap={false} style={{ marginTop: "auto" }}>
-      {invoice.footer.note ? (
-        <Text style={{ fontSize: font.size.body, marginBottom: space.md }}>
-          {invoice.footer.note}
-        </Text>
+      {note ? (
+        <Text style={{ fontSize: font.size.body, marginBottom: space.md }}>{note}</Text>
       ) : null}
 
       {hasPayment ? (
         <View style={{ paddingTop: space.sm, ...hairlineTop }}>
           <PdfMicro style={{ marginBottom: 6 }}>{t(lang, "paymentInfo")}</PdfMicro>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              rowGap: bankGrid.rowGap,
+              columnGap: bankGrid.columnGap,
+            }}
+          >
             {bankEntries.map(({ key, labelKey }) => (
-              <View key={key} style={{ width: "31%" }}>
+              // react-pdf has no grid; the width is derived in tokens from the
+              // content width and gap so the column count matches the HTML.
+              <View key={key} style={{ width: bankGrid.columnWidth }}>
                 <Text style={{ fontSize: font.size.small, color: color.muted }}>
                   {t(lang, labelKey)}
                 </Text>

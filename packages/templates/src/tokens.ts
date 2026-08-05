@@ -57,7 +57,7 @@ export const contentWidth = page.width - page.margin.left - page.margin.right;
  * the HTML variant and a separate object of pt widths in the react-pdf one,
  * which is how they drifted.
  */
-export const items = {
+export const itemsTable = {
   col: {
     qty: 40,
     price: 70,
@@ -80,7 +80,7 @@ export const items = {
  */
 const bankColumns = 3;
 const bankColumnGap = space.lg;
-export const bank = {
+export const bankGrid = {
   columns: bankColumns,
   rowGap: space.sm,
   columnGap: bankColumnGap,

@@ -1,11 +1,79 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { Attachment } from "@invoice-maker/core";
 
 const BAND_HEIGHT = 26;
 const BAND_PAD = 14;
+const BANNER_SIZE = 10;
 
-async function bytesOf(a: Attachment): Promise<Uint8Array> {
-  return new Uint8Array(await a.data.arrayBuffer());
+/**
+ * The invoice's own typeface, so the annex banner matches the document it is
+ * stapled to — and, more importantly, so the banner is not limited to WinAnsi.
+ * `StandardFonts.HelveticaBold` threw outright on any codepoint outside
+ * Latin-1: "Łódź" was enough to take a whole export down.
+ */
+const BANNER_FONT_URL = new URL(
+  "../../templates/assets/fonts/Inter-600.ttf",
+  import.meta.url,
+);
+
+async function readAsset(url: URL): Promise<Uint8Array> {
+  if (url.protocol === "file:") {
+    // Node (the test suite). Built at runtime so bundlers do not try to pull a
+    // Node builtin into the browser/worker bundle, where this branch is dead —
+    // there the URL is always http(s).
+    const specifier = "node:fs/promises";
+    const { readFile } = (await import(/* @vite-ignore */ specifier)) as {
+      readFile: (p: URL) => Promise<Uint8Array>;
+    };
+    return new Uint8Array(await readFile(url));
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load ${url.href}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+let fontBytes: Promise<Uint8Array> | undefined;
+function bannerFontBytes(): Promise<Uint8Array> {
+  fontBytes ??= readAsset(BANNER_FONT_URL);
+  return fontBytes;
+}
+
+let coverage: Promise<(codePoint: number) => boolean> | undefined;
+/** Which codepoints the banner font can actually draw. */
+function bannerCoverage(): Promise<(codePoint: number) => boolean> {
+  coverage ??= bannerFontBytes().then((bytes) => {
+    const font = fontkit.create(bytes) as { hasGlyphForCodePoint(cp: number): boolean };
+    return (cp: number) => font.hasGlyphForCodePoint(cp);
+  });
+  return coverage;
+}
+
+/**
+ * Make a label drawable: collapse whitespace, then replace any run of
+ * codepoints the font lacks with a single "?".
+ *
+ * Inter covers Latin, Greek and Cyrillic, so this only bites on scripts it has
+ * no glyphs for at all (Arabic, CJK). Substituting is the only option that
+ * keeps the export working — the alternative is the whole PDF failing because
+ * one annex has a Chinese title.
+ */
+export function sanitizeForBanner(
+  text: string,
+  canEncode: (codePoint: number) => boolean,
+): string {
+  let out = "";
+  let substituting = false;
+  for (const ch of text.replace(/\s+/g, " ").trim()) {
+    if (canEncode(ch.codePointAt(0)!)) {
+      out += ch;
+      substituting = false;
+    } else if (!substituting) {
+      out += "?";
+      substituting = true;
+    }
+  }
+  return out;
 }
 
 /** Truncate with an ellipsis so the banner text fits the page width. */
@@ -18,30 +86,108 @@ function fitText(text: string, font: PDFFont, size: number, maxWidth: number): s
   return `${s}…`;
 }
 
-function stampBanner(page: PDFPage, label: string, bold: PDFFont, regular: PDFFont) {
-  const { width, height } = page.getSize();
-  const top = height;
+export interface BannerGeometry {
+  band: { x: number; y: number; width: number; height: number };
+  rule: { start: { x: number; y: number }; end: { x: number; y: number } };
+  text: { x: number; y: number; rotate: number };
+  /** Space available for the label along the visual top edge. */
+  maxWidth: number;
+}
 
-  // White band across the top with a hairline beneath it.
-  page.drawRectangle({
-    x: 0,
-    y: top - BAND_HEIGHT,
-    width,
-    height: BAND_HEIGHT,
-    color: rgb(1, 1, 1),
-  });
-  page.drawLine({
-    start: { x: 0, y: top - BAND_HEIGHT },
-    end: { x: width, y: top - BAND_HEIGHT },
-    thickness: 0.5,
-    color: rgb(0.8, 0.8, 0.8),
-  });
+/**
+ * Where the banner goes, in unrotated page space, for a page carrying /Rotate.
+ *
+ * `getSize()` reports the MediaBox, which ignores rotation, and pdf-lib's
+ * drawing helpers work in that same unrotated space — so a band placed at
+ * `y = height - BAND` lands on the *side* of a 90°-rotated page rather than
+ * its top. Which page edge is visually "the top" depends on the rotation:
+ *
+ *   0° → y = height   90° → x = 0   180° → y = 0   270° → x = width
+ *
+ * Pure and exported so every rotation can be asserted directly.
+ */
+export function bannerGeometry(
+  size: { width: number; height: number },
+  rotation: number,
+  fontSize = BANNER_SIZE,
+): BannerGeometry {
+  const { width: w, height: h } = size;
+  // Distance from the visual top edge, inward, to the text baseline.
+  const base = (BAND_HEIGHT + fontSize) / 2 - 1;
+  const angle = ((rotation % 360) + 360) % 360;
 
-  const size = 10;
-  const y = top - BAND_HEIGHT + (BAND_HEIGHT - size) / 2 + 1;
-  const text = fitText(label, bold, size, width - BAND_PAD * 2);
-  page.drawText(text, { x: BAND_PAD, y, size, font: bold, color: rgb(0.07, 0.07, 0.07) });
-  void regular;
+  switch (angle) {
+    case 90:
+      return {
+        band: { x: 0, y: 0, width: BAND_HEIGHT, height: h },
+        rule: { start: { x: BAND_HEIGHT, y: 0 }, end: { x: BAND_HEIGHT, y: h } },
+        text: { x: base, y: BAND_PAD, rotate: 90 },
+        maxWidth: h - BAND_PAD * 2,
+      };
+    case 180:
+      return {
+        band: { x: 0, y: 0, width: w, height: BAND_HEIGHT },
+        rule: { start: { x: 0, y: BAND_HEIGHT }, end: { x: w, y: BAND_HEIGHT } },
+        text: { x: w - BAND_PAD, y: base, rotate: 180 },
+        maxWidth: w - BAND_PAD * 2,
+      };
+    case 270:
+      return {
+        band: { x: w - BAND_HEIGHT, y: 0, width: BAND_HEIGHT, height: h },
+        rule: { start: { x: w - BAND_HEIGHT, y: 0 }, end: { x: w - BAND_HEIGHT, y: h } },
+        text: { x: w - base, y: h - BAND_PAD, rotate: 270 },
+        maxWidth: h - BAND_PAD * 2,
+      };
+    default:
+      return {
+        band: { x: 0, y: h - BAND_HEIGHT, width: w, height: BAND_HEIGHT },
+        rule: { start: { x: 0, y: h - BAND_HEIGHT }, end: { x: w, y: h - BAND_HEIGHT } },
+        text: { x: BAND_PAD, y: h - base, rotate: 0 },
+        maxWidth: w - BAND_PAD * 2,
+      };
+  }
+}
+
+function stampBanner(
+  page: PDFPage,
+  label: string,
+  font: PDFFont,
+  canEncode: (codePoint: number) => boolean,
+) {
+  const g = bannerGeometry(page.getSize(), page.getRotation().angle);
+
+  // White band along the visual top edge, with a hairline on its inner side.
+  page.drawRectangle({ ...g.band, color: rgb(1, 1, 1) });
+  page.drawLine({ ...g.rule, thickness: 0.5, color: rgb(0.8, 0.8, 0.8) });
+
+  const safe = sanitizeForBanner(label, canEncode);
+  const text = fitText(safe, font, BANNER_SIZE, g.maxWidth);
+  page.drawText(text, {
+    x: g.text.x,
+    y: g.text.y,
+    size: BANNER_SIZE,
+    font,
+    rotate: degrees(g.text.rotate),
+    color: rgb(0.07, 0.07, 0.07),
+  });
+}
+
+async function bytesOf(a: Attachment): Promise<Uint8Array> {
+  return new Uint8Array(await a.data.arrayBuffer());
+}
+
+function bannerLabel(a: Attachment): string {
+  return `Annex ${a.letter} — ${a.title || a.fileName}`;
+}
+
+/** Register fontkit and embed the banner font into a document. */
+async function prepareBanner(doc: PDFDocument) {
+  doc.registerFontkit(fontkit);
+  const [font, canEncode] = await Promise.all([
+    bannerFontBytes().then((bytes) => doc.embedFont(bytes, { subset: true })),
+    bannerCoverage(),
+  ]);
+  return { font, canEncode };
 }
 
 /** Append each attachment's pages after `invoiceBytes`, stamping a banner on
@@ -51,19 +197,15 @@ export async function mergeWithAnnexes(
   attachments: Attachment[],
 ): Promise<Uint8Array> {
   const out = await PDFDocument.load(invoiceBytes);
-  const bold = await out.embedFont(StandardFonts.HelveticaBold);
-  const regular = await out.embedFont(StandardFonts.Helvetica);
+  const { font, canEncode } = await prepareBanner(out);
 
   for (const a of attachments) {
     try {
       const src = await PDFDocument.load(await bytesOf(a), { ignoreEncryption: true });
-      const indices = src.getPageIndices();
-      const pages = await out.copyPages(src, indices);
+      const pages = await out.copyPages(src, src.getPageIndices());
       pages.forEach((page, i) => {
         out.addPage(page);
-        if (i === 0) {
-          stampBanner(page, `Annex ${a.letter} — ${a.title || a.fileName}`, bold, regular);
-        }
+        if (i === 0) stampBanner(page, bannerLabel(a), font, canEncode);
       });
     } catch (err) {
       throw new Error(
@@ -80,17 +222,14 @@ export async function mergeWithAnnexes(
 /** A standalone bundle of just the annexes (each first page stamped). */
 export async function annexBundle(attachments: Attachment[]): Promise<Uint8Array> {
   const out = await PDFDocument.create();
-  const bold = await out.embedFont(StandardFonts.HelveticaBold);
-  const regular = await out.embedFont(StandardFonts.Helvetica);
+  const { font, canEncode } = await prepareBanner(out);
 
   for (const a of attachments) {
     const src = await PDFDocument.load(await bytesOf(a), { ignoreEncryption: true });
     const pages = await out.copyPages(src, src.getPageIndices());
     pages.forEach((page, i) => {
       out.addPage(page);
-      if (i === 0) {
-        stampBanner(page, `Annex ${a.letter} — ${a.title || a.fileName}`, bold, regular);
-      }
+      if (i === 0) stampBanner(page, bannerLabel(a), font, canEncode);
     });
   }
 

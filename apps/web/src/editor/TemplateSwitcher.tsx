@@ -1,57 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { newId, type SlotName, type Template, type VariantId } from "@invoice-maker/core";
-import {
-  VARIANTS_BY_SLOT,
-  VARIANT_LABELS,
-  type EditorApi,
-} from "@invoice-maker/templates";
-import { storage } from "../data/storage";
+import { VARIANTS_BY_SLOT, VARIANT_LABELS, type EditorApi } from "@invoice-maker/templates";
+import { deleteTemplate, saveTemplate, useTemplates } from "../data";
+import { useUi } from "../ui/Dialogs";
 
 const SWITCHABLE: SlotName[] = ["header", "parties"];
 const SLOT_TITLE: Record<string, string> = { header: "Header", parties: "Parties" };
 
-/** Built-in presets seeded when the template store is empty. */
-const BUILTINS: Array<Omit<Template, "id">> = [
-  {
-    name: "Classic",
-    slots: {
-      header: "header/A",
-      parties: "parties/A",
-      items: "items/A",
-      totals: "totals/A",
-      footer: "footer/A",
-    },
-  },
-  {
-    name: "Columns",
-    slots: {
-      header: "header/B",
-      parties: "parties/B",
-      items: "items/A",
-      totals: "totals/A",
-      footer: "footer/A",
-    },
-  },
-];
-
 export function TemplateSwitcher({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
   const [open, setOpen] = useState(false);
-  const [presets, setPresets] = useState<Template[]>([]);
+  const { templates: presets } = useTemplates();
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const loadPresets = async () => {
-    let list = await storage.listTemplates();
-    if (list.length === 0) {
-      list = BUILTINS.map((b) => ({ ...b, id: newId() }));
-      for (const t of list) await storage.putTemplate(t);
-    }
-    setPresets(list);
-  };
-
-  useEffect(() => {
-    void loadPresets();
-  }, []);
+  const ui = useUi();
 
   useEffect(() => {
     if (!open) return;
@@ -71,16 +32,14 @@ export function TemplateSwitcher({ api }: { api: EditorApi }) {
   };
 
   const savePreset = async () => {
-    const name = prompt("Name this template preset:");
+    const name = await ui.prompt({
+      title: "Save template preset",
+      label: "Name",
+      placeholder: "Classic",
+      confirmLabel: "Save",
+    });
     if (!name?.trim()) return;
-    const t: Template = { id: newId(), name: name.trim(), slots: { ...invoice.slots } };
-    await storage.putTemplate(t);
-    await loadPresets();
-  };
-
-  const deletePreset = async (id: string) => {
-    await storage.deleteTemplate(id);
-    await loadPresets();
+    await saveTemplate({ id: newId(), name: name.trim(), slots: { ...invoice.slots } });
   };
 
   return (
@@ -124,7 +83,7 @@ export function TemplateSwitcher({ api }: { api: EditorApi }) {
                 type="button"
                 className="tmpl-preset-del"
                 title="Delete preset"
-                onClick={() => void deletePreset(t.id)}
+                onClick={() => void deleteTemplate(t.id)}
               >
                 ✕
               </button>

@@ -1,20 +1,21 @@
 import { produce } from "immer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  addAttachment,
+  applyTerms,
   computeTotals,
   deriveAcronym,
-  dueDateFromTerms,
-  relabelAttachments,
-  suggestNumber,
-  todayISO,
-  type Client,
+  linkClient,
+  moveAttachment,
+  removeAttachment,
+  toggleCitation,
+  unlinkClient,
   type Invoice,
   type Party,
   type TermsChoice,
 } from "@invoice-maker/core";
-import { createAutosaver } from "@invoice-maker/storage";
 import type { EditorApi } from "@invoice-maker/templates";
-import { storage } from "../data/storage";
+import { flushInvoice, nextNumberFor, saveInvoice, useClients, useInvoice } from "../data";
 
 /** Assign patch keys, deleting keys whose value is undefined. */
 function assignPruned<T extends object>(target: T, patch: Partial<T>) {
@@ -24,87 +25,69 @@ function assignPruned<T extends object>(target: T, patch: Partial<T>) {
   }
 }
 
-function partyFromClient(c: Client): Party {
-  return {
-    name: c.name,
-    ...(c.email !== undefined ? { email: c.email } : {}),
-    ...(c.phone !== undefined ? { phone: c.phone } : {}),
-    ...(c.address !== undefined ? { address: c.address } : {}),
-    ...(c.website !== undefined ? { website: c.website } : {}),
-  };
-}
-
 export const EDITOR_NOT_FOUND = Symbol("editor-not-found");
 
+/**
+ * The editor's working copy: a local immer draft that autosaves.
+ *
+ * The draft stays local rather than being read back from the cache on every
+ * keystroke — an invoice is edited character by character, and round-tripping
+ * a store per keystroke would be both slow and lossy. Persistence and the
+ * write-through into the cache belong to the data module.
+ *
+ * What is left here is only the mapping from an editor gesture to a mutation.
+ * The rules that keep an invoice internally consistent — letters tracking
+ * annex order, citations never dangling, a terms preset implying a due date —
+ * live in `core/invoiceOps`, where they are testable without React.
+ */
 export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typeof EDITOR_NOT_FOUND {
-  const [invoice, setInvoice] = useState<Invoice>();
-  const [clients, setClients] = useState<Client[]>([]);
-  const [notFound, setNotFound] = useState(false);
-  const [showTaxManual, setShowTaxManual] = useState(false);
-  const invoiceRef = useRef<Invoice>(undefined);
-  invoiceRef.current = invoice;
+  const { invoice: loaded, notFound } = useInvoice(invoiceId);
+  const { clients } = useClients();
 
-  const autosaver = useMemo(
-    () => createAutosaver<Invoice>((inv) => storage.putInvoice(inv), 600),
-    [],
-  );
+  const [draft, setDraft] = useState<Invoice>();
+  const draftRef = useRef<Invoice>(undefined);
+  draftRef.current = draft;
 
-  // Load the requested invoice + the client list for the BILL TO picker.
+  // Adopt the stored invoice once. Later updates to this cache entry are our
+  // own write-throughs echoing back, and adopting those would fight the typing
+  // that caused them.
   useEffect(() => {
-    let cancelled = false;
-    setInvoice(undefined);
-    setNotFound(false);
-    (async () => {
-      const [inv, cs] = await Promise.all([
-        storage.getInvoice(invoiceId),
-        storage.listClients(),
-      ]);
-      if (cancelled) return;
-      setClients(cs);
-      if (inv) setInvoice(inv);
-      else setNotFound(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    setDraft(undefined);
   }, [invoiceId]);
 
-  // Never lose the tail edit on tab close.
   useEffect(() => {
-    const flush = () => void autosaver.flush();
+    if (loaded && draftRef.current === undefined) setDraft(loaded);
+  }, [loaded]);
+
+  // Never lose the tail edit on tab close or on leaving the editor.
+  useEffect(() => {
+    const flush = () => void flushInvoice();
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
-      void autosaver.flush();
+      void flushInvoice();
     };
-  }, [autosaver]);
+  }, []);
 
-  const update = useCallback(
-    (mutate: (draft: Invoice) => void) => {
-      setInvoice((prev) => {
-        if (!prev) return prev;
-        const next = produce(prev, (draft) => {
-          mutate(draft);
-          draft.updatedAt = new Date().toISOString();
-        });
-        autosaver.schedule(next);
-        return next;
+  const update = useCallback((mutate: (draft: Invoice) => void) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const next = produce(prev, (d) => {
+        mutate(d);
+        d.updatedAt = new Date().toISOString();
       });
-    },
-    [autosaver],
-  );
+      saveInvoice(next);
+      return next;
+    });
+  }, []);
 
   const suggestNumberFromName = useCallback(
     async (name: string) => {
       // Only ad-hoc (unregistered) invoices auto-suggest from the typed name;
       // client invoices already carry a number from the client's sequence.
-      const cur = invoiceRef.current;
+      const cur = draftRef.current;
       if (!cur || cur.number || cur.clientId) return;
-      const invoices = await storage.listInvoices();
-      const suggestion = suggestNumber(
-        deriveAcronym(name),
-        invoices.map((i) => i.number),
-      );
+      const suggestion = await nextNumberFor(deriveAcronym(name));
       update((d) => {
         if (!d.number && !d.clientId) d.number = suggestion;
       });
@@ -114,14 +97,13 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
 
   return useMemo<EditorApi | undefined | typeof EDITOR_NOT_FOUND>(() => {
     if (notFound) return EDITOR_NOT_FOUND;
-    if (!invoice) return undefined;
-    const totals = computeTotals(invoice);
-    const showTax = showTaxManual || totals.hasTax;
+    if (!draft) return undefined;
+    const totals = computeTotals(draft);
 
     return {
-      invoice,
+      invoice: draft,
       totals,
-      locked: invoice.status === "final",
+      locked: draft.status === "final",
       patch: (p) => update((d) => assignPruned(d, p)),
       patchParty: (which, p) => {
         update((d) => assignPruned(d[which], p));
@@ -154,73 +136,34 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
         update((d) => {
           d.items = d.items.filter((i) => i.id !== id);
         }),
-      setTerms: (terms: TermsChoice | undefined) =>
-        update((d) => {
-          if (terms === undefined) delete d.terms;
-          else {
-            d.terms = terms;
-            if (terms.preset) {
-              d.dueDate = dueDateFromTerms(terms.preset, d.issueDate ?? todayISO());
-            }
-          }
-        }),
+      setTerms: (terms: TermsChoice | undefined) => update((d) => applyTerms(d, terms)),
       clients,
       linkClient: (clientId) => {
         const client = clients.find((c) => c.id === clientId);
         if (!client) return;
-        update((d) => {
-          d.clientId = client.id;
-          d.billTo = partyFromClient(client);
-        });
+        update((d) => linkClient(d, client));
       },
-      unlinkClient: () =>
-        update((d) => {
-          delete d.clientId;
-        }),
-      addAttachment: (a) =>
-        update((d) => {
-          d.attachments.push({
-            id: crypto.randomUUID(),
-            letter: "",
-            title: a.title,
-            fileName: a.fileName,
-            data: a.data,
-          });
-          d.attachments = relabelAttachments(d.attachments);
-        }),
+      unlinkClient: () => update(unlinkClient),
+      addAttachment: (a) => update((d) => addAttachment(d, a)),
       patchAttachment: (id, p) =>
         update((d) => {
           const a = d.attachments.find((x) => x.id === id);
           if (a && p.title !== undefined) a.title = p.title;
         }),
-      removeAttachment: (id) =>
-        update((d) => {
-          d.attachments = relabelAttachments(d.attachments.filter((a) => a.id !== id));
-          for (const item of d.items) {
-            item.annexRefs = item.annexRefs.filter((ref) => ref !== id);
-          }
-        }),
-      moveAttachment: (id, dir) =>
-        update((d) => {
-          const i = d.attachments.findIndex((a) => a.id === id);
-          const j = i + dir;
-          if (i < 0 || j < 0 || j >= d.attachments.length) return;
-          const [moved] = d.attachments.splice(i, 1);
-          d.attachments.splice(j, 0, moved!);
-          d.attachments = relabelAttachments(d.attachments);
-        }),
+      removeAttachment: (id) => update((d) => removeAttachment(d, id)),
+      moveAttachment: (id, dir) => update((d) => moveAttachment(d, id, dir)),
       toggleCitation: (itemId, attachmentId) =>
+        update((d) => toggleCitation(d, itemId, attachmentId)),
+      // Persisted on the invoice (decision #13) rather than kept in component
+      // state, so a forced Tax column survives a reload and an export.
+      showTax: draft.showTax === true || totals.hasTax,
+      setShowTax: (v: boolean) =>
         update((d) => {
-          const item = d.items.find((x) => x.id === itemId);
-          if (!item) return;
-          item.annexRefs = item.annexRefs.includes(attachmentId)
-            ? item.annexRefs.filter((ref) => ref !== attachmentId)
-            : [...item.annexRefs, attachmentId];
+          if (v) d.showTax = true;
+          else delete d.showTax;
         }),
-      showTax,
-      setShowTax: setShowTaxManual,
     };
-  }, [invoice, notFound, clients, showTaxManual, update, suggestNumberFromName]);
+  }, [draft, notFound, clients, update, suggestNumberFromName]);
 }
 
 export type { Party };

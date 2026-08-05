@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import {
+  BANK_FIELDS,
   PINNED_CURRENCIES,
+  t,
   type BankDetails,
   type Lang,
   type Party,
   type Profile,
   type TermsPreset,
 } from "@invoice-maker/core";
+import { saveProfile, useProfile } from "../data";
 import { navigate } from "../router";
-import { storage } from "../data/storage";
 
 const EMPTY: Profile = { from: {}, footer: {} };
 
@@ -20,15 +22,6 @@ const PARTY_FIELDS: Array<{ key: keyof Party; label: string }> = [
   { key: "website", label: "Website" },
 ];
 
-const BANK_FIELDS: Array<{ key: keyof BankDetails; label: string }> = [
-  { key: "accountName", label: "Account name" },
-  { key: "bankName", label: "Bank" },
-  { key: "iban", label: "IBAN" },
-  { key: "rib", label: "RIB" },
-  { key: "swift", label: "SWIFT" },
-  { key: "accountNumber", label: "Account number" },
-];
-
 const TERMS: Array<{ value: TermsPreset | ""; label: string }> = [
   { value: "", label: "None" },
   { value: "receipt", label: "Due on receipt" },
@@ -38,12 +31,14 @@ const TERMS: Array<{ value: TermsPreset | ""; label: string }> = [
 ];
 
 export function SettingsPage() {
+  const { profile: stored, loading } = useProfile();
   const [profile, setProfile] = useState<Profile>();
   const [saved, setSaved] = useState(false);
 
+  // Local working copy: the form edits freely and only writes on Save.
   useEffect(() => {
-    void storage.getProfile().then((p) => setProfile(p ?? EMPTY));
-  }, []);
+    if (!loading) setProfile((p) => p ?? stored ?? EMPTY);
+  }, [loading, stored]);
 
   if (!profile) return <div className="loading">Loading…</div>;
 
@@ -60,7 +55,7 @@ export function SettingsPage() {
     setProfile((p) => ({ ...p!, footer: { ...p!.footer, note: opt(v) } }));
 
   const save = async () => {
-    await storage.setProfile(profile);
+    await saveProfile(profile);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
   };
@@ -101,9 +96,9 @@ export function SettingsPage() {
         <section className="settings-card">
           <h3>Payment footer</h3>
           <p className="settings-hint">Bank details shown in the invoice footer.</p>
-          {BANK_FIELDS.map(({ key, label }) => (
+          {BANK_FIELDS.map(({ key, labelKey }) => (
             <label key={key} className="field">
-              <span>{label}</span>
+              <span>{t("en", labelKey)}</span>
               <input
                 value={profile.footer.bank?.[key] ?? ""}
                 onChange={(e) => setBank(key, e.target.value)}

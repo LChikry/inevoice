@@ -6,59 +6,66 @@ import {
   type Client,
   type Invoice,
 } from "@invoice-maker/core";
-import { exportAllJSONL, importFromFile } from "../backup";
-import { createInvoice } from "../data";
+import {
+  countClientInvoices,
+  createInvoice,
+  deleteClient,
+  deleteInvoice,
+  exportAllJSONL,
+  useClients,
+  useInvoices,
+} from "../data";
 import { navigate } from "../router";
-import { storage } from "../data/storage";
+import { useUi } from "../ui/Dialogs";
+import { useImportFiles } from "../useImportFiles";
 import { ClientEditor } from "./ClientEditor";
-import { useHomeData } from "./useHomeData";
 
-function InvoiceRow({ invoice }: { invoice: Invoice }) {
+const LARGE_BACKUP_BYTES = 25 * 1024 * 1024;
+
+function InvoiceRow({ invoice, onDelete }: { invoice: Invoice; onDelete: () => void }) {
   const totals = computeTotals(invoice);
   return (
-    <button
-      type="button"
-      className="inv-row-card"
-      onClick={() => navigate({ name: "editor", invoiceId: invoice.id })}
-    >
-      <span className="ir-number">{invoice.number ?? "—"}</span>
-      <span className="ir-billto">{invoice.billTo.name ?? "No client name"}</span>
-      <span className={`ir-status ${invoice.status}`}>{invoice.status}</span>
-      <span className="ir-total">{formatMoney(totals.balanceDue, invoice.currency)}</span>
-      <span className="ir-date">{formatDate(invoice.updatedAt.slice(0, 10), "en")}</span>
-    </button>
+    <div className="inv-row">
+      <button
+        type="button"
+        className="inv-row-card"
+        onClick={() => navigate({ name: "editor", invoiceId: invoice.id })}
+      >
+        <span className="ir-number">{invoice.number ?? "—"}</span>
+        <span className="ir-billto">{invoice.billTo.name ?? "No client name"}</span>
+        <span className={`ir-status ${invoice.status}`}>{invoice.status}</span>
+        <span className="ir-total">{formatMoney(totals.balanceDue, invoice.currency)}</span>
+        <span className="ir-date">{formatDate(invoice.updatedAt.slice(0, 10), "en")}</span>
+      </button>
+      <button type="button" className="inv-row-del" title="Delete invoice" onClick={onDelete}>
+        Delete
+      </button>
+    </div>
   );
 }
 
 export function HomePage() {
-  const { clients, invoices, loading, refresh } = useHomeData();
+  const { clients, loading: clientsLoading } = useClients();
+  const { invoices, loading: invoicesLoading } = useInvoices();
   const [editing, setEditing] = useState<{ client?: Client } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const importFiles = useImportFiles();
+  const ui = useUi();
 
   const onImportFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    try {
-      let total = 0;
-      let dup = 0;
-      for (const file of Array.from(files)) {
-        const r = await importFromFile(file, {
-          onCollision: (inv) =>
-            confirm(
-              `Invoice ${inv.number ?? inv.id.slice(0, 8)} already exists. ` +
-                `Import as a duplicate with a new id? (Cancel to skip.)`,
-            )
-              ? "duplicate"
-              : "skip",
-        });
-        total += r.invoices;
-        dup += r.duplicated;
-      }
-      await refresh();
-      alert(`Imported ${total} invoice(s).${dup ? ` ${dup} duplicated (id collision).` : ""}`);
-    } catch (err) {
-      alert(`Import failed: ${err instanceof Error ? err.message : err}`);
-    }
+    await importFiles(Array.from(files ?? []));
     if (importRef.current) importRef.current.value = "";
+  };
+
+  const onExportAll = async () => {
+    const { sizeBytes } = await exportAllJSONL();
+    if (sizeBytes > LARGE_BACKUP_BYTES) {
+      ui.toast(
+        `Backup is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB — embedded PDF ` +
+          "annexes make base64 backups about 33% larger than the originals.",
+        8_000,
+      );
+    }
   };
 
   const byClient = useMemo(() => {
@@ -81,22 +88,36 @@ export function HomePage() {
     navigate({ name: "editor", invoiceId: inv.id });
   };
 
-  const deleteClient = async (client: Client) => {
-    const owned = byClient.map.get(client.id) ?? [];
-    const msg = owned.length
-      ? `Delete client "${client.name}"? Its ${owned.length} invoice(s) move to Unregistered.`
-      : `Delete client "${client.name}"?`;
-    if (!confirm(msg)) return;
-    for (const inv of owned) {
-      const { clientId, ...rest } = inv;
-      void clientId;
-      await storage.putInvoice(rest);
-    }
-    await storage.deleteClient(client.id);
-    await refresh();
+  const onDeleteInvoice = async (invoice: Invoice) => {
+    const label = invoice.number ?? invoice.billTo.name ?? "this invoice";
+    const ok = await ui.confirm({
+      title: `Delete ${label}?`,
+      body:
+        "The invoice and its annexes are removed permanently. There is no undo — " +
+        "export it first if you might need it.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    await deleteInvoice(invoice.id);
+    ui.toast(`Deleted ${label}.`);
   };
 
-  if (loading) return <div className="loading">Loading…</div>;
+  const onDeleteClient = async (client: Client) => {
+    const owned = await countClientInvoices(client.id);
+    const ok = await ui.confirm({
+      title: `Delete client "${client.name}"?`,
+      body: owned
+        ? `Its ${owned} invoice${owned === 1 ? "" : "s"} move to Unregistered — they are not deleted.`
+        : "This client has no invoices.",
+      confirmLabel: "Delete client",
+      danger: true,
+    });
+    if (!ok) return;
+    await deleteClient(client.id);
+  };
+
+  if (clientsLoading || invoicesLoading) return <div className="loading">Loading…</div>;
 
   const takenFor = (excludeId?: string) =>
     clients.filter((c) => c.id !== excludeId).map((c) => c.acronym);
@@ -110,7 +131,7 @@ export function HomePage() {
             Import
           </button>
           {invoices.length > 0 && (
-            <button className="btn-ghost" onClick={() => void exportAllJSONL()}>
+            <button className="btn-ghost" onClick={() => void onExportAll()}>
               Export all
             </button>
           )}
@@ -155,7 +176,7 @@ export function HomePage() {
                   <button className="btn-mini" onClick={() => setEditing({ client })}>
                     Edit
                   </button>
-                  <button className="btn-mini danger" onClick={() => void deleteClient(client)}>
+                  <button className="btn-mini danger" onClick={() => void onDeleteClient(client)}>
                     Delete
                   </button>
                   <button className="btn-mini primary" onClick={() => void newInvoice(client.id)}>
@@ -166,7 +187,11 @@ export function HomePage() {
               {list.length > 0 ? (
                 <div className="inv-list">
                   {list.map((inv) => (
-                    <InvoiceRow key={inv.id} invoice={inv} />
+                    <InvoiceRow
+                      key={inv.id}
+                      invoice={inv}
+                      onDelete={() => void onDeleteInvoice(inv)}
+                    />
                   ))}
                 </div>
               ) : (
@@ -187,7 +212,7 @@ export function HomePage() {
             </div>
             <div className="inv-list">
               {byClient.unregistered.map((inv) => (
-                <InvoiceRow key={inv.id} invoice={inv} />
+                <InvoiceRow key={inv.id} invoice={inv} onDelete={() => void onDeleteInvoice(inv)} />
               ))}
             </div>
           </section>
@@ -199,10 +224,7 @@ export function HomePage() {
           client={editing.client}
           takenAcronyms={takenFor(editing.client?.id)}
           onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            void refresh();
-          }}
+          onSaved={() => setEditing(null)}
         />
       )}
     </div>

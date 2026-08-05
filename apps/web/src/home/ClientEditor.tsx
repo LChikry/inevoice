@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { deriveAcronym, disambiguateAcronym, type Client } from "@invoice-maker/core";
 import { newId } from "@invoice-maker/core";
-import { storage } from "../data/storage";
+import { saveClient } from "../data";
 
 interface Props {
   /** Existing client to edit, or undefined to create a new one. */
@@ -56,7 +56,7 @@ export function ClientEditor({ client, takenAcronyms, onClose, onSaved }: Props)
       ...(opt(address) ? { address: opt(address) } : {}),
       ...(opt(website) ? { website: opt(website) } : {}),
     };
-    await storage.putClient(next);
+    await saveClient(next);
     onSaved();
   };
 

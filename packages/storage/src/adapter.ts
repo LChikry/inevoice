@@ -24,6 +24,15 @@ export interface StorageAdapter {
   putTemplate(template: Template): Promise<void>;
   deleteTemplate(id: string): Promise<void>;
 
+  /**
+   * Small persisted booleans that belong to no entity — currently only "the
+   * built-in template presets have been seeded", which has to survive the user
+   * deleting every preset. Deliberately not a general key-value store: this
+   * port stays narrow (ADR-0002).
+   */
+  getFlag(key: string): Promise<boolean>;
+  setFlag(key: string, value: boolean): Promise<void>;
+
   /** Wipe everything (import-restore, tests). */
   clearAll(): Promise<void>;
 }

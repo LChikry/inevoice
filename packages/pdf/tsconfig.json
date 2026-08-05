@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  // `node` globals for the export test, which writes its rendered PDFs to
+  // .artifacts/. This package's own source stays free of Node imports
+  // (invariant 6) — the two environment branches use a runtime specifier.
+  "compilerOptions": { "types": ["node"] },
   "include": ["src"]
 }

@@ -180,23 +180,36 @@ function bannerLabel(a: Attachment): string {
   return `Annex ${a.letter} — ${a.title || a.fileName}`;
 }
 
-/** Register fontkit and embed the banner font into a document. */
+/**
+ * Register fontkit and embed the banner font into a document.
+ *
+ * **`subset: false` is load-bearing.** pdf-lib 1.17.1's subsetter produces a
+ * font program that renders almost nothing: "Annex A — Łódź site survey" came
+ * out as "nn s s r" in both pdf.js and poppler, and the same in Preview. Text
+ * extraction was *correct* the whole time — the ToUnicode CMap is fine and only
+ * the outlines are missing — which is exactly why 22 tests and a claimed manual
+ * check never caught it. Every annex banner this app has ever exported was
+ * illegible.
+ *
+ * The price is the whole face (~160 kB deflated) per document, which is why
+ * `appendStamped` only embeds when there is at least one annex to stamp.
+ */
 async function prepareBanner(doc: PDFDocument) {
   doc.registerFontkit(fontkit);
   const [font, canEncode] = await Promise.all([
-    bannerFontBytes().then((bytes) => doc.embedFont(bytes, { subset: true })),
+    bannerFontBytes().then((bytes) => doc.embedFont(bytes, { subset: false })),
     bannerCoverage(),
   ]);
   return { font, canEncode };
 }
 
-/** Append each attachment's pages after `invoiceBytes`, stamping a banner on
- *  its first page. Returns the merged PDF bytes. */
-export async function mergeWithAnnexes(
-  invoiceBytes: Uint8Array,
-  attachments: Attachment[],
-): Promise<Uint8Array> {
-  const out = await PDFDocument.load(invoiceBytes);
+/**
+ * Append every attachment's pages to `out`, stamping a banner on each one's
+ * first page. Both export shapes are this same operation onto a different
+ * starting document.
+ */
+async function appendStamped(out: PDFDocument, attachments: Attachment[]): Promise<void> {
+  if (attachments.length === 0) return;
   const { font, canEncode } = await prepareBanner(out);
 
   for (const a of attachments) {
@@ -215,23 +228,22 @@ export async function mergeWithAnnexes(
       );
     }
   }
+}
 
+/** Append each attachment's pages after `invoiceBytes`, stamping a banner on
+ *  its first page. Returns the merged PDF bytes. */
+export async function mergeWithAnnexes(
+  invoiceBytes: Uint8Array,
+  attachments: Attachment[],
+): Promise<Uint8Array> {
+  const out = await PDFDocument.load(invoiceBytes);
+  await appendStamped(out, attachments);
   return out.save();
 }
 
 /** A standalone bundle of just the annexes (each first page stamped). */
 export async function annexBundle(attachments: Attachment[]): Promise<Uint8Array> {
   const out = await PDFDocument.create();
-  const { font, canEncode } = await prepareBanner(out);
-
-  for (const a of attachments) {
-    const src = await PDFDocument.load(await bytesOf(a), { ignoreEncryption: true });
-    const pages = await out.copyPages(src, src.getPageIndices());
-    pages.forEach((page, i) => {
-      out.addPage(page);
-      if (i === 0) stampBanner(page, bannerLabel(a), font, canEncode);
-    });
-  }
-
+  await appendStamped(out, attachments);
   return out.save();
 }

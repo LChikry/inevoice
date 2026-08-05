@@ -1,25 +1,58 @@
 import { Font } from "@react-pdf/renderer";
 
-// URL-based asset references (Vite resolves these in app and worker bundles;
-// relative imports of .ttf files would not typecheck).
-const fontUrl = (file: string) =>
-  new URL(`../../assets/fonts/${file}`, import.meta.url).href;
+/**
+ * The bundled typeface for the react-pdf render path: Inter (OFL), so nothing
+ * relies on a system Helvetica.
+ *
+ * `new URL(…, import.meta.url)` is how Vite is told about an asset — a relative
+ * `.ttf` import would not typecheck. In the app and worker bundles it resolves
+ * to an http(s) URL, which react-pdf fetches. In Node it resolves to `file://…`,
+ * which Node's `fetch` refuses outright ("not implemented"), and that single
+ * line is what kept the whole export path untestable outside a browser.
+ *
+ * `@react-pdf/font`'s `FontSource._load` falls back to `fontkit.open(src)` — a
+ * filesystem read — for any `src` that is neither a data URL nor a URL, so Node
+ * gets a plain path instead. `packages/pdf/src/merge.ts`'s `readAsset` solves
+ * the same problem the same way; both sites build the `node:` specifier at
+ * runtime so bundlers do not pull a Node builtin into the worker chunk, where
+ * the branch is dead.
+ */
 
-let registered = false;
+const WEIGHTS = [400, 500, 600, 700] as const;
 
-/** Bundled Inter (OFL) — no reliance on system Helvetica. Idempotent. */
-export function registerFonts() {
-  if (registered) return;
-  registered = true;
-  Font.register({
-    family: "Inter",
-    fonts: [
-      { src: fontUrl("Inter-400.ttf"), fontWeight: 400 },
-      { src: fontUrl("Inter-500.ttf"), fontWeight: 500 },
-      { src: fontUrl("Inter-600.ttf"), fontWeight: 600 },
-      { src: fontUrl("Inter-700.ttf"), fontWeight: 700 },
-    ],
-  });
+const fontUrl = (weight: number) =>
+  new URL(`../../assets/fonts/Inter-${weight}.ttf`, import.meta.url);
+
+async function fontSource(url: URL): Promise<string> {
+  if (url.protocol !== "file:") return url.href;
+  const specifier = "node:url";
+  const { fileURLToPath } = (await import(/* @vite-ignore */ specifier)) as {
+    fileURLToPath: (u: URL) => string;
+  };
+  return fileURLToPath(url);
+}
+
+let registered: Promise<void> | undefined;
+
+async function register(): Promise<void> {
+  const fonts = await Promise.all(
+    WEIGHTS.map(async (fontWeight) => ({
+      src: await fontSource(fontUrl(fontWeight)),
+      fontWeight,
+    })),
+  );
+  Font.register({ family: "Inter", fonts });
   // Invoices read better without hyphenation.
   Font.registerHyphenationCallback((word) => [word]);
+}
+
+/**
+ * Register the bundled typeface. Idempotent, and **must have resolved before
+ * anything renders `InvoiceDocument`** — react-pdf silently falls back to
+ * Helvetica for an unregistered family. `renderInvoicePdf` is the one place
+ * that renders it, and awaits this first.
+ */
+export function registerFonts(): Promise<void> {
+  registered ??= register();
+  return registered;
 }

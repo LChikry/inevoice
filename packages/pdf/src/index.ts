@@ -3,13 +3,20 @@
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
 import { createElement, type ReactElement } from "react";
 import type { Invoice } from "@invoice-maker/core";
-import { InvoiceDocument } from "@invoice-maker/templates/pdf";
+import { InvoiceDocument, registerFonts } from "@invoice-maker/templates/pdf";
 import { annexBundle, mergeWithAnnexes } from "./merge";
 
 export { mergeWithAnnexes, annexBundle } from "./merge";
 
-/** Render the invoice pages (no annexes) to PDF bytes. */
+/**
+ * Render the invoice pages (no annexes) to PDF bytes.
+ *
+ * Fonts are registered here, not in `InvoiceDocument`: resolving the font
+ * source is async (a URL in the browser, a filesystem path in Node) and a
+ * render cannot await. This is the only place that renders the document.
+ */
 export async function renderInvoicePdf(invoice: Invoice): Promise<Uint8Array> {
+  await registerFonts();
   const element = createElement(InvoiceDocument, {
     invoice,
   }) as unknown as ReactElement<DocumentProps>;

@@ -8,7 +8,6 @@ import {
 } from "@invoice-maker/core";
 import type { VariantRegistry } from "../variantSpec";
 import { color, font, page } from "../tokens";
-import { registerFonts } from "./fonts";
 import { PdfFooterA } from "./FooterA";
 import { PdfHeaderA } from "./HeaderA";
 import { PdfHeaderB } from "./HeaderB";
@@ -28,8 +27,13 @@ export const pdfVariants: VariantRegistry<PdfVariant> = {
   "footer/A": PdfFooterA,
 };
 
+/**
+ * Precondition: `registerFonts()` must have resolved. Registration is async
+ * (the font source is resolved per environment) and a render cannot await, so
+ * it belongs to whoever drives the renderer — `renderInvoicePdf`, the one
+ * caller. An unregistered family falls back to Helvetica silently.
+ */
 export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
-  registerFonts();
   const totals = computeTotals(invoice);
   const ctx: PdfCtx = { invoice, totals, showTax: showTaxColumn(invoice, totals) };
 

@@ -1,18 +1,27 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
+
+export interface Pagination {
+  pages: number;
+  /** Attach to the sheet element. */
+  ref: (node: HTMLElement | null) => void;
+}
 
 /**
  * Measure flowing content to predict how many A4 pages the PDF will need.
  * Approximate by design — the exported PDF is the source of truth, these
  * boundaries are only a preview (see PLAN risks).
+ *
+ * Takes a **callback ref** rather than a RefObject on purpose. The editor
+ * renders a loading state before the invoice arrives, so the sheet does not
+ * exist on the first render; with a `RefObject`, an effect that correctly
+ * depends on `[ref, pageHeight]` reads `null`, returns, and never runs again.
+ * A callback ref makes the element's arrival the thing the effect depends on.
  */
-export function usePagination(
-  contentRef: RefObject<HTMLElement | null>,
-  pageHeightPt: number,
-): number {
+export function usePagination(pageHeightPt: number): Pagination {
+  const [el, setEl] = useState<HTMLElement | null>(null);
   const [pages, setPages] = useState(1);
 
   useEffect(() => {
-    const el = contentRef.current;
     if (!el) return;
 
     const measure = () => {
@@ -39,11 +48,42 @@ export function usePagination(
     };
 
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    for (const child of Array.from(el.children)) ro.observe(child);
-    return () => ro.disconnect();
-  });
 
-  return pages;
+    // The effect used to have no dependency array at all, so it tore down and
+    // rebuilt every ResizeObserver on every render — i.e. on every keystroke.
+    // It observes the children as well as the sheet, so instead of re-running
+    // the whole effect to pick up added or removed slots, a MutationObserver
+    // keeps the observed set current.
+    const ro = new ResizeObserver(measure);
+    const observed = new Set<Element>();
+    const syncObserved = () => {
+      const current = new Set<Element>([el, ...Array.from(el.children)]);
+      for (const node of current) {
+        if (!observed.has(node)) {
+          ro.observe(node);
+          observed.add(node);
+        }
+      }
+      for (const node of observed) {
+        if (!current.has(node)) {
+          ro.unobserve(node);
+          observed.delete(node);
+        }
+      }
+    };
+    syncObserved();
+
+    const mo = new MutationObserver(() => {
+      syncObserved();
+      measure();
+    });
+    mo.observe(el, { childList: true });
+
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+    };
+  }, [el, pageHeightPt]);
+
+  return { pages, ref: setEl };
 }

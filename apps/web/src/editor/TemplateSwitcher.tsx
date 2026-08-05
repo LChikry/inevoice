@@ -1,11 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { newId, type SlotName, type Template, type VariantId } from "@invoice-maker/core";
+import {
+  newId,
+  SLOT_ORDER,
+  type SlotName,
+  type Template,
+  type VariantId,
+} from "@invoice-maker/core";
 import { VARIANTS_BY_SLOT, VARIANT_LABELS, type EditorApi } from "@invoice-maker/templates";
 import { deleteTemplate, saveTemplate, useTemplates } from "../data";
 import { useUi } from "../ui/Dialogs";
 
-const SWITCHABLE: SlotName[] = ["header", "parties"];
-const SLOT_TITLE: Record<string, string> = { header: "Header", parties: "Parties" };
+const SLOT_TITLE: Record<SlotName, string> = {
+  header: "Header",
+  parties: "Parties",
+  items: "Items",
+  totals: "Totals",
+  footer: "Footer",
+};
+
+/**
+ * Only slots with something to switch between. Derived rather than hardcoded,
+ * so adding a second items/totals/footer variant shows up in the menu on its
+ * own instead of being silently unreachable.
+ */
+const SWITCHABLE: SlotName[] = SLOT_ORDER.filter(
+  (slot) => (VARIANTS_BY_SLOT[slot]?.length ?? 0) > 1,
+);
 
 export function TemplateSwitcher({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;

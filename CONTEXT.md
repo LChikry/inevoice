@@ -1,0 +1,61 @@
+# Vocabulary
+
+The words the code already uses, written down. If a name here means something
+specific, it means that everywhere — in types, in the UI, and in commit
+messages.
+
+**Invoice** — the document, and the unit of storage. Everything an invoice
+needs to render is on the record: parties, line items, discount, footer,
+attachments and its slot choices. Nothing is resolved by reference at render
+time, so an imported invoice from another machine renders identically without
+its clients or templates coming along.
+
+**Client** — a saved billing counterparty. An invoice may be attached to one
+(`clientId`) or not. Attaching copies the client's details into `billTo`; it
+does not link them. Editing a client afterwards does not rewrite past invoices,
+which is deliberate: an invoice is a record of what was sent.
+
+**Unregistered** — the Home group for invoices with no `clientId`, either
+one-offs or invoices whose client was deleted. Not a client, not a placeholder
+record: just the absence of one.
+
+**Acronym** — a client's short prefix (`Acme Industries` → `AI`). Unique across
+clients; a collision disambiguates with a digit (`AI` → `AI2`). Only ever a
+*suggestion* — the user can type anything.
+
+**Acronym sequence** — the numbering series an acronym owns: `AI-001`, `AI-002`,
+… The next number is computed by reading the stored invoice numbers and adding
+one to the highest, never from a stored counter. A counter would drift the
+moment an invoice was deleted or imported.
+
+**Line item** — one row of the items table. `unitPrice` may be negative; that is
+a **credit line**, and it is supported (ADR-0004).
+
+**Minor units** — every money amount is an integer in the currency's smallest
+unit: 1234 is $12.34, ¥1234, or 1.234 BHD depending on the currency's ISO
+exponent. There are no floats in money anywhere.
+
+**Annex** — a PDF attached to an invoice. Annexes are lettered A, B, C… by
+position, and the letters are reassigned whenever the list changes, so they
+always match the order they appear in.
+
+**Citation** — a line item referencing an annex, rendered as a superscript
+`[A]`. Many-to-many: an item may cite several annexes and an annex may be cited
+by several items. Removing an annex drops every citation of it.
+
+**Slot** — one of the five regions every invoice has, in render order:
+`header`, `parties`, `items`, `totals`, `footer`.
+
+**Variant** — an implementation of a slot, identified by `header/A`,
+`parties/B`, … Every variant has two implementations that must agree: an HTML
+one for the editor and a react-pdf one for the export. Variant ids are
+persisted, so they are part of the data model and core owns the list
+(ADR-0003).
+
+**Template preset** — a named set of slot choices. Applying one *copies* its
+choices onto the invoice; it does not link to it. Deleting a preset therefore
+never changes an existing invoice.
+
+**Draft / final** — an invoice's status. Final is a **soft lock**: the editor
+renders read-only, but the user can unlock it in one click. It marks intent,
+not immutability.

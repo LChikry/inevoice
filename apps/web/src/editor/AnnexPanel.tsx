@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { EditorApi } from "@invoice-maker/templates";
+import { useUi } from "../ui/Dialogs";
 import { firstPageThumbnail } from "./thumbnail";
 
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
@@ -39,6 +40,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
   const attachments = invoice.attachments;
   const fileRef = useRef<HTMLInputElement>(null);
+  const ui = useUi();
 
   const thumbs = useThumbnails(
     attachments.map((a) => a.id),
@@ -50,9 +52,10 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
+    const rejected: string[] = [];
     for (const file of Array.from(files)) {
       if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-        alert(`${file.name} is not a PDF — only PDF annexes are supported.`);
+        rejected.push(file.name);
         continue;
       }
       const buf = await file.arrayBuffer();
@@ -61,6 +64,14 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
         fileName: file.name,
         data: new Blob([buf], { type: "application/pdf" }),
       });
+    }
+    // One message for the whole selection: dropping six images used to mean
+    // dismissing six blocking alerts before seeing the PDFs that did attach.
+    if (rejected.length > 0) {
+      ui.toast(
+        `Only PDF annexes are supported — skipped ${rejected.join(", ")}.`,
+        6_000,
+      );
     }
     if (fileRef.current) fileRef.current.value = "";
   };

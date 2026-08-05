@@ -1,17 +1,7 @@
 import type { PdfExportMode } from "@invoice-maker/pdf";
 import type { Invoice } from "@invoice-maker/core";
+import { downloadAllBytes } from "../data";
 import type { ExportRequest, ExportResponse } from "./exportWorker";
-
-function download(fileName: string, bytes: Uint8Array) {
-  const url = URL.createObjectURL(
-    new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 /** Render in a Web Worker (keeps the editor responsive) and download the file(s). */
 export async function exportInvoicePdf(
@@ -34,5 +24,9 @@ export async function exportInvoicePdf(
     worker.postMessage({ invoice, mode } satisfies ExportRequest);
   });
 
-  for (const file of files.files) download(file.fileName, file.bytes);
+  // The object URL used to be revoked in the same tick as the click, which
+  // cancels the download in Chrome, and both files of a "separate" export
+  // fired at once, which browsers drop as a burst. The download adapter owns
+  // both timings now.
+  await downloadAllBytes(files.files);
 }

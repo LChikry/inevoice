@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { DEFAULT_SLOTS, SLOT_ORDER } from "@invoice-maker/core";
 import { htmlVariants, tokens } from "@invoice-maker/templates";
 import { navigate } from "../router";
@@ -11,8 +10,7 @@ const { page } = tokens;
 
 export function EditorPage({ invoiceId }: { invoiceId: string }) {
   const api = useInvoiceEditor(invoiceId);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const pages = usePagination(contentRef, page.height);
+  const { pages, ref: sheetRef } = usePagination(page.height);
 
   if (api === EDITOR_NOT_FOUND) {
     return (
@@ -32,7 +30,7 @@ export function EditorPage({ invoiceId }: { invoiceId: string }) {
       <div className="editor-body">
         <div className="canvas">
           <div
-            ref={contentRef}
+            ref={sheetRef}
             className="a4-page"
             style={{
               width: `${page.width}pt`,

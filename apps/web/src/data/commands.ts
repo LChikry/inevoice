@@ -9,6 +9,7 @@ import {
   nextNumberFor as nextNumberForAcronym,
   linkClient,
   planImport,
+  unlinkClient,
   type Client,
   type ImportReport,
   type Invoice,
@@ -120,9 +121,10 @@ export async function deleteClient(id: string): Promise<void> {
   const invoices = await storage.listInvoices();
   const owned = invoices.filter((i) => i.clientId === id);
   await Promise.all(
-    owned.map(({ clientId, ...rest }) => {
-      void clientId;
-      return storage.putInvoice(rest);
+    owned.map((invoice) => {
+      const detached = { ...invoice };
+      unlinkClient(detached);
+      return storage.putInvoice(detached);
     }),
   );
   await storage.deleteClient(id);
@@ -150,6 +152,25 @@ export async function saveTemplate(template: Template): Promise<void> {
 export async function deleteTemplate(id: string): Promise<void> {
   await storage.deleteTemplate(id);
   await invalidate(keys.templates());
+}
+
+/**
+ * Wipe the database and repopulate it. The dev fixture's one entry point.
+ *
+ * It exists so that seeding goes through the data module like everything else:
+ * `StorageAdapter` stays reachable only from inside `data/` (invariant #2),
+ * even for a dev-only path. Nothing in the UI reaches this.
+ */
+export async function replaceAllData(seed: {
+  profile?: Profile;
+  clients: readonly Client[];
+  invoices: readonly Invoice[];
+}): Promise<void> {
+  await storage.clearAll();
+  if (seed.profile) await storage.setProfile(seed.profile);
+  await Promise.all(seed.clients.map((c) => storage.putClient(c)));
+  await Promise.all(seed.invoices.map((i) => storage.putInvoice(i)));
+  queryClient.clear();
 }
 
 // ── import & export ─────────────────────────────────────────────────────────

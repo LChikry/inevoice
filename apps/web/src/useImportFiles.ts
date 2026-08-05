@@ -47,24 +47,29 @@ export function useImportFiles(): (files: readonly File[]) => Promise<void> {
       }
 
       try {
+        // Asked once for the whole drop, not once per file: dropping three
+        // backups that each carry a profile is still one decision about one
+        // profile. Only asked when there is something to lose, and everything
+        // else in every file imports either way.
+        let consent: boolean | undefined;
+        const askOnce = async () => {
+          if (consent === undefined) {
+            consent = await ui.confirm({
+              title: "Replace your sender profile?",
+              body:
+                "This backup carries a sender profile — your FROM details, bank details " +
+                "and new-invoice defaults. Importing it replaces the profile you have " +
+                "now. The invoices and clients import either way.",
+              confirmLabel: "Replace profile",
+              cancelLabel: "Keep mine",
+            });
+          }
+          return consent;
+        };
+
         const reports: ImportReport[] = [];
         for (const file of accepted) {
-          reports.push(
-            await importBackup(await file.text(), {
-              // Asked at most once per file, and only when there is something
-              // to lose. Everything else in the file imports either way.
-              onProfileConsent: () =>
-                ui.confirm({
-                  title: "Replace your sender profile?",
-                  body:
-                    `"${file.name}" carries a sender profile — your FROM details, bank ` +
-                    "details and new-invoice defaults. Importing it replaces the profile " +
-                    "you have now. The invoices and clients in the file import either way.",
-                  confirmLabel: "Replace profile",
-                  cancelLabel: "Keep mine",
-                }),
-            }),
-          );
+          reports.push(await importBackup(await file.text(), { onProfileConsent: askOnce }));
         }
 
         const report = merge(reports);

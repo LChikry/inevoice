@@ -81,6 +81,21 @@ export interface InvoiceTotals {
   balanceDue: Money;
 }
 
+/**
+ * Whether the Tax column and line are shown: when any row has a rate, or when
+ * the user forced it on.
+ *
+ * Lives here rather than in each render path because both must agree — the
+ * editor showing a Tax column the exported PDF omits is exactly the html/pdf
+ * drift ADR-0006 is about.
+ */
+export function showTaxColumn(
+  invoice: { showTax?: boolean },
+  totals: Pick<InvoiceTotals, "hasTax">,
+): boolean {
+  return invoice.showTax === true || totals.hasTax;
+}
+
 export function computeTotals({ items, discount, paid, currency }: TotalsInput): InvoiceTotals {
   const { exponent } = currencyInfo(currency);
   const zero = hydrate(0, currency);

@@ -34,6 +34,7 @@ export {
   flushInvoice,
   importBackup,
   nextNumberFor,
+  replaceAllData,
   saveClient,
   saveInvoice,
   saveProfile,

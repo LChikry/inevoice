@@ -33,29 +33,41 @@ const TERMS: Array<{ value: TermsPreset | ""; label: string }> = [
 export function SettingsPage() {
   const { profile: stored, loading } = useProfile();
   const [profile, setProfile] = useState<Profile>();
+  const [edited, setEdited] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  // Local working copy: the form edits freely and only writes on Save.
+  // Local working copy: the form edits freely and only writes on Save. It
+  // follows the stored profile until the user touches something — otherwise an
+  // import that replaces the profile would leave an open Settings page showing
+  // the old one, which is exactly what the removed location.reload() used to
+  // paper over (F7). Once edited, their typing wins.
   useEffect(() => {
-    if (!loading) setProfile((p) => p ?? stored ?? EMPTY);
-  }, [loading, stored]);
+    if (!loading && !edited) setProfile(stored ?? EMPTY);
+  }, [loading, stored, edited]);
 
   if (!profile) return <div className="loading">Loading…</div>;
 
   const opt = (v: string) => (v.trim() === "" ? undefined : v.trim());
 
+  /** Every edit pins the working copy, so it stops following the store. */
+  const edit = (next: (p: Profile) => Profile) => {
+    setEdited(true);
+    setProfile((p) => next(p!));
+  };
+
   const setFrom = (key: keyof Party, v: string) =>
-    setProfile((p) => ({ ...p!, from: { ...p!.from, [key]: opt(v) } }));
+    edit((p) => ({ ...p, from: { ...p.from, [key]: opt(v) } }));
   const setBank = (key: keyof BankDetails, v: string) =>
-    setProfile((p) => ({
-      ...p!,
-      footer: { ...p!.footer, bank: { ...p!.footer.bank, [key]: opt(v) } },
+    edit((p) => ({
+      ...p,
+      footer: { ...p.footer, bank: { ...p.footer.bank, [key]: opt(v) } },
     }));
   const setFooter = (v: string) =>
-    setProfile((p) => ({ ...p!, footer: { ...p!.footer, note: opt(v) } }));
+    edit((p) => ({ ...p, footer: { ...p.footer, note: opt(v) } }));
 
   const save = async () => {
     await saveProfile(profile);
+    setEdited(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
   };
@@ -124,7 +136,7 @@ export function SettingsPage() {
             <select
               value={profile.defaultCurrency ?? "USD"}
               onChange={(e) =>
-                setProfile((p) => ({ ...p!, defaultCurrency: e.target.value }))
+                edit((p) => ({ ...p, defaultCurrency: e.target.value }))
               }
             >
               {PINNED_CURRENCIES.map((c) => (
@@ -139,7 +151,7 @@ export function SettingsPage() {
             <select
               value={profile.defaultLanguage ?? "en"}
               onChange={(e) =>
-                setProfile((p) => ({ ...p!, defaultLanguage: e.target.value as Lang }))
+                edit((p) => ({ ...p, defaultLanguage: e.target.value as Lang }))
               }
             >
               <option value="en">English</option>
@@ -151,8 +163,8 @@ export function SettingsPage() {
             <select
               value={profile.defaultTerms?.preset ?? ""}
               onChange={(e) =>
-                setProfile((p) => ({
-                  ...p!,
+                edit((p) => ({
+                  ...p,
                   defaultTerms: e.target.value
                     ? { preset: e.target.value as TermsPreset }
                     : undefined,

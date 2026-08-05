@@ -1,5 +1,11 @@
 import { Document, Page } from "@react-pdf/renderer";
-import { computeTotals, DEFAULT_SLOTS, SLOT_ORDER, type Invoice } from "@invoice-maker/core";
+import {
+  computeTotals,
+  DEFAULT_SLOTS,
+  showTaxColumn,
+  SLOT_ORDER,
+  type Invoice,
+} from "@invoice-maker/core";
 import type { VariantRegistry } from "../variantSpec";
 import { color, font, page } from "../tokens";
 import { registerFonts } from "./fonts";
@@ -25,7 +31,7 @@ export const pdfVariants: VariantRegistry<PdfVariant> = {
 export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
   registerFonts();
   const totals = computeTotals(invoice);
-  const ctx: PdfCtx = { invoice, totals, showTax: invoice.showTax === true || totals.hasTax };
+  const ctx: PdfCtx = { invoice, totals, showTax: showTaxColumn(invoice, totals) };
 
   return (
     <Document title={invoice.number ?? "Invoice"} creator="Invoice Maker">

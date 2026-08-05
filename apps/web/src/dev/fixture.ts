@@ -8,7 +8,7 @@ import {
   type LineItem,
   type Profile,
 } from "@invoice-maker/core";
-import { storage } from "../data/storage";
+import { replaceAllData } from "../data";
 import { makePdf, type FixturePage } from "./minimalPdf";
 
 /**
@@ -65,9 +65,6 @@ const PROFILE: Profile = {
 };
 
 export async function seedFixture(): Promise<void> {
-  await storage.clearAll();
-  await storage.setProfile(PROFILE);
-
   const acme: Client = {
     id: newId(),
     name: "Acme Industries",
@@ -83,8 +80,6 @@ export async function seedFixture(): Promise<void> {
     createdAt: new Date("2026-02-11").toISOString(),
     address: "Łódź, Poland",
   };
-  await Promise.all([storage.putClient(acme), storage.putClient(lodz)]);
-
   // A long invoice: enough rows to flow past one A4 page, so the editor's page
   // breaks and the PDF's multi-page footer placement both get exercised.
   const surveyAnnex = annex("Łódź site survey", "site-survey.pdf", [
@@ -139,11 +134,11 @@ export async function seedFixture(): Promise<void> {
     items: [item({ title: "One-off calibration", unitPrice: 60000 })],
   });
 
-  await Promise.all([
-    storage.putInvoice(big),
-    storage.putInvoice(credit),
-    storage.putInvoice(oneOff),
-  ]);
+  await replaceAllData({
+    profile: PROFILE,
+    clients: [acme, lodz],
+    invoices: [big, credit, oneOff],
+  });
 }
 
 declare global {

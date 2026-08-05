@@ -8,6 +8,7 @@ import {
   linkClient,
   moveAttachment,
   removeAttachment,
+  showTaxColumn,
   toggleCitation,
   unlinkClient,
   type Invoice,
@@ -44,20 +45,21 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
   const { invoice: loaded, notFound } = useInvoice(invoiceId);
   const { clients } = useClients();
 
-  const [draft, setDraft] = useState<Invoice>();
+  // The draft carries the id it belongs to. Two effects — one clearing the
+  // draft on an id change, one adopting when the record arrives — would race
+  // whenever both ran in the same commit (a warm cache entry for the new id),
+  // leaving the editor stuck on "Loading…". One piece of state cannot.
+  const [draft, setDraft] = useState<{ id: string; invoice: Invoice }>();
+  const current = draft?.id === invoiceId ? draft.invoice : undefined;
   const draftRef = useRef<Invoice>(undefined);
-  draftRef.current = draft;
+  draftRef.current = current;
 
-  // Adopt the stored invoice once. Later updates to this cache entry are our
-  // own write-throughs echoing back, and adopting those would fight the typing
-  // that caused them.
+  // Adopt the stored invoice once per id. Later updates to this cache entry are
+  // our own write-throughs echoing back, and adopting those would fight the
+  // typing that caused them.
   useEffect(() => {
-    setDraft(undefined);
-  }, [invoiceId]);
-
-  useEffect(() => {
-    if (loaded && draftRef.current === undefined) setDraft(loaded);
-  }, [loaded]);
+    if (loaded) setDraft((prev) => (prev?.id === invoiceId ? prev : { id: invoiceId, invoice: loaded }));
+  }, [loaded, invoiceId]);
 
   // Never lose the tail edit on tab close or on leaving the editor.
   useEffect(() => {
@@ -72,12 +74,12 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
   const update = useCallback((mutate: (draft: Invoice) => void) => {
     setDraft((prev) => {
       if (!prev) return prev;
-      const next = produce(prev, (d) => {
+      const next = produce(prev.invoice, (d) => {
         mutate(d);
         d.updatedAt = new Date().toISOString();
       });
       saveInvoice(next);
-      return next;
+      return { id: prev.id, invoice: next };
     });
   }, []);
 
@@ -97,13 +99,13 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
 
   return useMemo<EditorApi | undefined | typeof EDITOR_NOT_FOUND>(() => {
     if (notFound) return EDITOR_NOT_FOUND;
-    if (!draft) return undefined;
-    const totals = computeTotals(draft);
+    if (!current) return undefined;
+    const totals = computeTotals(current);
 
     return {
-      invoice: draft,
+      invoice: current,
       totals,
-      locked: draft.status === "final",
+      locked: current.status === "final",
       patch: (p) => update((d) => assignPruned(d, p)),
       patchParty: (which, p) => {
         update((d) => assignPruned(d[which], p));
@@ -155,15 +157,16 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
       toggleCitation: (itemId, attachmentId) =>
         update((d) => toggleCitation(d, itemId, attachmentId)),
       // Persisted on the invoice (decision #13) rather than kept in component
-      // state, so a forced Tax column survives a reload and an export.
-      showTax: draft.showTax === true || totals.hasTax,
+      // state, so a forced Tax column survives a reload and an export. The rule
+      // itself lives in core so the PDF cannot disagree with the editor.
+      showTax: showTaxColumn(current, totals),
       setShowTax: (v: boolean) =>
         update((d) => {
           if (v) d.showTax = true;
           else delete d.showTax;
         }),
     };
-  }, [draft, notFound, clients, update, suggestNumberFromName]);
+  }, [current, notFound, clients, update, suggestNumberFromName]);
 }
 
 export type { Party };

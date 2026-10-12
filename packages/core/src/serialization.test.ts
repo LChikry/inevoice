@@ -21,7 +21,6 @@ describe("invoice JSON round trip", () => {
       attachments: [
         {
           id: "att-1",
-          letter: "A",
           title: "Timesheet",
           fileName: "timesheet.pdf",
           data: new Blob([pdfBytes.buffer as ArrayBuffer], { type: "application/pdf" }),

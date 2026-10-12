@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { BANK_FIELDS, t } from "@invoice-maker/core";
+import { annexLetter, BANK_FIELDS, t } from "@invoice-maker/core";
 import { bankGrid, color, font, space } from "../tokens";
 import { PdfMicro, hairlineTop, type PdfCtx } from "./common";
 
@@ -60,7 +60,7 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
             {invoice.attachments.map((a, i) => (
               <Text key={a.id}>
                 {i > 0 ? "    " : ""}
-                <Text style={{ fontWeight: 600, color: color.ink }}>{a.letter}</Text>
+                <Text style={{ fontWeight: 600, color: color.ink }}>{annexLetter(i)}</Text>
                 {` ${a.title || a.fileName}`}
               </Text>
             ))}

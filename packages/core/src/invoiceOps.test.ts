@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { citedLetters } from "./annex";
 import { newInvoice } from "./defaults";
 import {
   addAttachment,
@@ -20,8 +21,8 @@ function blob(): Blob {
   });
 }
 
-function att(id: string, letter: string): Attachment {
-  return { id, letter, title: id, fileName: `${id}.pdf`, data: blob() };
+function att(id: string): Attachment {
+  return { id, title: id, fileName: `${id}.pdf`, data: blob() };
 }
 
 function item(id: string, annexRefs: string[] = []): LineItem {
@@ -30,7 +31,7 @@ function item(id: string, annexRefs: string[] = []): LineItem {
 
 function withAnnexes(): Invoice {
   return newInvoice(undefined, {
-    attachments: [att("a1", "A"), att("a2", "B"), att("a3", "C")],
+    attachments: [att("a1"), att("a2"), att("a3")],
     items: [item("i1", ["a1", "a2"]), item("i2", ["a2"])],
   });
 }
@@ -82,26 +83,29 @@ describe("linkClient / unlinkClient", () => {
   });
 });
 
-describe("attachment letters", () => {
-  it("assigns the next letter on add", () => {
+// Letters are positions (see annex.ts), so these only have to get the order
+// right — there is no second copy of it to keep in step.
+describe("annex order", () => {
+  it("appends on add, each with its own id", () => {
     const inv = newInvoice();
     addAttachment(inv, { title: "One", fileName: "one.pdf", data: blob() });
     addAttachment(inv, { title: "Two", fileName: "two.pdf", data: blob() });
-    expect(inv.attachments.map((a) => a.letter)).toEqual(["A", "B"]);
+    expect(inv.attachments.map((a) => a.title)).toEqual(["One", "Two"]);
+    expect(new Set(inv.attachments.map((a) => a.id)).size).toBe(2);
   });
 
-  it("reassigns letters after a removal", () => {
+  it("closes the gap after a removal, so later annexes move up a letter", () => {
     const inv = withAnnexes();
     removeAttachment(inv, "a1");
     expect(inv.attachments.map((a) => a.id)).toEqual(["a2", "a3"]);
-    expect(inv.attachments.map((a) => a.letter)).toEqual(["A", "B"]);
+    expect(citedLetters(["a3"], inv.attachments)).toEqual(["B"]);
   });
 
-  it("reassigns letters after a move", () => {
+  it("swaps neighbours on a move", () => {
     const inv = withAnnexes();
     moveAttachment(inv, "a3", -1);
     expect(inv.attachments.map((a) => a.id)).toEqual(["a1", "a3", "a2"]);
-    expect(inv.attachments.map((a) => a.letter)).toEqual(["A", "B", "C"]);
+    expect(citedLetters(["a3"], inv.attachments)).toEqual(["B"]);
   });
 
   it("ignores a move past either end", () => {

@@ -49,7 +49,6 @@ describe.each(factories)("%s contract", (_name, make) => {
       attachments: [
         {
           id: "att",
-          letter: "A",
           title: "Annex",
           fileName: "a.pdf",
           data: new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }),

@@ -1,4 +1,12 @@
-import type { Attachment } from "./types";
+import { t } from "./i18n";
+import type { Lang } from "./types";
+
+/**
+ * An annex's letter is its position in the invoice's annex list and nothing
+ * else: the first is A, the second B. It is **derived, never stored** — a stored
+ * letter is a second copy of the array order that every add, remove and move
+ * has to remember to rewrite, and that an import can deliver out of step.
+ */
 
 /** 0 → "A", 25 → "Z", 26 → "AA", … (spreadsheet-style). */
 export function annexLetter(index: number): string {
@@ -11,19 +19,31 @@ export function annexLetter(index: number): string {
   return out;
 }
 
-/** Return a copy of the list with letters reassigned to match array order. */
-export function relabelAttachments(attachments: Attachment[]): Attachment[] {
-  return attachments.map((a, i) => {
-    const letter = annexLetter(i);
-    return a.letter === letter ? a : { ...a, letter };
-  });
+/**
+ * The letters an item cites, in annex order rather than citation order.
+ * References to an annex that is no longer on the invoice are dropped.
+ */
+export function citedLetters(
+  annexRefs: readonly string[],
+  annexes: ReadonlyArray<{ id: string }>,
+): string[] {
+  const position = new Map(annexes.map((a, i) => [a.id, i] as const));
+  return annexRefs
+    .map((id) => position.get(id))
+    .filter((i): i is number => i !== undefined)
+    .sort((a, b) => a - b)
+    .map((i) => annexLetter(i));
 }
 
-/** Letters (in order) an item cites, resolved from live attachment ids. */
-export function citedLetters(annexRefs: string[], attachments: Attachment[]): string[] {
-  const order = new Map(attachments.map((a, i) => [a.id, i] as const));
-  return annexRefs
-    .filter((id) => order.has(id))
-    .sort((a, b) => order.get(a)! - order.get(b)!)
-    .map((id) => attachments[order.get(id)!]!.letter);
+/**
+ * How an annex is named in full, in the invoice's own language: "Annex A — Site
+ * survey", "Pièce jointe A — Relevé". Falls back to the file name when the
+ * annex has no title. This is the banner stamped on the annex's first page.
+ */
+export function annexLabel(
+  lang: Lang,
+  index: number,
+  annex: { title: string; fileName: string },
+): string {
+  return `${t(lang, "annex")} ${annexLetter(index)} — ${annex.title || annex.fileName}`;
 }

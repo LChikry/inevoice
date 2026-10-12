@@ -1,7 +1,6 @@
 import {
   newId,
   newInvoice,
-  relabelAttachments,
   type Attachment,
   type Client,
   type Invoice,
@@ -23,7 +22,7 @@ import { makePdf, type FixturePage } from "./minimalPdf";
  * is repeatable and never half-merges with whatever was there.
  */
 
-function annex(title: string, fileName: string, pages: FixturePage[]): Omit<Attachment, "letter"> {
+function annex(title: string, fileName: string, pages: FixturePage[]): Attachment {
   return {
     id: newId(),
     title,
@@ -109,10 +108,7 @@ export async function seedFixture(): Promise<void> {
     items: longItems,
     discount: { kind: "pct", value: 7.5 },
     paid: 250000,
-    attachments: relabelAttachments([
-      { ...surveyAnnex, letter: "" },
-      { ...timesheetAnnex, letter: "" },
-    ]),
+    attachments: [surveyAnnex, timesheetAnnex],
   });
 
   // A credit line — the input that used to throw out of computeTotals (F2).

@@ -7,11 +7,15 @@ import {
   addAttachment,
   moveAttachment,
   newInvoice,
-  type Attachment,
   type Invoice,
   type LineItem,
 } from "@invoice-maker/core";
-import { exportInvoiceFiles, mergeWithAnnexes, renderInvoicePdf } from "./index";
+import {
+  exportInvoiceFiles,
+  mergeWithAnnexes,
+  renderInvoicePdf,
+  type AnnexDocument,
+} from "./index";
 
 /**
  * The export test that had never existed.
@@ -55,12 +59,10 @@ async function annex(
   letter: string,
   title: string,
   pages: Array<{ size: [number, number]; rotate?: number }>,
-): Promise<Attachment> {
+): Promise<AnnexDocument> {
   const bytes = await annexBytes(pages);
   return {
-    id,
-    letter,
-    title,
+    label: `Annex ${letter} — ${title}`,
     fileName: `${id}.pdf`,
     data: new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }),
   };
@@ -254,8 +256,8 @@ describe("exportInvoiceFiles", () => {
   }
 
   /** LS-001 with two annexes on the record; items 1 and 4 cite them. */
-  async function withAnnexes(): Promise<Invoice> {
-    const invoice = fixture();
+  async function withAnnexes(language: Invoice["language"] = "en"): Promise<Invoice> {
+    const invoice = { ...fixture(), language };
     const survey = await annexBytes([{ size: [400, 400] }, { size: [401, 401] }]);
     const timesheet = await annexBytes([{ size: [300, 300] }]);
     addAttachment(invoice, {
@@ -326,6 +328,18 @@ describe("exportInvoiceFiles", () => {
       "401x401",
     ]);
     expect(pages.slice(2)).toEqual(["Annex A — Timesheet Q1", "Annex B — Łódź site survey", ""]);
+  }, 60_000);
+
+  it("words the banner in the invoice's language, like the footer index", async () => {
+    // The banner used to be a hardcoded "Annex" — so a French invoice had
+    // "Pièces jointes" in its footer and English stamped on the annexes.
+    const [file] = await exportInvoiceFiles(await withAnnexes("fr"), "merged");
+    const pages = await readable(file!.bytes);
+    expect(pages.slice(2)).toEqual([
+      "Pièce jointe A — Łódź site survey",
+      "",
+      "Pièce jointe B — Timesheet Q1",
+    ]);
   }, 60_000);
 
   it("exports a single file when the invoice has no annexes, whatever the mode", async () => {

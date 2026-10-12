@@ -70,7 +70,6 @@ const LineItemSchema = z.object({
 
 const AttachmentJSONSchema = z.object({
   id: z.string().min(1),
-  letter: z.string(),
   title: z.string(),
   fileName: z.string(),
   dataBase64: z.string(),

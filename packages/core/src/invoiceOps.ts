@@ -1,4 +1,3 @@
-import { relabelAttachments } from "./annex";
 import { todayISO } from "./dates";
 import { newId } from "./id";
 import { deriveAcronym, suggestNumber } from "./numbering";
@@ -12,8 +11,8 @@ import type { Client, Invoice, Party, TermsChoice } from "./types";
  * Every operation takes the invoice as a mutable draft and returns nothing, so
  * core needs no immer dependency while the editor keeps calling them inside
  * `produce`. Each one preserves an invariant that the caller would otherwise
- * have to remember (letters track array order; citations never dangle; a terms
- * preset implies a due date).
+ * have to remember (citations never dangle; a terms preset implies a due date;
+ * a client link and its prefilled BILL TO move together).
  */
 
 /** The invoice-facing view of a client: contact fields, unset keys omitted. */
@@ -38,37 +37,29 @@ export function unlinkClient(draft: Invoice): void {
   delete draft.clientId;
 }
 
-/** Append a PDF; its letter follows from its position. */
+/** Append a PDF. It takes the next letter simply by being last. */
 export function addAttachment(
   draft: Invoice,
   a: { title: string; fileName: string; data: Blob },
 ): void {
-  draft.attachments.push({
-    id: newId(),
-    letter: "",
-    title: a.title,
-    fileName: a.fileName,
-    data: a.data,
-  });
-  draft.attachments = relabelAttachments(draft.attachments);
+  draft.attachments.push({ id: newId(), title: a.title, fileName: a.fileName, data: a.data });
 }
 
-/** Remove an annex, relabel the rest, and drop every citation pointing at it. */
+/** Remove an annex and drop every citation pointing at it. */
 export function removeAttachment(draft: Invoice, id: string): void {
-  draft.attachments = relabelAttachments(draft.attachments.filter((a) => a.id !== id));
+  draft.attachments = draft.attachments.filter((a) => a.id !== id);
   for (const item of draft.items) {
     item.annexRefs = item.annexRefs.filter((ref) => ref !== id);
   }
 }
 
-/** Move an annex one slot up (-1) or down (+1); letters reassigned. No-op at the ends. */
+/** Move an annex one slot up (-1) or down (+1). No-op at the ends. */
 export function moveAttachment(draft: Invoice, id: string, dir: -1 | 1): void {
   const i = draft.attachments.findIndex((a) => a.id === id);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= draft.attachments.length) return;
   const [moved] = draft.attachments.splice(i, 1);
   draft.attachments.splice(j, 0, moved!);
-  draft.attachments = relabelAttachments(draft.attachments);
 }
 
 /** Toggle whether an item cites an annex (many-to-many). Unknown item: no-op. */

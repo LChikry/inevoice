@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { base64Size, oversizeWarning } from "@invoice-maker/core";
+import { annexLetter, base64Size, oversizeWarning } from "@invoice-maker/core";
 import type { EditorApi } from "@invoice-maker/templates";
 import { useUi } from "../ui/Dialogs";
 import { firstPageThumbnail } from "./thumbnail";
@@ -91,11 +91,11 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
           <div key={a.id} className="annex-card">
             <div className="annex-thumb">
               {thumbs[a.id] ? (
-                <img src={thumbs[a.id]} alt={`Annex ${a.letter}`} />
+                <img src={thumbs[a.id]} alt={`Annex ${annexLetter(i)}`} />
               ) : (
                 <span className="annex-thumb-ph">PDF</span>
               )}
-              <span className="annex-letter">{a.letter}</span>
+              <span className="annex-letter">{annexLetter(i)}</span>
             </div>
             <div className="annex-meta">
               <input

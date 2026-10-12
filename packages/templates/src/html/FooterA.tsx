@@ -1,4 +1,4 @@
-import { BANK_FIELDS, t } from "@invoice-maker/core";
+import { annexLetter, BANK_FIELDS, t } from "@invoice-maker/core";
 import { bankGrid, color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { AddAffordance, AreaField, TextField } from "./fields";
@@ -108,9 +108,9 @@ export function FooterA({ api }: { api: EditorApi }) {
         <div style={{ marginTop: `${space.md}pt`, paddingTop: `${space.sm}pt`, borderTop: hairline }}>
           <Micro style={{ marginBottom: "4pt" }}>{t(lang, "annexes")}</Micro>
           <div style={{ fontSize: `${font.size.small}pt`, color: color.muted, lineHeight: 1.5 }}>
-            {invoice.attachments.map((a) => (
+            {invoice.attachments.map((a, i) => (
               <span key={a.id} style={{ marginRight: `${space.md}pt`, whiteSpace: "nowrap" }}>
-                <span style={{ fontWeight: 600, color: color.ink }}>{a.letter}</span>{" "}
+                <span style={{ fontWeight: 600, color: color.ink }}>{annexLetter(i)}</span>{" "}
                 {a.title || a.fileName}
               </span>
             ))}

@@ -1,7 +1,12 @@
 import { PDFDocument, degrees } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import type { Attachment } from "@invoice-maker/core";
-import { annexBundle, bannerGeometry, mergeWithAnnexes, sanitizeForBanner } from "./merge";
+import {
+  annexBundle,
+  bannerGeometry,
+  mergeWithAnnexes,
+  sanitizeForBanner,
+  type AnnexDocument,
+} from "./merge";
 
 const A4: [number, number] = [595, 842];
 
@@ -20,12 +25,10 @@ async function annex(
   letter: string,
   title: string,
   pages: Array<{ size: [number, number]; rotate?: number }> = [{ size: A4 }],
-): Promise<Attachment> {
+): Promise<AnnexDocument> {
   const bytes = await makePdf(pages);
   return {
-    id: `att-${letter}`,
-    letter,
-    title,
+    label: `Annex ${letter} — ${title}`,
     fileName: `${letter.toLowerCase()}.pdf`,
     data: new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }),
   };
@@ -70,9 +73,12 @@ describe("annex banner encoding (F3)", () => {
     ).resolves.toBeDefined();
   });
 
-  it("survives an empty title, falling back to the file name", async () => {
+  it("survives an empty label", async () => {
+    // The caller words the label (core's annexLabel falls back to the file
+    // name), but nothing a caller passes may fail the export.
     const invoice = await makePdf([{ size: A4 }]);
-    await expect(mergeWithAnnexes(invoice, [await annex("A", "")])).resolves.toBeDefined();
+    const blank = { ...(await annex("A", "x")), label: "" };
+    await expect(mergeWithAnnexes(invoice, [blank])).resolves.toBeDefined();
   });
 });
 
@@ -196,15 +202,13 @@ describe("merged output", () => {
 
   it("names the annex when one cannot be appended", async () => {
     const invoice = await makePdf([{ size: A4 }]);
-    const broken: Attachment = {
-      id: "x",
-      letter: "C",
-      title: "Corrupt",
+    const broken: AnnexDocument = {
+      label: "Annex C — Corrupt",
       fileName: "corrupt.pdf",
       data: new Blob([new Uint8Array([1, 2, 3]).buffer as ArrayBuffer]),
     };
     await expect(mergeWithAnnexes(invoice, [broken])).rejects.toThrow(
-      /annex C \(corrupt\.pdf\)/,
+      /"Annex C — Corrupt" \(corrupt\.pdf\)/,
     );
   });
 });

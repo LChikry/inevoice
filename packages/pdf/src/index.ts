@@ -2,11 +2,11 @@
 
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
 import { createElement, type ReactElement } from "react";
-import type { Invoice } from "@invoice-maker/core";
+import { annexLabel, type Invoice } from "@invoice-maker/core";
 import { InvoiceDocument, registerFonts } from "@invoice-maker/templates/pdf";
-import { annexBundle, mergeWithAnnexes } from "./merge";
+import { annexBundle, mergeWithAnnexes, type AnnexDocument } from "./merge";
 
-export { mergeWithAnnexes, annexBundle } from "./merge";
+export { mergeWithAnnexes, annexBundle, type AnnexDocument } from "./merge";
 
 /**
  * Render the invoice pages (no annexes) to PDF bytes.
@@ -40,6 +40,19 @@ export function invoiceFileName(invoice: Invoice): string {
 }
 
 /**
+ * The invoice's annexes as documents to append, each with the banner it gets.
+ * Lettered by position and worded in the invoice's language, so the banner on
+ * an annex always agrees with the citation and the footer index that point at it.
+ */
+function annexDocuments(invoice: Invoice): AnnexDocument[] {
+  return invoice.attachments.map((a, i) => ({
+    label: annexLabel(invoice.language, i, a),
+    fileName: a.fileName,
+    data: a.data,
+  }));
+}
+
+/**
  * Produce the file(s) for a PDF export choice:
  *  - "merged": one file, invoice pages + stamped annex pages.
  *  - "separate": invoice-only PDF plus an annex-bundle PDF (when annexes exist).
@@ -49,7 +62,8 @@ export async function exportInvoiceFiles(
   mode: PdfExportMode,
 ): Promise<ExportedFile[]> {
   const invoiceBytes = await renderInvoicePdf(invoice);
-  const hasAnnexes = invoice.attachments.length > 0;
+  const annexes = annexDocuments(invoice);
+  const hasAnnexes = annexes.length > 0;
 
   if (!hasAnnexes || mode === "separate") {
     const files: ExportedFile[] = [
@@ -58,12 +72,12 @@ export async function exportInvoiceFiles(
     if (hasAnnexes) {
       files.push({
         fileName: `${baseName(invoice)} — annexes.pdf`,
-        bytes: await annexBundle(invoice.attachments),
+        bytes: await annexBundle(annexes),
       });
     }
     return files;
   }
 
-  const merged = await mergeWithAnnexes(invoiceBytes, invoice.attachments);
+  const merged = await mergeWithAnnexes(invoiceBytes, annexes);
   return [{ fileName: invoiceFileName(invoice), bytes: merged }];
 }

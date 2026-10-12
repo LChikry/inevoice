@@ -54,10 +54,12 @@ export interface LineItem {
   annexRefs: string[];
 }
 
+/**
+ * A PDF attached to an invoice. Its letter (A, B, …) is its position in
+ * `Invoice.attachments` — see `annexLetter` — and is deliberately not a field.
+ */
 export interface Attachment {
   id: string;
-  /** 'A', 'B', … assigned by order, reassigned on delete/reorder. */
-  letter: string;
   title: string;
   fileName: string;
   data: Blob;

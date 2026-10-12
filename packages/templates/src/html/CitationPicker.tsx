@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { annexLetter } from "@invoice-maker/core";
 import type { EditorApi } from "./api";
 
 /** Small "cite" affordance opening a multi-select of the invoice's annexes. */
@@ -30,7 +31,7 @@ export function CitationPicker({ api, itemId }: { api: EditorApi; itemId: string
       </button>
       {open && (
         <span className="cite-menu">
-          {api.invoice.attachments.map((a) => {
+          {api.invoice.attachments.map((a, i) => {
             const checked = item.annexRefs.includes(a.id);
             return (
               <button
@@ -40,7 +41,7 @@ export function CitationPicker({ api, itemId }: { api: EditorApi; itemId: string
                 onClick={() => api.toggleCitation(itemId, a.id)}
               >
                 <span className="cite-check">{checked ? "✓" : ""}</span>
-                <span className="cite-letter">{a.letter}</span>
+                <span className="cite-letter">{annexLetter(i)}</span>
                 <span className="cite-title">{a.title || a.fileName}</span>
               </button>
             );

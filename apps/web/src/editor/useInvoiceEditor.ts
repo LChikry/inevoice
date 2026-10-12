@@ -37,8 +37,8 @@ export const EDITOR_NOT_FOUND = Symbol("editor-not-found");
  * write-through into the cache belong to the data module.
  *
  * What is left here is only the mapping from an editor gesture to a mutation.
- * The rules that keep an invoice internally consistent — letters tracking
- * annex order, citations never dangling, a terms preset implying a due date —
+ * The rules that keep an invoice internally consistent — citations never
+ * dangling, a terms preset implying a due date —
  * live in `core/invoiceOps`, where they are testable without React.
  */
 export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typeof EDITOR_NOT_FOUND {

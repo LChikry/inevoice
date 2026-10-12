@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { annexLetter, citedLetters, relabelAttachments } from "./annex";
-import type { Attachment } from "./types";
-
-function att(id: string, letter = "?"): Attachment {
-  return { id, letter, title: id, fileName: `${id}.pdf`, data: new Blob() };
-}
+import { annexLabel, annexLetter, citedLetters } from "./annex";
 
 describe("annexLetter", () => {
   it("counts A..Z then AA..", () => {
@@ -15,25 +10,36 @@ describe("annexLetter", () => {
   });
 });
 
-describe("relabelAttachments", () => {
-  it("reassigns letters to match order", () => {
-    const out = relabelAttachments([att("x", "C"), att("y", "A"), att("z", "B")]);
-    expect(out.map((a) => a.letter)).toEqual(["A", "B", "C"]);
+describe("citedLetters", () => {
+  const list = [{ id: "x" }, { id: "y" }, { id: "z" }];
+
+  it("returns letters in annex order, not citation order", () => {
+    expect(citedLetters(["z", "x"], list)).toEqual(["A", "C"]);
   });
-  it("keeps identity of already-correct entries", () => {
-    const a = att("x", "A");
-    const out = relabelAttachments([a, att("y", "Z")]);
-    expect(out[0]).toBe(a);
-    expect(out[1]!.letter).toBe("B");
+
+  it("drops refs to annexes that are no longer on the invoice", () => {
+    expect(citedLetters(["y", "gone"], list)).toEqual(["B"]);
+  });
+
+  it("follows the list — the same citation reads differently after a reorder", () => {
+    expect(citedLetters(["z"], list)).toEqual(["C"]);
+    expect(citedLetters(["z"], [{ id: "z" }, { id: "x" }, { id: "y" }])).toEqual(["A"]);
   });
 });
 
-describe("citedLetters", () => {
-  const list = [att("x", "A"), att("y", "B"), att("z", "C")];
-  it("returns letters in attachment order, not ref order", () => {
-    expect(citedLetters(["z", "x"], list)).toEqual(["A", "C"]);
+describe("annexLabel", () => {
+  const annex = { title: "Site survey", fileName: "survey.pdf" };
+
+  it("letters by position", () => {
+    expect(annexLabel("en", 0, annex)).toBe("Annex A — Site survey");
+    expect(annexLabel("en", 2, annex)).toBe("Annex C — Site survey");
   });
-  it("drops refs to deleted attachments", () => {
-    expect(citedLetters(["y", "gone"], list)).toEqual(["B"]);
+
+  it("speaks the invoice's language", () => {
+    expect(annexLabel("fr", 1, annex)).toBe("Pièce jointe B — Site survey");
+  });
+
+  it("falls back to the file name for an untitled annex", () => {
+    expect(annexLabel("en", 0, { title: "", fileName: "scan.pdf" })).toBe("Annex A — scan.pdf");
   });
 });

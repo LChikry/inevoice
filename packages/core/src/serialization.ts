@@ -3,7 +3,6 @@ import type { Attachment, Invoice, SlotName } from "./types";
 
 export interface AttachmentJSON {
   id: string;
-  letter: string;
   title: string;
   fileName: string;
   dataBase64: string;
@@ -33,7 +32,6 @@ async function attachmentToJSON(a: Attachment): Promise<AttachmentJSON> {
   const bytes = new Uint8Array(await a.data.arrayBuffer());
   return {
     id: a.id,
-    letter: a.letter,
     title: a.title,
     fileName: a.fileName,
     dataBase64: bytesToBase64(bytes),
@@ -43,7 +41,6 @@ async function attachmentToJSON(a: Attachment): Promise<AttachmentJSON> {
 function attachmentFromJSON(a: AttachmentJSON): Attachment {
   return {
     id: a.id,
-    letter: a.letter,
     title: a.title,
     fileName: a.fileName,
     data: new Blob([base64ToBytes(a.dataBase64).buffer as ArrayBuffer], {

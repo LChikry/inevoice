@@ -38,12 +38,12 @@ export interface EditorApi {
   /** Detach from a client without clearing the typed BILL TO. */
   unlinkClient(): void;
 
-  /** Append a PDF; letter is assigned from position. */
+  /** Append a PDF; it takes the next letter by position. */
   addAttachment(a: { title: string; fileName: string; data: Blob }): void;
   patchAttachment(id: string, p: Partial<Pick<Attachment, "title">>): void;
-  /** Remove an annex, relabel the rest, and drop citations to it. */
+  /** Remove an annex and drop citations to it. */
   removeAttachment(id: string): void;
-  /** Move an annex one slot up/down; letters reassigned. */
+  /** Move an annex one slot up/down. */
   moveAttachment(id: string, dir: -1 | 1): void;
   /** Toggle whether an item cites an annex (many-to-many). */
   toggleCitation(itemId: string, attachmentId: string): void;

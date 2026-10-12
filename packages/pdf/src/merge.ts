@@ -1,6 +1,18 @@
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import type { Attachment } from "@invoice-maker/core";
+
+/**
+ * One annex, ready to append: its bytes, and the banner to stamp on its first
+ * page. The banner arrives already worded and lettered — this module knows how
+ * to draw a label, not what an annex is called or which language says it.
+ */
+export interface AnnexDocument {
+  /** Banner text, e.g. "Annex A — Site survey". */
+  label: string;
+  /** Named in the error when the PDF cannot be read. */
+  fileName: string;
+  data: Blob;
+}
 
 const BAND_HEIGHT = 26;
 const BAND_PAD = 14;
@@ -172,12 +184,8 @@ function stampBanner(
   });
 }
 
-async function bytesOf(a: Attachment): Promise<Uint8Array> {
+async function bytesOf(a: AnnexDocument): Promise<Uint8Array> {
   return new Uint8Array(await a.data.arrayBuffer());
-}
-
-function bannerLabel(a: Attachment): string {
-  return `Annex ${a.letter} — ${a.title || a.fileName}`;
 }
 
 /**
@@ -204,25 +212,25 @@ async function prepareBanner(doc: PDFDocument) {
 }
 
 /**
- * Append every attachment's pages to `out`, stamping a banner on each one's
- * first page. Both export shapes are this same operation onto a different
- * starting document.
+ * Append every annex's pages to `out`, stamping a banner on each one's first
+ * page. Both export shapes are this same operation onto a different starting
+ * document.
  */
-async function appendStamped(out: PDFDocument, attachments: Attachment[]): Promise<void> {
-  if (attachments.length === 0) return;
+async function appendStamped(out: PDFDocument, annexes: readonly AnnexDocument[]): Promise<void> {
+  if (annexes.length === 0) return;
   const { font, canEncode } = await prepareBanner(out);
 
-  for (const a of attachments) {
+  for (const a of annexes) {
     try {
       const src = await PDFDocument.load(await bytesOf(a), { ignoreEncryption: true });
       const pages = await out.copyPages(src, src.getPageIndices());
       pages.forEach((page, i) => {
         out.addPage(page);
-        if (i === 0) stampBanner(page, bannerLabel(a), font, canEncode);
+        if (i === 0) stampBanner(page, a.label, font, canEncode);
       });
     } catch (err) {
       throw new Error(
-        `Failed to append annex ${a.letter} (${a.fileName}): ${
+        `Failed to append "${a.label}" (${a.fileName}): ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -230,20 +238,20 @@ async function appendStamped(out: PDFDocument, attachments: Attachment[]): Promi
   }
 }
 
-/** Append each attachment's pages after `invoiceBytes`, stamping a banner on
- *  its first page. Returns the merged PDF bytes. */
+/** Append each annex's pages after `invoiceBytes`, stamping a banner on its
+ *  first page. Returns the merged PDF bytes. */
 export async function mergeWithAnnexes(
   invoiceBytes: Uint8Array,
-  attachments: Attachment[],
+  annexes: readonly AnnexDocument[],
 ): Promise<Uint8Array> {
   const out = await PDFDocument.load(invoiceBytes);
-  await appendStamped(out, attachments);
+  await appendStamped(out, annexes);
   return out.save();
 }
 
 /** A standalone bundle of just the annexes (each first page stamped). */
-export async function annexBundle(attachments: Attachment[]): Promise<Uint8Array> {
+export async function annexBundle(annexes: readonly AnnexDocument[]): Promise<Uint8Array> {
   const out = await PDFDocument.create();
-  await appendStamped(out, attachments);
+  await appendStamped(out, annexes);
   return out.save();
 }

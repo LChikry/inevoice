@@ -54,7 +54,9 @@ persisted, so they are part of the data model and core owns the list
 
 **Template preset** — a named set of slot choices. Applying one *copies* its
 choices onto the invoice; it does not link to it. Deleting a preset therefore
-never changes an existing invoice.
+never changes an existing invoice. A preset is either **built-in** — computed
+from code, always present, with no id and nothing to delete — or **saved** by
+the user, which is the only kind that is stored (ADR-0008).
 
 **Draft / final** — an invoice's status. Final is a **soft lock**: the editor
 renders read-only, but the user can unlock it in one click. It marks intent,

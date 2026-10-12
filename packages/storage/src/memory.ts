@@ -7,7 +7,6 @@ export class InMemoryAdapter implements StorageAdapter {
   private clients = new Map<string, Client>();
   private templates = new Map<string, Template>();
   private profile: Profile | undefined;
-  private flags = new Map<string, boolean>();
 
   async getInvoice(id: string) {
     return this.invoices.get(id);
@@ -54,18 +53,10 @@ export class InMemoryAdapter implements StorageAdapter {
     this.templates.delete(id);
   }
 
-  async getFlag(key: string) {
-    return this.flags.get(key) ?? false;
-  }
-  async setFlag(key: string, value: boolean) {
-    this.flags.set(key, value);
-  }
-
   async clearAll() {
     this.invoices.clear();
     this.clients.clear();
     this.templates.clear();
-    this.flags.clear();
     this.profile = undefined;
   }
 }

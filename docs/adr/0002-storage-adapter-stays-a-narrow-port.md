@@ -12,8 +12,8 @@ instead of assembling.
 ## Decision
 
 `StorageAdapter` stays what it is: get/put/delete/list per entity, plus
-`getProfile`/`setProfile` and a deliberately minimal `getFlag`/`setFlag`.
-Domain assembly lives **above** it, in `apps/web/src/data/commands.ts`.
+`getProfile`/`setProfile`. Domain assembly lives **above** it, in
+`apps/web/src/data/commands.ts`.
 
 ## Consequences
 
@@ -25,6 +25,12 @@ Domain assembly lives **above** it, in `apps/web/src/data/commands.ts`.
   backend-native operation would do, and none of them is transactional. For a
   single-user local database that is acceptable. If a backend ever needs real
   transactions, this is the decision to revisit.
-- `getFlag`/`setFlag` is the one concession. It exists so that deleting every
-  template preset can be made to stick, and it is intentionally booleans-only
-  rather than a general key-value store, which would become a bypass.
+## Amended 2026-10-12 (M16) — the one concession is gone
+
+This ADR originally listed a `getFlag`/`setFlag` pair as "the one concession":
+booleans-only, added so that deleting every template preset could be made to
+stick. It was a correct solution to a problem that should not have existed.
+The built-in presets were code being persisted as user data; once they became
+computed (ADR-0008) there was nothing to seed and therefore no flag to keep,
+and the pair was removed from the port and from both adapters. The port now
+holds only what the user authored.

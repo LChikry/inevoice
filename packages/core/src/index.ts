@@ -17,3 +17,4 @@ export * from "./serialization";
 export * from "./backup/codec";
 export * from "./backup/planner";
 export * from "./defaults";
+export * from "./templates";

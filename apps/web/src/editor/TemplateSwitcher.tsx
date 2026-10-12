@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BUILT_IN_PRESETS,
   newId,
   SLOT_ORDER,
   type SlotName,
@@ -30,7 +31,7 @@ const SWITCHABLE: SlotName[] = SLOT_ORDER.filter(
 export function TemplateSwitcher({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
   const [open, setOpen] = useState(false);
-  const { templates: presets } = useTemplates();
+  const { templates: saved } = useTemplates();
   const rootRef = useRef<HTMLDivElement>(null);
   const ui = useUi();
 
@@ -46,8 +47,8 @@ export function TemplateSwitcher({ api }: { api: EditorApi }) {
   const setVariant = (slot: SlotName, variant: VariantId) =>
     api.patch({ slots: { ...invoice.slots, [slot]: variant } });
 
-  const applyPreset = (t: Template) => {
-    api.patch({ slots: { ...t.slots } });
+  const applyPreset = (slots: Template["slots"]) => {
+    api.patch({ slots: { ...slots } });
     setOpen(false);
   };
 
@@ -55,7 +56,7 @@ export function TemplateSwitcher({ api }: { api: EditorApi }) {
     const name = await ui.prompt({
       title: "Save template preset",
       label: "Name",
-      placeholder: "Classic",
+      placeholder: "My layout",
       confirmLabel: "Save",
     });
     if (!name?.trim()) return;
@@ -94,9 +95,25 @@ export function TemplateSwitcher({ api }: { api: EditorApi }) {
 
           <div className="tmpl-divider" />
           <div className="tmpl-slot-title">Presets</div>
-          {presets.map((t) => (
+          {/* Built-ins are code, not records: always present, nothing to delete. */}
+          {BUILT_IN_PRESETS.map((preset) => (
+            <div key={preset.name} className="tmpl-preset">
+              <button
+                type="button"
+                className="tmpl-preset-apply"
+                onClick={() => applyPreset(preset.slots)}
+              >
+                {preset.name}
+              </button>
+            </div>
+          ))}
+          {saved.map((t) => (
             <div key={t.id} className="tmpl-preset">
-              <button type="button" className="tmpl-preset-apply" onClick={() => applyPreset(t)}>
+              <button
+                type="button"
+                className="tmpl-preset-apply"
+                onClick={() => applyPreset(t.slots)}
+              >
                 {t.name}
               </button>
               <button

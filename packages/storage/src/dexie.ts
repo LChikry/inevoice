@@ -74,14 +74,6 @@ export class DexieAdapter implements StorageAdapter {
     await this.db.templates.delete(id);
   }
 
-  async getFlag(key: string) {
-    const row = await this.db.kv.get(`flag:${key}`);
-    return row?.value === true;
-  }
-  async setFlag(key: string, value: boolean) {
-    await this.db.kv.put({ key: `flag:${key}`, value });
-  }
-
   async clearAll() {
     await Promise.all([
       this.db.invoices.clear(),

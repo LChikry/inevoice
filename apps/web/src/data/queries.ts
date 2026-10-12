@@ -4,7 +4,6 @@ import type { Client, Invoice, Profile, Template } from "@invoice-maker/core";
 import type { SaveState } from "@invoice-maker/storage";
 import { invoiceSaver } from "./invoiceSaver";
 import { keys } from "./keys";
-import { seedTemplatePresets } from "./presets";
 import { storage } from "./storage";
 
 /**
@@ -53,16 +52,13 @@ export function useProfile(): { profile: Profile | undefined; loading: boolean }
   return { profile: q.data ?? undefined, loading: q.isPending };
 }
 
+/**
+ * The presets the user saved. The built-in ones are not here: they are code
+ * (`BUILT_IN_PRESETS` in core), not stored state, so the data module has
+ * nothing to say about them.
+ */
 export function useTemplates(): { templates: Template[]; loading: boolean } {
-  const q = useQuery({
-    queryKey: keys.templates(),
-    // First-run seeding happens here rather than in the template dropdown, so
-    // it runs once per database instead of once per menu render (F14).
-    queryFn: async () => {
-      await seedTemplatePresets();
-      return storage.listTemplates();
-    },
-  });
+  const q = useQuery({ queryKey: keys.templates(), queryFn: () => storage.listTemplates() });
   return { templates: q.data ?? [], loading: q.isPending };
 }
 

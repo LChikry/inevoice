@@ -15,7 +15,7 @@ export function TopBar({ api }: { api: EditorApi }) {
   const [exporting, setExporting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const hasAnnexes = invoice.attachments.length > 0;
+  const hasAnnexes = invoice.annexes.length > 0;
   const { status } = useSaveStatus();
   const unsaved = status !== "idle";
   const ui = useUi();
@@ -146,7 +146,7 @@ export function TopBar({ api }: { api: EditorApi }) {
               )}
               <button type="button" className="export-item" onClick={() => void onExportJSON()}>
                 <span className="export-item-title">JSON (this invoice)</span>
-                <span className="export-item-sub">Backup with embedded attachments</span>
+                <span className="export-item-sub">Backup with embedded annexes</span>
               </button>
               <button type="button" className="export-item danger" onClick={() => void onDelete()}>
                 <span className="export-item-title">Delete invoice</span>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { newAnnex } from "../annex";
 import { newInvoice } from "../defaults";
-import type { Client, Invoice, Profile } from "../types";
+import { SCHEMA_VERSION, type Client, type Invoice, type PortableInvoice, type Profile } from "../types";
 import { decodeBackup, encodeBackupJSONL, encodeInvoiceJSON } from "./codec";
 import { planImport, summarizeImport, type ExistingState } from "./planner";
 
@@ -27,14 +28,41 @@ function ids() {
   return () => `new-${++n}`;
 }
 
-async function jsonl(invoices: Invoice[] = [], clients: Client[] = [], profile?: Profile) {
-  return encodeBackupJSONL({ profile, clients, invoices });
+/** An invoice with no annexes, in the shape that leaves the app. */
+function bare(invoice: Invoice): PortableInvoice {
+  return { invoice, annexBytes: new Map() };
+}
+
+function pdf(...bytes: number[]): Blob {
+  return new Blob([new Uint8Array(bytes).buffer as ArrayBuffer], { type: "application/pdf" });
+}
+
+/** An invoice carrying one annex, with its bytes. */
+function withAnnex(overrides: Partial<Invoice> = {}): PortableInvoice {
+  const data = pdf(1, 2, 3);
+  const annex = newAnnex({ title: "Survey", fileName: "survey.pdf", data });
+  return {
+    invoice: inv({ annexes: [annex], ...overrides }),
+    annexBytes: new Map([[annex.id, data]]),
+  };
+}
+
+async function jsonl(
+  invoices: Array<Invoice | PortableInvoice> = [],
+  clients: Client[] = [],
+  profile?: Profile,
+) {
+  return encodeBackupJSONL({
+    profile,
+    clients,
+    invoices: invoices.map((i) => ("invoice" in i ? i : bare(i))),
+  });
 }
 
 describe("codec — round trip", () => {
   it("decodes a single-invoice JSON export", async () => {
     const invoice = inv({ number: "MM-001" });
-    const { records, invalid } = decodeBackup(await encodeInvoiceJSON(invoice));
+    const { records, invalid } = decodeBackup(await encodeInvoiceJSON(bare(invoice)));
     expect(invalid).toEqual([]);
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ kind: "invoice" });
@@ -62,7 +90,11 @@ describe("codec — invalid records are reported, not fatal (decision #10)", () 
   it("keeps the valid lines around a malformed one", async () => {
     const good = await jsonl([inv({ number: "MM-001" }), inv({ number: "MM-002" })]);
     const [a, b] = good.split("\n");
-    const text = [a, '{"type":"invoice","invoice":{"schemaVersion":1,"id":"broken"}}', b].join("\n");
+    const broken = JSON.stringify({
+      type: "invoice",
+      invoice: { schemaVersion: SCHEMA_VERSION, id: "broken" },
+    });
+    const text = [a, broken, b].join("\n");
 
     const { records, invalid } = decodeBackup(text);
     expect(records).toHaveLength(2);
@@ -81,11 +113,83 @@ describe("codec — invalid records are reported, not fatal (decision #10)", () 
 
   it("reports a single-invoice file that fails validation", () => {
     const { records, invalid } = decodeBackup(
-      JSON.stringify({ schemaVersion: 1, id: "x", items: [] }),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, id: "x", items: [] }),
     );
     expect(records).toEqual([]);
     expect(invalid).toHaveLength(1);
     expect(invalid[0]!.label).toBe("x");
+  });
+});
+
+describe("codec — annex bytes travel with their invoice", () => {
+  it("carries them through a single-invoice export", async () => {
+    const portable = withAnnex({ number: "MM-001" });
+    const annexId = portable.invoice.annexes[0]!.id;
+
+    const { records } = decodeBackup(await encodeInvoiceJSON(portable));
+    const record = records[0]!;
+    if (record.kind !== "invoice") throw new Error("expected an invoice record");
+
+    expect(record.invoice.annexes).toEqual(portable.invoice.annexes);
+    expect([...new Uint8Array(await record.annexBytes.get(annexId)!.arrayBuffer())]).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it("carries them through a JSONL backup, per invoice", async () => {
+    const a = withAnnex({ number: "MM-001" });
+    const b = withAnnex({ number: "MM-002" });
+    const { records, invalid } = decodeBackup(await jsonl([a, b, inv({ number: "MM-003" })]));
+    expect(invalid).toEqual([]);
+    expect(
+      records.map((r) => (r.kind === "invoice" ? [r.invoice.number, r.annexBytes.size] : null)),
+    ).toEqual([
+      ["MM-001", 1],
+      ["MM-002", 1],
+      ["MM-003", 0],
+    ]);
+  });
+});
+
+describe("codec — exports from before schemaVersion 2 (decision #13)", () => {
+  const V1 = {
+    schemaVersion: 1,
+    id: "old-1",
+    number: "MM-001",
+    attachments: [{ id: "a", letter: "A", title: "T", fileName: "t.pdf", dataBase64: "" }],
+  };
+
+  it("rejects a v1 single-invoice file with a message that says what happened", () => {
+    const { records, invalid } = decodeBackup(JSON.stringify(V1));
+    expect(records).toEqual([]);
+    expect(invalid).toEqual([
+      {
+        line: 1,
+        label: "MM-001",
+        reason:
+          "Unsupported invoice format (schemaVersion 1). This build reads schemaVersion 2 " +
+          "only; older exports are not converted.",
+      },
+    ]);
+  });
+
+  it("rejects a v1 invoice line and still imports the rest of the backup", async () => {
+    const text = [
+      JSON.stringify({ type: "client", client: CLIENT }),
+      JSON.stringify({ type: "invoice", invoice: V1 }),
+      await jsonl([inv({ number: "MM-002" })]),
+    ].join("\n");
+
+    const { records, invalid } = decodeBackup(text);
+    expect(records.map((r) => r.kind)).toEqual(["client", "invoice"]);
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0]).toMatchObject({ line: 2, label: "MM-001" });
+    expect(invalid[0]!.reason).toMatch(/schemaVersion 1\b.*older exports are not converted/);
+  });
+
+  it("gives the same message to a v1 invoice that is the only line of a backup", () => {
+    const { invalid } = decodeBackup(JSON.stringify({ type: "invoice", invoice: V1 }));
+    expect(invalid[0]!.reason).toMatch(/Unsupported invoice format \(schemaVersion 1\)/);
   });
 });
 
@@ -105,8 +209,8 @@ describe("planner — invoices", () => {
       { invoiceIds: new Set([existing.id]), clientIds: new Set(), hasProfile: false },
       { newId: ids() },
     );
-    expect(plan.invoices[0]!.id).toBe("new-1");
-    expect(plan.invoices[0]!.number).toBe("MM-001");
+    expect(plan.invoices[0]!.invoice.id).toBe("new-1");
+    expect(plan.invoices[0]!.invoice.number).toBe("MM-001");
     expect(plan.report).toMatchObject({ invoicesAdded: 1, invoicesDuplicated: 1 });
   });
 
@@ -114,8 +218,24 @@ describe("planner — invoices", () => {
     const one = inv({ number: "MM-001" });
     const text = [await jsonl([one]), await jsonl([one])].join("\n");
     const plan = planImport(decodeBackup(text), empty(), { newId: ids() });
-    expect(plan.invoices.map((i) => i.id)).toEqual([one.id, "new-1"]);
+    expect(plan.invoices.map((p) => p.invoice.id)).toEqual([one.id, "new-1"]);
     expect(plan.report.invoicesDuplicated).toBe(1);
+  });
+
+  it("gives a duplicate its own copy of the annex bytes, under the same annex ids", async () => {
+    // Storage keys annex bytes by (invoice id, annex id), so the copy needs no
+    // re-minted annex ids — and its citations keep pointing at the right ones.
+    const original = withAnnex({ number: "MM-001" });
+    const annexId = original.invoice.annexes[0]!.id;
+    const plan = planImport(
+      decodeBackup(await jsonl([original])),
+      { invoiceIds: new Set([original.invoice.id]), clientIds: new Set(), hasProfile: false },
+      { newId: ids() },
+    );
+    const copy = plan.invoices[0]!;
+    expect(copy.invoice.id).toBe("new-1");
+    expect(copy.invoice.annexes.map((a) => a.id)).toEqual([annexId]);
+    expect([...copy.annexBytes.keys()]).toEqual([annexId]);
   });
 });
 
@@ -145,7 +265,7 @@ describe("planner — clients (decision #9)", () => {
       { newId: ids() },
     );
     expect(plan.clients).toEqual([]);
-    expect(plan.invoices[0]!.clientId).toBe(CLIENT.id);
+    expect(plan.invoices[0]!.invoice.clientId).toBe(CLIENT.id);
   });
 });
 

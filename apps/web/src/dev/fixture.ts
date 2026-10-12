@@ -1,7 +1,8 @@
 import {
+  newAnnex,
   newId,
   newInvoice,
-  type Attachment,
+  type Annex,
   type Client,
   type Invoice,
   type LineItem,
@@ -22,13 +23,14 @@ import { makePdf, type FixturePage } from "./minimalPdf";
  * is repeatable and never half-merges with whatever was there.
  */
 
-function annex(title: string, fileName: string, pages: FixturePage[]): Attachment {
-  return {
-    id: newId(),
-    title,
-    fileName,
-    data: new Blob([makePdf(pages).buffer as ArrayBuffer], { type: "application/pdf" }),
-  };
+/** An annex's record and, beside it, the PDF it stands for. */
+function annex(
+  title: string,
+  fileName: string,
+  pages: FixturePage[],
+): { record: Annex; data: Blob } {
+  const data = new Blob([makePdf(pages).buffer as ArrayBuffer], { type: "application/pdf" });
+  return { record: newAnnex({ title, fileName, data }), data };
 }
 
 function item(partial: Partial<LineItem>): LineItem {
@@ -98,8 +100,8 @@ export async function seedFixture(): Promise<void> {
       taxPct: i % 2 === 0 ? 20 : 0,
     }),
   );
-  longItems[0]!.annexRefs = [surveyAnnex.id];
-  longItems[3]!.annexRefs = [surveyAnnex.id, timesheetAnnex.id];
+  longItems[0]!.annexRefs = [surveyAnnex.record.id];
+  longItems[3]!.annexRefs = [surveyAnnex.record.id, timesheetAnnex.record.id];
 
   const big: Invoice = newInvoice(PROFILE, {
     clientId: lodz.id,
@@ -108,7 +110,7 @@ export async function seedFixture(): Promise<void> {
     items: longItems,
     discount: { kind: "pct", value: 7.5 },
     paid: 250000,
-    attachments: [surveyAnnex, timesheetAnnex],
+    annexes: [surveyAnnex.record, timesheetAnnex.record],
   });
 
   // A credit line — the input that used to throw out of computeTotals (F2).
@@ -133,7 +135,17 @@ export async function seedFixture(): Promise<void> {
   await replaceAllData({
     profile: PROFILE,
     clients: [acme, lodz],
-    invoices: [big, credit, oneOff],
+    invoices: [
+      {
+        invoice: big,
+        annexBytes: new Map([
+          [surveyAnnex.record.id, surveyAnnex.data],
+          [timesheetAnnex.record.id, timesheetAnnex.data],
+        ]),
+      },
+      { invoice: credit, annexBytes: new Map() },
+      { invoice: oneOff, annexBytes: new Map() },
+    ],
   });
 }
 

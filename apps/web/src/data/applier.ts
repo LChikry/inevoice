@@ -25,7 +25,7 @@ export async function applyImportPlan(
   const report: ImportReport = { ...plan.report };
 
   await Promise.all(plan.clients.map((c) => storage.putClient(c)));
-  await Promise.all(plan.invoices.map((i) => storage.putInvoice(i)));
+  await Promise.all(plan.invoices.map((p) => storage.putInvoice(p.invoice, p.annexBytes)));
 
   if (plan.profile) {
     const consented = plan.needsProfileConsent

@@ -1,8 +1,7 @@
 import { todayISO } from "./dates";
-import { newId } from "./id";
 import { deriveAcronym, suggestNumber } from "./numbering";
 import { dueDateFromTerms } from "./terms";
-import type { Client, Invoice, Party, TermsChoice } from "./types";
+import type { Annex, Client, Invoice, Party, TermsChoice } from "./types";
 
 /**
  * Invoice mutation policy — the rules that keep an invoice internally
@@ -37,38 +36,41 @@ export function unlinkClient(draft: Invoice): void {
   delete draft.clientId;
 }
 
-/** Append a PDF. It takes the next letter simply by being last. */
-export function addAttachment(
-  draft: Invoice,
-  a: { title: string; fileName: string; data: Blob },
-): void {
-  draft.attachments.push({ id: newId(), title: a.title, fileName: a.fileName, data: a.data });
+/** Append an annex. It takes the next letter simply by being last. */
+export function addAnnex(draft: Invoice, annex: Annex): void {
+  draft.annexes.push(annex);
+}
+
+/** Rename an annex. Unknown id: no-op. */
+export function retitleAnnex(draft: Invoice, id: string, title: string): void {
+  const annex = draft.annexes.find((a) => a.id === id);
+  if (annex) annex.title = title;
 }
 
 /** Remove an annex and drop every citation pointing at it. */
-export function removeAttachment(draft: Invoice, id: string): void {
-  draft.attachments = draft.attachments.filter((a) => a.id !== id);
+export function removeAnnex(draft: Invoice, id: string): void {
+  draft.annexes = draft.annexes.filter((a) => a.id !== id);
   for (const item of draft.items) {
     item.annexRefs = item.annexRefs.filter((ref) => ref !== id);
   }
 }
 
 /** Move an annex one slot up (-1) or down (+1). No-op at the ends. */
-export function moveAttachment(draft: Invoice, id: string, dir: -1 | 1): void {
-  const i = draft.attachments.findIndex((a) => a.id === id);
+export function moveAnnex(draft: Invoice, id: string, dir: -1 | 1): void {
+  const i = draft.annexes.findIndex((a) => a.id === id);
   const j = i + dir;
-  if (i < 0 || j < 0 || j >= draft.attachments.length) return;
-  const [moved] = draft.attachments.splice(i, 1);
-  draft.attachments.splice(j, 0, moved!);
+  if (i < 0 || j < 0 || j >= draft.annexes.length) return;
+  const [moved] = draft.annexes.splice(i, 1);
+  draft.annexes.splice(j, 0, moved!);
 }
 
 /** Toggle whether an item cites an annex (many-to-many). Unknown item: no-op. */
-export function toggleCitation(draft: Invoice, itemId: string, attachmentId: string): void {
+export function toggleCitation(draft: Invoice, itemId: string, annexId: string): void {
   const item = draft.items.find((x) => x.id === itemId);
   if (!item) return;
-  item.annexRefs = item.annexRefs.includes(attachmentId)
-    ? item.annexRefs.filter((ref) => ref !== attachmentId)
-    : [...item.annexRefs, attachmentId];
+  item.annexRefs = item.annexRefs.includes(annexId)
+    ? item.annexRefs.filter((ref) => ref !== annexId)
+    : [...item.annexRefs, annexId];
 }
 
 /**

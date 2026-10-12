@@ -1,53 +1,63 @@
 import { useEffect, useRef, useState } from "react";
-import { annexLetter, base64Size, oversizeWarning } from "@invoice-maker/core";
+import {
+  annexLetter,
+  base64Size,
+  oversizeWarning,
+  type AnnexBytes,
+} from "@invoice-maker/core";
 import type { EditorApi } from "@invoice-maker/templates";
+import { useAnnexBytes } from "../data";
 import { useUi } from "../ui/Dialogs";
 import { firstPageThumbnail } from "./thumbnail";
 
-/** Cache first-page thumbnails by attachment id (data never changes per id). */
-function useThumbnails(ids: string[], blobFor: (id: string) => Blob | undefined) {
+/**
+ * First-page thumbnails, by annex id. An annex's bytes never change, so each
+ * is rendered once however often the bytes map is refetched.
+ */
+function useThumbnails(annexBytes: AnnexBytes): Record<string, string> {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
-  const cache = useRef<Record<string, string>>({});
+  const requested = useRef(new Set<string>());
+  const alive = useRef(true);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      for (const id of ids) {
-        if (cache.current[id]) continue;
-        const blob = blobFor(id);
-        if (!blob) continue;
-        try {
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          const url = await firstPageThumbnail(bytes);
-          if (cancelled) return;
-          cache.current[id] = url;
-          setThumbs((t) => ({ ...t, [id]: url }));
-        } catch {
-          /* leave placeholder */
-        }
-      }
-    })();
+    alive.current = true;
     return () => {
-      cancelled = true;
+      alive.current = false;
     };
-  }, [ids, blobFor]);
+  }, []);
+
+  useEffect(() => {
+    for (const [id, blob] of annexBytes) {
+      if (requested.current.has(id)) continue;
+      requested.current.add(id);
+      void blob
+        .arrayBuffer()
+        .then((buf) => firstPageThumbnail(new Uint8Array(buf)))
+        .then((url) => {
+          if (alive.current) setThumbs((t) => ({ ...t, [id]: url }));
+        })
+        .catch(() => {
+          /* leave the placeholder */
+        });
+    }
+  }, [annexBytes]);
 
   return thumbs;
 }
 
 export function AnnexPanel({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
-  const attachments = invoice.attachments;
+  const annexes = invoice.annexes;
   const fileRef = useRef<HTMLInputElement>(null);
   const ui = useUi();
 
-  const thumbs = useThumbnails(
-    attachments.map((a) => a.id),
-    (id) => attachments.find((a) => a.id === id)?.data,
-  );
+  // The PDFs are stored apart from the invoice; only this panel needs them.
+  const { annexBytes } = useAnnexBytes(invoice.id);
+  const thumbs = useThumbnails(annexBytes);
 
-  // The panel holds raw PDF bytes; the limit is on the backup they turn into.
-  const totalBytes = attachments.reduce((n, a) => n + a.data.size, 0);
+  // Sizes are on the record, so the warning needs no PDF. They are raw bytes;
+  // the limit is on the backup they turn into.
+  const totalBytes = annexes.reduce((n, a) => n + a.sizeBytes, 0);
   const sizeWarning = oversizeWarning(
     "A JSON backup of this invoice would be",
     base64Size(totalBytes),
@@ -62,7 +72,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
         continue;
       }
       const buf = await file.arrayBuffer();
-      api.addAttachment({
+      api.addAnnex({
         title: file.name.replace(/\.pdf$/i, ""),
         fileName: file.name,
         data: new Blob([buf], { type: "application/pdf" }),
@@ -83,11 +93,11 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
     <aside className="annex-panel">
       <div className="annex-head">
         <span className="annex-title">Annexes</span>
-        <span className="annex-count">{attachments.length}</span>
+        <span className="annex-count">{annexes.length}</span>
       </div>
 
       <div className="annex-list">
-        {attachments.map((a, i) => (
+        {annexes.map((a, i) => (
           <div key={a.id} className="annex-card">
             <div className="annex-thumb">
               {thumbs[a.id] ? (
@@ -103,7 +113,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
                 value={a.title}
                 disabled={locked}
                 placeholder={a.fileName}
-                onChange={(e) => api.patchAttachment(a.id, { title: e.target.value })}
+                onChange={(e) => api.retitleAnnex(a.id, e.target.value)}
               />
               <div className="annex-file">{a.fileName}</div>
               {!locked && (
@@ -112,15 +122,15 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
                     type="button"
                     disabled={i === 0}
                     title="Move up"
-                    onClick={() => api.moveAttachment(a.id, -1)}
+                    onClick={() => api.moveAnnex(a.id, -1)}
                   >
                     ↑
                   </button>
                   <button
                     type="button"
-                    disabled={i === attachments.length - 1}
+                    disabled={i === annexes.length - 1}
                     title="Move down"
-                    onClick={() => api.moveAttachment(a.id, 1)}
+                    onClick={() => api.moveAnnex(a.id, 1)}
                   >
                     ↓
                   </button>
@@ -128,7 +138,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
                     type="button"
                     className="annex-del"
                     title="Remove annex"
-                    onClick={() => api.removeAttachment(a.id)}
+                    onClick={() => api.removeAnnex(a.id)}
                   >
                     Remove
                   </button>
@@ -138,7 +148,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
           </div>
         ))}
 
-        {attachments.length === 0 && (
+        {annexes.length === 0 && (
           <div className="annex-empty">
             No annexes yet. Add PDF attachments and cite them from line items.
           </div>

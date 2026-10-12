@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { isKnownCurrency } from "./currencies";
 import { DEFAULT_SLOTS } from "./defaults";
-import { SLOT_ORDER, VARIANT_IDS, type SlotName, type VariantId } from "./types";
+import {
+  SCHEMA_VERSION,
+  SLOT_ORDER,
+  VARIANT_IDS,
+  type SlotName,
+  type VariantId,
+} from "./types";
 
 /**
  * Runtime validation for everything that enters the app from outside — imported
@@ -68,7 +74,8 @@ const LineItemSchema = z.object({
   annexRefs: z.array(z.string()),
 });
 
-const AttachmentJSONSchema = z.object({
+/** An annex on the wire: its record plus its bytes (see serialization.ts). */
+const AnnexJSONSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
   fileName: z.string(),
@@ -93,9 +100,9 @@ const CurrencySchema = z.string().refine(isKnownCurrency, {
   error: (issue) => `Unknown currency code: ${String(issue.input)}`,
 });
 
-/** An exported invoice: the domain shape with attachments as base64 text. */
+/** An exported invoice: the domain shape with each annex's bytes as base64. */
 export const InvoiceJSONSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(SCHEMA_VERSION),
   id: z.string().min(1),
   clientId: z.string().optional(),
   status: z.enum(["draft", "final"]),
@@ -113,7 +120,7 @@ export const InvoiceJSONSchema = z.object({
   showTax: z.boolean().optional(),
   footer: InvoiceFooterSchema,
   slots: SlotsSchema,
-  attachments: z.array(AttachmentJSONSchema),
+  annexes: z.array(AnnexJSONSchema),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
@@ -132,14 +139,39 @@ export const TemplateSchema = z.object({
   slots: SlotsSchema,
 });
 
-/** One line of a JSONL backup. */
+/**
+ * One line of a JSONL backup.
+ *
+ * The invoice arm validates only the envelope. `parseInvoiceJSON` is what
+ * validates the invoice itself, and running `InvoiceJSONSchema` here as well
+ * would walk every base64 annex twice.
+ */
 export const BackupLineSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("profile"), profile: ProfileSchema }),
   z.object({ type: z.literal("client"), client: ClientSchema }),
-  z.object({ type: z.literal("invoice"), invoice: InvoiceJSONSchema }),
+  z.object({ type: z.literal("invoice"), invoice: z.unknown() }),
 ]);
 
 export type BackupLine = z.infer<typeof BackupLineSchema>;
+
+/**
+ * Why an exported invoice of another schema version cannot be read, or
+ * `undefined` when the version is the current one (or absent, which the schema
+ * reports like any other missing field).
+ *
+ * Checked before the schema runs: "schemaVersion: expected 2" would be
+ * accurate, but it does not tell someone holding an old backup what happened.
+ */
+export function schemaVersionProblem(raw: unknown): string | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const version = (raw as Record<string, unknown>).schemaVersion;
+  if (typeof version !== "number" || version === SCHEMA_VERSION) return undefined;
+  return version < SCHEMA_VERSION
+    ? `Unsupported invoice format (schemaVersion ${version}). This build reads ` +
+        `schemaVersion ${SCHEMA_VERSION} only; older exports are not converted.`
+    : `Unsupported invoice format (schemaVersion ${version}), which is newer than ` +
+        `this build understands (schemaVersion ${SCHEMA_VERSION}).`;
+}
 
 const VARIANT_SET: ReadonlySet<string> = new Set(VARIANT_IDS);
 

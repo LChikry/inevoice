@@ -1,9 +1,11 @@
-import type { Client, Invoice, Profile, Template } from "@invoice-maker/core";
-import type { StorageAdapter } from "./adapter";
+import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import { planAnnexBytes, type StorageAdapter } from "./adapter";
 
 /** In-memory adapter for unit tests and non-browser environments. */
 export class InMemoryAdapter implements StorageAdapter {
   private invoices = new Map<string, Invoice>();
+  /** invoice id → annex id → bytes. */
+  private annexBytes = new Map<string, Map<string, Blob>>();
   private clients = new Map<string, Client>();
   private templates = new Map<string, Template>();
   private profile: Profile | undefined;
@@ -11,16 +13,26 @@ export class InMemoryAdapter implements StorageAdapter {
   async getInvoice(id: string) {
     return this.invoices.get(id);
   }
-  async putInvoice(invoice: Invoice) {
+  async putInvoice(invoice: Invoice, newAnnexBytes?: AnnexBytes) {
+    const stored = this.annexBytes.get(invoice.id) ?? new Map<string, Blob>();
+    // Planned before anything is touched, so a rejection writes nothing.
+    const { put, remove } = planAnnexBytes(invoice, stored.keys(), newAnnexBytes);
+    for (const id of remove) stored.delete(id);
+    for (const [id, data] of put) stored.set(id, data);
+    this.annexBytes.set(invoice.id, stored);
     this.invoices.set(invoice.id, invoice);
   }
   async deleteInvoice(id: string) {
     this.invoices.delete(id);
+    this.annexBytes.delete(id);
   }
   async listInvoices() {
     return [...this.invoices.values()].sort((a, b) =>
       b.updatedAt.localeCompare(a.updatedAt),
     );
+  }
+  async getAnnexBytes(invoiceId: string) {
+    return new Map(this.annexBytes.get(invoiceId));
   }
 
   async getClient(id: string) {
@@ -55,6 +67,7 @@ export class InMemoryAdapter implements StorageAdapter {
 
   async clearAll() {
     this.invoices.clear();
+    this.annexBytes.clear();
     this.clients.clear();
     this.templates.clear();
     this.profile = undefined;

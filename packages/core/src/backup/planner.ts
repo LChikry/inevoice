@@ -1,5 +1,5 @@
 import { newId } from "../id";
-import type { Client, Invoice, Profile, SlotName } from "../types";
+import type { Client, PortableInvoice, Profile, SlotName } from "../types";
 import type { BackupRecord, InvalidRecord } from "./codec";
 
 /**
@@ -14,6 +14,9 @@ import type { BackupRecord, InvalidRecord } from "./codec";
  * The rules (see docs/adr/… and the remediation plan's decisions #9, #10, #12):
  *
  * - **Invoices** duplicate on an id collision, under a fresh id. Never clobber.
+ *   The copy keeps its annex ids: annex bytes are stored under the invoice id
+ *   *and* the annex id, so a duplicate's annexes cannot collide with the
+ *   original's — which is exactly the case this rule creates.
  * - **Clients** skip on an id collision, keeping the local record. A UUID
  *   collision means it is the same client, and importing a copy under a new id
  *   would orphan the invoices in the same file that reference the original id.
@@ -48,7 +51,8 @@ export interface ImportReport {
 }
 
 export interface ImportPlan {
-  invoices: Invoice[];
+  /** Each with the annex bytes to store alongside it. */
+  invoices: PortableInvoice[];
   clients: Client[];
   /** Present only when the file carried one. */
   profile?: Profile;
@@ -69,7 +73,7 @@ export function planImport(
 ): ImportPlan {
   const mintId = options.newId ?? newId;
 
-  const invoices: Invoice[] = [];
+  const invoices: PortableInvoice[] = [];
   const clients: Client[] = [];
   let profile: Profile | undefined;
 
@@ -114,7 +118,7 @@ export function planImport(
       report.invoicesDuplicated++;
     }
     takenInvoiceIds.add(invoice.id);
-    invoices.push(invoice);
+    invoices.push({ invoice, annexBytes: record.annexBytes });
     report.invoicesAdded++;
 
     if (record.coercedSlots.length > 0) {

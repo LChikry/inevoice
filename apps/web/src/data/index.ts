@@ -14,6 +14,7 @@
 export { DataProvider } from "./client";
 
 export {
+  useAnnexBytes,
   useClients,
   useInvoice,
   useInvoices,
@@ -43,5 +44,6 @@ export {
   type ExportedFileInfo,
 } from "./commands";
 
+export { loadAnnexBytes, stageAnnexBytes } from "./invoiceSaver";
 export type { ApplyOptions } from "./applier";
 export { downloadAllBytes } from "./download";

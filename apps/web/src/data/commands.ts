@@ -13,13 +13,14 @@ import {
   type Client,
   type ImportReport,
   type Invoice,
+  type PortableInvoice,
   type Profile,
   type Template,
 } from "@invoice-maker/core";
 import { applyImportPlan, type ApplyOptions } from "./applier";
 import { queryClient } from "./client";
 import { downloadText } from "./download";
-import { flushSaves, scheduleSave } from "./invoiceSaver";
+import { flushSaves, forgetInvoice, loadAnnexBytes, scheduleSave } from "./invoiceSaver";
 import { keys } from "./keys";
 import { storage } from "./storage";
 
@@ -87,9 +88,16 @@ export async function flushInvoice(): Promise<void> {
   await flushSaves();
 }
 
+/** Delete an invoice and the PDFs of its annexes. */
 export async function deleteInvoice(id: string): Promise<void> {
+  // An edit still inside its debounce would otherwise be written *after* the
+  // delete — bringing the invoice back, or failing on annexes whose bytes are
+  // gone. Let it land first, then remove what it wrote.
+  await flushSaves();
   await storage.deleteInvoice(id);
+  forgetInvoice(id);
   queryClient.removeQueries({ queryKey: keys.invoice(id) });
+  queryClient.removeQueries({ queryKey: keys.annexBytes(id) });
   await invalidate(keys.invoices());
 }
 
@@ -164,12 +172,12 @@ export async function deleteTemplate(id: string): Promise<void> {
 export async function replaceAllData(seed: {
   profile?: Profile;
   clients: readonly Client[];
-  invoices: readonly Invoice[];
+  invoices: readonly PortableInvoice[];
 }): Promise<void> {
   await storage.clearAll();
   if (seed.profile) await storage.setProfile(seed.profile);
   await Promise.all(seed.clients.map((c) => storage.putClient(c)));
-  await Promise.all(seed.invoices.map((i) => storage.putInvoice(i)));
+  await Promise.all(seed.invoices.map((p) => storage.putInvoice(p.invoice, p.annexBytes)));
   queryClient.clear();
 }
 
@@ -180,9 +188,12 @@ export interface ExportedFileInfo {
   sizeBytes: number;
 }
 
-/** Download one invoice as JSON, attachments embedded as base64. */
+/** Download one invoice as JSON, its annex PDFs embedded as base64. */
 export async function exportInvoiceJSON(invoice: Invoice): Promise<ExportedFileInfo> {
-  const text = await encodeInvoiceJSON(invoice);
+  const text = await encodeInvoiceJSON({
+    invoice,
+    annexBytes: await loadAnnexBytes(invoice.id),
+  });
   const fileName = `INV ${invoice.number ?? invoice.id.slice(0, 8)}.json`;
   downloadText(fileName, text);
   return { fileName, sizeBytes: text.length };
@@ -195,7 +206,16 @@ export async function exportAllJSONL(): Promise<ExportedFileInfo> {
     storage.listClients(),
     storage.listInvoices(),
   ]);
-  const text = await encodeBackupJSONL({ profile, clients, invoices });
+  const text = await encodeBackupJSONL({
+    profile,
+    clients,
+    invoices: await Promise.all(
+      invoices.map(async (invoice) => ({
+        invoice,
+        annexBytes: await storage.getAnnexBytes(invoice.id),
+      })),
+    ),
+  });
   const fileName = `invoice-maker-backup-${new Date().toISOString().slice(0, 10)}.jsonl`;
   downloadText(fileName, text);
   return { fileName, sizeBytes: text.length };

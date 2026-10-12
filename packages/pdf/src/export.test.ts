@@ -4,11 +4,13 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFRawStream, degrees } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  addAttachment,
-  moveAttachment,
+  addAnnex,
+  moveAnnex,
+  newAnnex,
   newInvoice,
   type Invoice,
   type LineItem,
+  type PortableInvoice,
 } from "@invoice-maker/core";
 import {
   exportInvoiceFiles,
@@ -172,7 +174,7 @@ describe("a real exported invoice", () => {
     expect(raw).not.toMatch(/\/BaseFont\s*\/Helvetica/);
   });
 
-  it("keeps invoice pages first, then annexes in attachment order", async () => {
+  it("keeps invoice pages first, then annexes in the order given", async () => {
     const merged = await mergeWithAnnexes(invoiceOnly, [
       await annex("survey", "A", "Łódź site survey", [
         { size: [400, 400] },
@@ -243,7 +245,7 @@ describe("a real exported invoice", () => {
 
 /**
  * `exportInvoiceFiles` is what the export worker calls, and it is the only path
- * on which the invoice *carries* its annexes — so it is the only one where the
+ * on which the invoice *lists* its annexes — so it is the only one where the
  * three places a letter appears can be checked against each other: the
  * superscript citation after an item title, the annex index in the footer, and
  * the banner stamped on the annex itself. The tests above merge annexes into an
@@ -256,24 +258,29 @@ describe("exportInvoiceFiles", () => {
   }
 
   /** LS-001 with two annexes on the record; items 1 and 4 cite them. */
-  async function withAnnexes(language: Invoice["language"] = "en"): Promise<Invoice> {
+  async function withAnnexes(language: Invoice["language"] = "en"): Promise<PortableInvoice> {
     const invoice = { ...fixture(), language };
-    const survey = await annexBytes([{ size: [400, 400] }, { size: [401, 401] }]);
-    const timesheet = await annexBytes([{ size: [300, 300] }]);
-    addAttachment(invoice, {
-      title: "Łódź site survey",
-      fileName: "site-survey.pdf",
-      data: new Blob([survey.buffer as ArrayBuffer], { type: "application/pdf" }),
-    });
-    addAttachment(invoice, {
-      title: "Timesheet Q1",
-      fileName: "timesheet-q1.pdf",
-      data: new Blob([timesheet.buffer as ArrayBuffer], { type: "application/pdf" }),
-    });
-    const [surveyId, timesheetId] = invoice.attachments.map((a) => a.id) as [string, string];
+    const annexBytesById = new Map<string, Blob>();
+    const attach = async (
+      title: string,
+      fileName: string,
+      pages: Array<{ size: [number, number] }>,
+    ) => {
+      const bytes = await annexBytes(pages);
+      const data = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
+      const annex = newAnnex({ title, fileName, data });
+      annexBytesById.set(annex.id, data);
+      addAnnex(invoice, annex);
+      return annex.id;
+    };
+    const surveyId = await attach("Łódź site survey", "site-survey.pdf", [
+      { size: [400, 400] },
+      { size: [401, 401] },
+    ]);
+    const timesheetId = await attach("Timesheet Q1", "timesheet-q1.pdf", [{ size: [300, 300] }]);
     invoice.items[0]!.annexRefs = [surveyId];
     invoice.items[3]!.annexRefs = [surveyId, timesheetId];
-    return invoice;
+    return { invoice, annexBytes: annexBytesById };
   }
 
   it("merged: citations, footer index and banners agree on the letters", async () => {
@@ -309,10 +316,10 @@ describe("exportInvoiceFiles", () => {
   }, 60_000);
 
   it("re-letters all three places when the annexes are reordered", async () => {
-    const invoice = await withAnnexes();
-    moveAttachment(invoice, invoice.attachments[1]!.id, -1);
+    const portable = await withAnnexes();
+    moveAnnex(portable.invoice, portable.invoice.annexes[1]!.id, -1);
 
-    const [file] = await exportInvoiceFiles(invoice, "merged");
+    const [file] = await exportInvoiceFiles(portable, "merged");
     const pages = await readable(file!.bytes);
     const invoiceText = `${pages[0]} ${pages[1]}`;
 
@@ -344,8 +351,15 @@ describe("exportInvoiceFiles", () => {
 
   it("exports a single file when the invoice has no annexes, whatever the mode", async () => {
     for (const mode of ["merged", "separate"] as const) {
-      const files = await exportInvoiceFiles(fixture(), mode);
+      const files = await exportInvoiceFiles({ invoice: fixture(), annexBytes: new Map() }, mode);
       expect(files.map((f) => f.fileName)).toEqual(["INV LS-001.pdf"]);
     }
   }, 60_000);
+
+  it("fails by name when an annex's PDF was not passed in", async () => {
+    const { invoice } = await withAnnexes();
+    await expect(exportInvoiceFiles({ invoice, annexBytes: new Map() }, "merged")).rejects.toThrow(
+      /No PDF was supplied for "Annex A — Łódź site survey" \(site-survey\.pdf\)/,
+    );
+  });
 });

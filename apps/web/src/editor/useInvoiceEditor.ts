@@ -1,13 +1,15 @@
 import { produce } from "immer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  addAttachment,
+  addAnnex,
   applyTerms,
   computeTotals,
   deriveAcronym,
   linkClient,
-  moveAttachment,
-  removeAttachment,
+  moveAnnex,
+  newAnnex,
+  removeAnnex,
+  retitleAnnex,
   showTaxColumn,
   toggleCitation,
   unlinkClient,
@@ -16,7 +18,14 @@ import {
   type TermsChoice,
 } from "@invoice-maker/core";
 import type { EditorApi } from "@invoice-maker/templates";
-import { flushInvoice, nextNumberFor, saveInvoice, useClients, useInvoice } from "../data";
+import {
+  flushInvoice,
+  nextNumberFor,
+  saveInvoice,
+  stageAnnexBytes,
+  useClients,
+  useInvoice,
+} from "../data";
 
 /** Assign patch keys, deleting keys whose value is undefined. */
 function assignPruned<T extends object>(target: T, patch: Partial<T>) {
@@ -146,16 +155,19 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
         update((d) => linkClient(d, client));
       },
       unlinkClient: () => update(unlinkClient),
-      addAttachment: (a) => update((d) => addAttachment(d, a)),
-      patchAttachment: (id, p) =>
-        update((d) => {
-          const a = d.attachments.find((x) => x.id === id);
-          if (a && p.title !== undefined) a.title = p.title;
-        }),
-      removeAttachment: (id) => update((d) => removeAttachment(d, id)),
-      moveAttachment: (id, dir) => update((d) => moveAttachment(d, id, dir)),
-      toggleCitation: (itemId, attachmentId) =>
-        update((d) => toggleCitation(d, itemId, attachmentId)),
+      addAnnex: (file) => {
+        // The record goes on the invoice; the bytes wait in the data module
+        // for the save that first lists it. Staged first, so no save can ever
+        // see the annex without them — and minted out here, not inside the
+        // updater, which React may run twice.
+        const annex = newAnnex(file);
+        stageAnnexBytes(current.id, annex.id, file.data);
+        update((d) => addAnnex(d, annex));
+      },
+      retitleAnnex: (id, title) => update((d) => retitleAnnex(d, id, title)),
+      removeAnnex: (id) => update((d) => removeAnnex(d, id)),
+      moveAnnex: (id, dir) => update((d) => moveAnnex(d, id, dir)),
+      toggleCitation: (itemId, annexId) => update((d) => toggleCitation(d, itemId, annexId)),
       // Persisted on the invoice (decision #13) rather than kept in component
       // state, so a forced Tax column survives a reload and an export. The rule
       // itself lives in core so the PDF cannot disagree with the editor.

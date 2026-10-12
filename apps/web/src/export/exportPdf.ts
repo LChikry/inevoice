@@ -1,6 +1,6 @@
 import type { PdfExportMode } from "@invoice-maker/pdf";
 import type { Invoice } from "@invoice-maker/core";
-import { downloadAllBytes } from "../data";
+import { downloadAllBytes, loadAnnexBytes } from "../data";
 import type { ExportRequest, ExportResponse } from "./exportWorker";
 
 /** Render in a Web Worker (keeps the editor responsive) and download the file(s). */
@@ -8,6 +8,9 @@ export async function exportInvoicePdf(
   invoice: Invoice,
   mode: PdfExportMode = "merged",
 ): Promise<void> {
+  // Read here because the worker cannot: it has no storage of its own.
+  const annexBytes = await loadAnnexBytes(invoice.id);
+
   const files = await new Promise<ExportResponse & { ok: true }>((resolve, reject) => {
     const worker = new Worker(new URL("./exportWorker.ts", import.meta.url), {
       type: "module",
@@ -21,7 +24,7 @@ export async function exportInvoicePdf(
       worker.terminate();
       reject(new Error(e.message));
     };
-    worker.postMessage({ invoice, mode } satisfies ExportRequest);
+    worker.postMessage({ invoice, annexBytes, mode } satisfies ExportRequest);
   });
 
   // The object URL used to be revoked in the same tick as the click, which

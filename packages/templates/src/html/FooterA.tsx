@@ -104,11 +104,11 @@ export function FooterA({ api }: { api: EditorApi }) {
         </div>
       )}
 
-      {invoice.attachments.length > 0 && (
+      {invoice.annexes.length > 0 && (
         <div style={{ marginTop: `${space.md}pt`, paddingTop: `${space.sm}pt`, borderTop: hairline }}>
           <Micro style={{ marginBottom: "4pt" }}>{t(lang, "annexes")}</Micro>
           <div style={{ fontSize: `${font.size.small}pt`, color: color.muted, lineHeight: 1.5 }}>
-            {invoice.attachments.map((a, i) => (
+            {invoice.annexes.map((a, i) => (
               <span key={a.id} style={{ marginRight: `${space.md}pt`, whiteSpace: "nowrap" }}>
                 <span style={{ fontWeight: 600, color: color.ink }}>{annexLetter(i)}</span>{" "}
                 {a.title || a.fileName}

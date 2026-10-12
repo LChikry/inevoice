@@ -58,7 +58,7 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: font.size.body, fontWeight: 500 }}>
               {item.title}
-              {citedLetters(item.annexRefs, invoice.attachments).map((letter) => (
+              {citedLetters(item.annexRefs, invoice.annexes).map((letter) => (
                 <Text
                   key={letter}
                   style={{ fontSize: font.size.micro, color: color.muted, verticalAlign: "super" }}

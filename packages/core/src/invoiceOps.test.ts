@@ -2,27 +2,22 @@ import { describe, expect, it } from "vitest";
 import { citedLetters } from "./annex";
 import { newInvoice } from "./defaults";
 import {
-  addAttachment,
+  addAnnex,
   applyTerms,
   linkClient,
-  moveAttachment,
+  moveAnnex,
   nextNumberFor,
   nextNumberForName,
   partyFromClient,
-  removeAttachment,
+  removeAnnex,
+  retitleAnnex,
   toggleCitation,
   unlinkClient,
 } from "./invoiceOps";
-import type { Attachment, Client, Invoice, LineItem } from "./types";
+import type { Annex, Client, Invoice, LineItem } from "./types";
 
-function blob(): Blob {
-  return new Blob([new Uint8Array([1, 2, 3]).buffer as ArrayBuffer], {
-    type: "application/pdf",
-  });
-}
-
-function att(id: string): Attachment {
-  return { id, title: id, fileName: `${id}.pdf`, data: blob() };
+function annex(id: string): Annex {
+  return { id, title: id, fileName: `${id}.pdf`, sizeBytes: 3 };
 }
 
 function item(id: string, annexRefs: string[] = []): LineItem {
@@ -31,7 +26,7 @@ function item(id: string, annexRefs: string[] = []): LineItem {
 
 function withAnnexes(): Invoice {
   return newInvoice(undefined, {
-    attachments: [att("a1"), att("a2"), att("a3")],
+    annexes: [annex("a1"), annex("a2"), annex("a3")],
     items: [item("i1", ["a1", "a2"]), item("i2", ["a2"])],
   });
 }
@@ -86,40 +81,46 @@ describe("linkClient / unlinkClient", () => {
 // Letters are positions (see annex.ts), so these only have to get the order
 // right — there is no second copy of it to keep in step.
 describe("annex order", () => {
-  it("appends on add, each with its own id", () => {
+  it("appends on add", () => {
     const inv = newInvoice();
-    addAttachment(inv, { title: "One", fileName: "one.pdf", data: blob() });
-    addAttachment(inv, { title: "Two", fileName: "two.pdf", data: blob() });
-    expect(inv.attachments.map((a) => a.title)).toEqual(["One", "Two"]);
-    expect(new Set(inv.attachments.map((a) => a.id)).size).toBe(2);
+    addAnnex(inv, annex("one"));
+    addAnnex(inv, annex("two"));
+    expect(inv.annexes.map((a) => a.id)).toEqual(["one", "two"]);
   });
 
   it("closes the gap after a removal, so later annexes move up a letter", () => {
     const inv = withAnnexes();
-    removeAttachment(inv, "a1");
-    expect(inv.attachments.map((a) => a.id)).toEqual(["a2", "a3"]);
-    expect(citedLetters(["a3"], inv.attachments)).toEqual(["B"]);
+    removeAnnex(inv, "a1");
+    expect(inv.annexes.map((a) => a.id)).toEqual(["a2", "a3"]);
+    expect(citedLetters(["a3"], inv.annexes)).toEqual(["B"]);
   });
 
   it("swaps neighbours on a move", () => {
     const inv = withAnnexes();
-    moveAttachment(inv, "a3", -1);
-    expect(inv.attachments.map((a) => a.id)).toEqual(["a1", "a3", "a2"]);
-    expect(citedLetters(["a3"], inv.attachments)).toEqual(["B"]);
+    moveAnnex(inv, "a3", -1);
+    expect(inv.annexes.map((a) => a.id)).toEqual(["a1", "a3", "a2"]);
+    expect(citedLetters(["a3"], inv.annexes)).toEqual(["B"]);
+  });
+
+  it("retitles one annex and leaves the rest alone", () => {
+    const inv = withAnnexes();
+    retitleAnnex(inv, "a2", "Site survey");
+    retitleAnnex(inv, "nope", "ignored");
+    expect(inv.annexes.map((a) => a.title)).toEqual(["a1", "Site survey", "a3"]);
   });
 
   it("ignores a move past either end", () => {
     const inv = withAnnexes();
-    moveAttachment(inv, "a1", -1);
-    moveAttachment(inv, "a3", 1);
-    expect(inv.attachments.map((a) => a.id)).toEqual(["a1", "a2", "a3"]);
+    moveAnnex(inv, "a1", -1);
+    moveAnnex(inv, "a3", 1);
+    expect(inv.annexes.map((a) => a.id)).toEqual(["a1", "a2", "a3"]);
   });
 });
 
 describe("citations", () => {
   it("drops dangling citations when the annex is removed", () => {
     const inv = withAnnexes();
-    removeAttachment(inv, "a2");
+    removeAnnex(inv, "a2");
     expect(inv.items[0]!.annexRefs).toEqual(["a1"]);
     expect(inv.items[1]!.annexRefs).toEqual([]);
   });

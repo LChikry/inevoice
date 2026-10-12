@@ -1,6 +1,6 @@
-import { BackupLineSchema, ClientSchema, formatIssues, ProfileSchema } from "../schema";
+import { BackupLineSchema, formatIssues } from "../schema";
 import { invoiceToJSON, parseInvoiceJSON } from "../serialization";
-import type { Client, Invoice, Profile, SlotName } from "../types";
+import type { AnnexBytes, Client, Invoice, PortableInvoice, Profile, SlotName } from "../types";
 
 /**
  * Backup text ↔ validated records.
@@ -14,7 +14,7 @@ import type { Client, Invoice, Profile, SlotName } from "../types";
 export type BackupRecord =
   | { kind: "profile"; profile: Profile }
   | { kind: "client"; client: Client }
-  | { kind: "invoice"; invoice: Invoice; coercedSlots: SlotName[] };
+  | { kind: "invoice"; invoice: Invoice; annexBytes: AnnexBytes; coercedSlots: SlotName[] };
 
 export interface InvalidRecord {
   /** 1-based line number in the source file (1 for a single-invoice JSON). */
@@ -29,46 +29,39 @@ export interface DecodedBackup {
   invalid: InvalidRecord[];
 }
 
+/** A JSONL line names what it carries; a single-invoice export has no `type`. */
+function isBackupLine(raw: unknown): raw is { type: string } & Record<string, unknown> {
+  return (
+    typeof raw === "object" &&
+    raw !== null &&
+    typeof (raw as Record<string, unknown>).type === "string"
+  );
+}
+
 function labelOf(raw: unknown): string | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const o = raw as Record<string, unknown>;
-  const inv = (o.invoice ?? (o.schemaVersion === 1 ? o : undefined)) as
-    | Record<string, unknown>
-    | undefined;
-  if (inv) {
-    const n = inv.number ?? inv.id;
-    return typeof n === "string" ? n : undefined;
-  }
   const client = o.client as Record<string, unknown> | undefined;
   if (client && typeof client.name === "string") return client.name;
-  return undefined;
+  const inv = (isBackupLine(raw) ? o.invoice : o) as Record<string, unknown> | undefined;
+  if (typeof inv !== "object" || inv === null) return undefined;
+  const n = inv.number ?? inv.id;
+  return typeof n === "string" ? n : undefined;
 }
 
-function reasonOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+function invoiceRecord(raw: unknown): BackupRecord {
+  const { invoice, annexBytes, coercedSlots } = parseInvoiceJSON(raw);
+  return { kind: "invoice", invoice, annexBytes, coercedSlots };
 }
 
-/** Decode one already-parsed JSONL line into a record, or explain why not. */
-function decodeLine(raw: unknown, line: number): BackupRecord | InvalidRecord {
+/** Decode one JSONL line. Throws with a reason a user can read. */
+function lineRecord(raw: unknown): BackupRecord {
   const parsed = BackupLineSchema.safeParse(raw);
-  if (!parsed.success) {
-    return {
-      line,
-      ...(labelOf(raw) !== undefined ? { label: labelOf(raw)! } : {}),
-      reason: formatIssues(parsed.error),
-    };
-  }
+  if (!parsed.success) throw new Error(formatIssues(parsed.error));
   const rec = parsed.data;
   if (rec.type === "profile") return { kind: "profile", profile: rec.profile };
   if (rec.type === "client") return { kind: "client", client: rec.client };
-  // The line schema validated the invoice's JSON shape; parseInvoiceJSON
-  // rebuilds the runtime record (base64 → Blob) and coerces the slot ids.
-  const { invoice, coercedSlots } = parseInvoiceJSON(rec.invoice);
-  return { kind: "invoice", invoice, coercedSlots };
-}
-
-function isInvalid(v: BackupRecord | InvalidRecord): v is InvalidRecord {
-  return !("kind" in v);
+  return invoiceRecord(rec.invoice);
 }
 
 /**
@@ -83,8 +76,22 @@ export function decodeBackup(text: string): DecodedBackup {
   const records: BackupRecord[] = [];
   const invalid: InvalidRecord[] = [];
 
-  // A whole-file parse means either a single-invoice export or a one-line
-  // JSONL backup. Try it as a backup line first — that shape is unambiguous.
+  /** Run one decoder, filing what it throws as an invalid record. */
+  const collect = (raw: unknown, line: number, decode: (raw: unknown) => BackupRecord) => {
+    try {
+      records.push(decode(raw));
+    } catch (err) {
+      const label = labelOf(raw);
+      invalid.push({
+        line,
+        ...(label !== undefined ? { label } : {}),
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  // A file that parses whole is either a single-invoice export or a one-line
+  // JSONL backup, and only the latter carries a `type`.
   let whole: unknown;
   let wholeParsed = false;
   try {
@@ -93,57 +100,31 @@ export function decodeBackup(text: string): DecodedBackup {
   } catch {
     // Not a single JSON document — it is (or should be) JSONL.
   }
-
   if (wholeParsed) {
-    if (BackupLineSchema.safeParse(whole).success) {
-      const decoded = decodeLine(whole, 1);
-      if (isInvalid(decoded)) invalid.push(decoded);
-      else records.push(decoded);
-      return { records, invalid };
-    }
-    try {
-      const { invoice, coercedSlots } = parseInvoiceJSON(whole);
-      records.push({ kind: "invoice", invoice, coercedSlots });
-    } catch (err) {
-      invalid.push({
-        line: 1,
-        ...(labelOf(whole) !== undefined ? { label: labelOf(whole)! } : {}),
-        reason: reasonOf(err),
-      });
-    }
+    collect(whole, 1, isBackupLine(whole) ? lineRecord : invoiceRecord);
     return { records, invalid };
   }
 
-  const lines = trimmed.split(/\r?\n/);
-  lines.forEach((text, i) => {
-    if (text.trim() === "") return;
-    const line = i + 1;
+  trimmed.split(/\r?\n/).forEach((lineText, i) => {
+    if (lineText.trim() === "") return;
     let raw: unknown;
     try {
-      raw = JSON.parse(text);
+      raw = JSON.parse(lineText);
     } catch (err) {
-      invalid.push({ line, reason: `Not valid JSON — ${reasonOf(err)}` });
+      invalid.push({
+        line: i + 1,
+        reason: `Not valid JSON — ${err instanceof Error ? err.message : String(err)}`,
+      });
       return;
     }
-    let decoded: BackupRecord | InvalidRecord;
-    try {
-      decoded = decodeLine(raw, line);
-    } catch (err) {
-      decoded = {
-        line,
-        ...(labelOf(raw) !== undefined ? { label: labelOf(raw)! } : {}),
-        reason: reasonOf(err),
-      };
-    }
-    if (isInvalid(decoded)) invalid.push(decoded);
-    else records.push(decoded);
+    collect(raw, i + 1, lineRecord);
   });
 
   return { records, invalid };
 }
 
-/** A single invoice as pretty-printed JSON, attachments embedded as base64. */
-export async function encodeInvoiceJSON(invoice: Invoice): Promise<string> {
+/** A single invoice as pretty-printed JSON, annex bytes embedded as base64. */
+export async function encodeInvoiceJSON(invoice: PortableInvoice): Promise<string> {
   return JSON.stringify(await invoiceToJSON(invoice), null, 2);
 }
 
@@ -151,7 +132,7 @@ export async function encodeInvoiceJSON(invoice: Invoice): Promise<string> {
 export async function encodeBackupJSONL(state: {
   profile?: Profile | undefined;
   clients: readonly Client[];
-  invoices: readonly Invoice[];
+  invoices: readonly PortableInvoice[];
 }): Promise<string> {
   const lines: string[] = [];
   if (state.profile) lines.push(JSON.stringify({ type: "profile", profile: state.profile }));

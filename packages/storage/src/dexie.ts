@@ -1,24 +1,48 @@
-import Dexie, { type EntityTable } from "dexie";
-import type { Client, Invoice, Profile, Template } from "@invoice-maker/core";
-import type { StorageAdapter } from "./adapter";
+import Dexie, { type EntityTable, type Table } from "dexie";
+import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import { planAnnexBytes, type StorageAdapter } from "./adapter";
+import { splitAnnexBytes, type AnnexBlobRow } from "./migrations";
 
 const PROFILE_KEY = "profile";
 
 class InvoiceDB extends Dexie {
   invoices!: EntityTable<Invoice, "id">;
+  /** Annex PDFs, apart from the invoice row that lists them (ADR-0009). */
+  annexBlobs!: Table<AnnexBlobRow, [invoiceId: string, annexId: string]>;
   clients!: EntityTable<Client, "id">;
   templates!: EntityTable<Template, "id">;
   kv!: EntityTable<{ key: string; value: unknown }, "key">;
 
   constructor(name: string) {
     super(name);
-    // Attachment Blobs live inline on the invoice record (structured clone).
+
+    // v1: annex Blobs lived inline on the invoice record.
     this.version(1).stores({
       invoices: "id, clientId, updatedAt",
       clients: "id, acronym",
       templates: "id",
       kv: "key",
     });
+
+    // v2: annex bytes get their own table. The key is compound on purpose — an
+    // import duplicates a colliding invoice under a fresh id but keeps its
+    // annex ids, so keying on the annex id alone would let the copy overwrite
+    // the original's bytes, and deleting the copy would then take them with it.
+    // The invoice id leads, so "this invoice's annexes" is a key-range read.
+    this.version(2)
+      .stores({ annexBlobs: "[invoiceId+annexId]" })
+      .upgrade(async (tx) => {
+        const invoices = tx.table("invoices");
+        const blobs: AnnexBlobRow[] = [];
+        for (const row of await invoices.toArray()) {
+          const split = splitAnnexBytes(row);
+          blobs.push(...split.blobs);
+          await invoices.put(split.invoice);
+        }
+        await tx.table("annexBlobs").bulkPut(blobs);
+        // Left behind by the seeded built-in presets (ADR-0008).
+        await tx.table("kv").delete("flag:templates-seeded");
+      });
   }
 }
 
@@ -29,17 +53,44 @@ export class DexieAdapter implements StorageAdapter {
     this.db = new InvoiceDB(dbName);
   }
 
+  /** Every stored annex of one invoice: a range over the compound key. */
+  private annexBlobsOf(invoiceId: string) {
+    return this.db.annexBlobs
+      .where("[invoiceId+annexId]")
+      .between([invoiceId, Dexie.minKey], [invoiceId, Dexie.maxKey]);
+  }
+
   async getInvoice(id: string) {
     return this.db.invoices.get(id);
   }
-  async putInvoice(invoice: Invoice) {
-    await this.db.invoices.put(invoice);
+  async putInvoice(invoice: Invoice, newAnnexBytes?: AnnexBytes) {
+    await this.db.transaction("rw", this.db.invoices, this.db.annexBlobs, async () => {
+      // Keys only: deciding what to write must not read a single PDF.
+      const storedKeys = await this.annexBlobsOf(invoice.id).primaryKeys();
+      const { put, remove } = planAnnexBytes(
+        invoice,
+        storedKeys.map(([, annexId]) => annexId),
+        newAnnexBytes,
+      );
+      await this.db.annexBlobs.bulkDelete(remove.map((annexId) => [invoice.id, annexId]));
+      await this.db.annexBlobs.bulkPut(
+        put.map(([annexId, data]) => ({ invoiceId: invoice.id, annexId, data })),
+      );
+      await this.db.invoices.put(invoice);
+    });
   }
   async deleteInvoice(id: string) {
-    await this.db.invoices.delete(id);
+    await this.db.transaction("rw", this.db.invoices, this.db.annexBlobs, async () => {
+      await this.annexBlobsOf(id).delete();
+      await this.db.invoices.delete(id);
+    });
   }
   async listInvoices() {
     return this.db.invoices.orderBy("updatedAt").reverse().toArray();
+  }
+  async getAnnexBytes(invoiceId: string) {
+    const rows = await this.annexBlobsOf(invoiceId).toArray();
+    return new Map(rows.map((row) => [row.annexId, row.data]));
   }
 
   async getClient(id: string) {
@@ -77,6 +128,7 @@ export class DexieAdapter implements StorageAdapter {
   async clearAll() {
     await Promise.all([
       this.db.invoices.clear(),
+      this.db.annexBlobs.clear(),
       this.db.clients.clear(),
       this.db.templates.clear(),
       this.db.kv.clear(),

@@ -1,5 +1,6 @@
 import { t } from "./i18n";
-import type { Lang } from "./types";
+import { newId } from "./id";
+import type { Annex, Lang } from "./types";
 
 /**
  * An annex's letter is its position in the invoice's annex list and nothing
@@ -17,6 +18,11 @@ export function annexLetter(index: number): string {
     n = Math.floor(n / 26) - 1;
   } while (n >= 0);
   return out;
+}
+
+/** The record for a PDF being attached. Its bytes are stored separately. */
+export function newAnnex(file: { title: string; fileName: string; data: Blob }): Annex {
+  return { id: newId(), title: file.title, fileName: file.fileName, sizeBytes: file.data.size };
 }
 
 /**

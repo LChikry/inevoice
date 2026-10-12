@@ -31,7 +31,7 @@ export function CitationPicker({ api, itemId }: { api: EditorApi; itemId: string
       </button>
       {open && (
         <span className="cite-menu">
-          {api.invoice.attachments.map((a, i) => {
+          {api.invoice.annexes.map((a, i) => {
             const checked = item.annexRefs.includes(a.id);
             return (
               <button

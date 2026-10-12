@@ -2,7 +2,7 @@
 
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
 import { createElement, type ReactElement } from "react";
-import { annexLabel, type Invoice } from "@invoice-maker/core";
+import { annexLabel, type Invoice, type PortableInvoice } from "@invoice-maker/core";
 import { InvoiceDocument, registerFonts } from "@invoice-maker/templates/pdf";
 import { annexBundle, mergeWithAnnexes, type AnnexDocument } from "./merge";
 
@@ -44,12 +44,15 @@ export function invoiceFileName(invoice: Invoice): string {
  * Lettered by position and worded in the invoice's language, so the banner on
  * an annex always agrees with the citation and the footer index that point at it.
  */
-function annexDocuments(invoice: Invoice): AnnexDocument[] {
-  return invoice.attachments.map((a, i) => ({
-    label: annexLabel(invoice.language, i, a),
-    fileName: a.fileName,
-    data: a.data,
-  }));
+function annexDocuments({ invoice, annexBytes }: PortableInvoice): AnnexDocument[] {
+  return invoice.annexes.map((a, i) => {
+    const label = annexLabel(invoice.language, i, a);
+    const data = annexBytes.get(a.id);
+    // Storage never lets an invoice list an annex without its bytes, so this
+    // means the caller forgot to pass them — say so rather than drop a page.
+    if (!data) throw new Error(`No PDF was supplied for "${label}" (${a.fileName}).`);
+    return { label, fileName: a.fileName, data };
+  });
 }
 
 /**
@@ -58,11 +61,13 @@ function annexDocuments(invoice: Invoice): AnnexDocument[] {
  *  - "separate": invoice-only PDF plus an annex-bundle PDF (when annexes exist).
  */
 export async function exportInvoiceFiles(
-  invoice: Invoice,
+  portable: PortableInvoice,
   mode: PdfExportMode,
 ): Promise<ExportedFile[]> {
+  const { invoice } = portable;
+  // Before the render: a missing PDF should fail fast, not after a second of layout.
+  const annexes = annexDocuments(portable);
   const invoiceBytes = await renderInvoicePdf(invoice);
-  const annexes = annexDocuments(invoice);
   const hasAnnexes = annexes.length > 0;
 
   if (!hasAnnexes || mode === "separate") {

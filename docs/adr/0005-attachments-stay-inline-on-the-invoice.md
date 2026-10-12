@@ -1,6 +1,14 @@
 # ADR-0005 — Attachments stay inline on the invoice record
 
-**Status:** accepted (2026-08-05), with a known cost
+**Status:** superseded by ADR-0009 (2026-10-12). The annex split it deferred has
+been done.
+
+> **Correction.** The first consequence below — that every `listInvoices()`
+> deserializes every attachment's bytes — was never measured and is false:
+> IndexedDB returns Blob handles, and reading a row carrying 20 MB took about
+> 1 ms. The second consequence (every autosave rewrites the bytes) is real.
+> ADR-0009 has the measurements. The note on `currencies.ts` at the end of this
+> record is unrelated to the split and still stands.
 
 ## Context
 

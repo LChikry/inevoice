@@ -1,9 +1,33 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { newId, newInvoice, type Client, type Template } from "@invoice-maker/core";
-import type { StorageAdapter } from "./adapter";
+import {
+  newId,
+  newInvoice,
+  type Annex,
+  type Client,
+  type Invoice,
+  type Template,
+} from "@invoice-maker/core";
+import { MissingAnnexBytesError, type StorageAdapter } from "./adapter";
 import { DexieAdapter } from "./dexie";
 import { InMemoryAdapter } from "./memory";
+
+function pdf(...bytes: number[]): Blob {
+  return new Blob([new Uint8Array(bytes).buffer as ArrayBuffer], { type: "application/pdf" });
+}
+
+function annex(id: string): Annex {
+  return { id, title: id, fileName: `${id}.pdf`, sizeBytes: 3 };
+}
+
+/** An invoice listing these annex ids — with no bytes anywhere yet. */
+function listing(ids: string[], overrides: Partial<Invoice> = {}): Invoice {
+  return newInvoice(undefined, { annexes: ids.map(annex), ...overrides });
+}
+
+async function bytesOf(blob: Blob | undefined): Promise<number[]> {
+  return blob ? [...new Uint8Array(await blob.arrayBuffer())] : [];
+}
 
 function client(name: string, acronym: string): Client {
   return { id: newId(), name, acronym, createdAt: new Date().toISOString() };
@@ -43,22 +67,98 @@ describe.each(factories)("%s contract", (_name, make) => {
     expect(await store.listInvoices()).toHaveLength(1);
   });
 
-  it("preserves attachment Blobs on invoices", async () => {
-    const bytes = new Uint8Array([37, 80, 68, 70]);
-    const inv = newInvoice(undefined, {
-      attachments: [
-        {
-          id: "att",
-          title: "Annex",
-          fileName: "a.pdf",
-          data: new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" }),
-        },
-      ],
+  // The rule the port keeps: bytes are stored for an annex if and only if the
+  // stored invoice lists it. Each case below is one way of trying to break it.
+  describe("annex bytes", () => {
+    it("stores bytes handed in with the invoice, and returns them by annex id", async () => {
+      const inv = listing(["a", "b"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1, 2, 3)], ["b", pdf(4, 5, 6)]]));
+
+      const bytes = await store.getAnnexBytes(inv.id);
+      expect([...bytes.keys()].sort()).toEqual(["a", "b"]);
+      expect(await bytesOf(bytes.get("a"))).toEqual([1, 2, 3]);
+      expect(await bytesOf(bytes.get("b"))).toEqual([4, 5, 6]);
     });
-    await store.putInvoice(inv);
-    const restored = await store.getInvoice(inv.id);
-    const out = new Uint8Array(await restored!.attachments[0]!.data.arrayBuffer());
-    expect(out).toEqual(bytes);
+
+    it("keeps no bytes on the invoice row itself", async () => {
+      const inv = listing(["a"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1, 2, 3)]]));
+      const row = (await store.getInvoice(inv.id))!;
+      expect(row.annexes).toEqual([annex("a")]);
+      expect(JSON.stringify(row)).not.toContain("data");
+      expect((await store.listInvoices())[0]!.annexes).toEqual([annex("a")]);
+    });
+
+    it("leaves stored bytes alone when the invoice is saved again without them", async () => {
+      // The autosave path: every later save passes no bytes at all.
+      const inv = listing(["a"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1, 2, 3)]]));
+      await store.putInvoice({ ...inv, number: "MM-001" });
+      await store.putInvoice({ ...inv, number: "MM-002" });
+
+      expect((await store.getInvoice(inv.id))?.number).toBe("MM-002");
+      expect(await bytesOf((await store.getAnnexBytes(inv.id)).get("a"))).toEqual([1, 2, 3]);
+    });
+
+    it("drops the bytes of an annex the invoice no longer lists", async () => {
+      const inv = listing(["a", "b"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1)], ["b", pdf(2)]]));
+      await store.putInvoice({ ...inv, annexes: [annex("b")] });
+
+      expect([...(await store.getAnnexBytes(inv.id)).keys()]).toEqual(["b"]);
+    });
+
+    it("rejects an invoice listing an annex with no bytes, and writes nothing", async () => {
+      const inv = listing(["a"], { number: "BEFORE" });
+      await store.putInvoice(inv, new Map([["a", pdf(1)]]));
+
+      const dangling = { ...inv, number: "AFTER", annexes: [annex("a"), annex("ghost")] };
+      await expect(store.putInvoice(dangling)).rejects.toBeInstanceOf(MissingAnnexBytesError);
+      await expect(store.putInvoice(dangling)).rejects.toThrow(/"ghost"/);
+
+      // Atomic: the earlier row and its bytes are exactly as they were.
+      expect((await store.getInvoice(inv.id))?.number).toBe("BEFORE");
+      expect([...(await store.getAnnexBytes(inv.id)).keys()]).toEqual(["a"]);
+    });
+
+    it("ignores bytes offered for an annex the invoice does not list", async () => {
+      const inv = listing(["a"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1)], ["stray", pdf(9)]]));
+      expect([...(await store.getAnnexBytes(inv.id)).keys()]).toEqual(["a"]);
+    });
+
+    it("replaces bytes when new ones are supplied for a stored annex", async () => {
+      const inv = listing(["a"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1)]]));
+      await store.putInvoice(inv, new Map([["a", pdf(7, 7)]]));
+      expect(await bytesOf((await store.getAnnexBytes(inv.id)).get("a"))).toEqual([7, 7]);
+    });
+
+    it("deletes an invoice's bytes with the invoice", async () => {
+      const inv = listing(["a"]);
+      await store.putInvoice(inv, new Map([["a", pdf(1)]]));
+      await store.deleteInvoice(inv.id);
+      expect((await store.getAnnexBytes(inv.id)).size).toBe(0);
+    });
+
+    it("keeps two invoices' annexes apart even when the annex ids are the same", async () => {
+      // What an import does to a colliding invoice: a copy under a fresh id,
+      // with the same annex ids. Deleting the copy must not touch the original.
+      const original = listing(["a"]);
+      const copy = { ...original, id: newId() };
+      await store.putInvoice(original, new Map([["a", pdf(1, 1)]]));
+      await store.putInvoice(copy, new Map([["a", pdf(2, 2)]]));
+
+      expect(await bytesOf((await store.getAnnexBytes(original.id)).get("a"))).toEqual([1, 1]);
+      expect(await bytesOf((await store.getAnnexBytes(copy.id)).get("a"))).toEqual([2, 2]);
+
+      await store.deleteInvoice(copy.id);
+      expect(await bytesOf((await store.getAnnexBytes(original.id)).get("a"))).toEqual([1, 1]);
+    });
+
+    it("returns no bytes for an invoice it has never seen", async () => {
+      expect((await store.getAnnexBytes("nope")).size).toBe(0);
+    });
   });
 
   it("round-trips clients sorted by name", async () => {
@@ -99,11 +199,14 @@ describe.each(factories)("%s contract", (_name, make) => {
   });
 
   it("clearAll wipes every store", async () => {
+    const withAnnex = listing(["a"]);
+    await store.putInvoice(withAnnex, new Map([["a", pdf(1)]]));
     await store.putInvoice(newInvoice());
     await store.putClient(client("A", "A"));
     await store.setProfile({ from: {}, footer: {} });
     await store.clearAll();
     expect(await store.listInvoices()).toHaveLength(0);
+    expect((await store.getAnnexBytes(withAnnex.id)).size).toBe(0);
     expect(await store.listClients()).toHaveLength(0);
     expect(await store.getProfile()).toBeUndefined();
   });

@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import type { Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
 import type { SaveState } from "@invoice-maker/storage";
-import { invoiceSaver } from "./invoiceSaver";
+import { invoiceSaver, loadAnnexBytes } from "./invoiceSaver";
 import { keys } from "./keys";
 import { storage } from "./storage";
 
@@ -37,6 +37,22 @@ export function useInvoice(id: string): {
     loading: q.isPending,
     notFound: q.isSuccess && q.data === null,
   };
+}
+
+const NO_BYTES: AnnexBytes = new Map();
+
+/**
+ * The PDFs of an invoice's annexes, keyed by annex id — including one attached
+ * a moment ago that no save has reached yet. Read apart from the invoice
+ * because they are stored apart from it: listing or opening an invoice never
+ * touches a PDF.
+ */
+export function useAnnexBytes(invoiceId: string): { annexBytes: AnnexBytes; loading: boolean } {
+  const q = useQuery({
+    queryKey: keys.annexBytes(invoiceId),
+    queryFn: () => loadAnnexBytes(invoiceId),
+  });
+  return { annexBytes: q.data ?? NO_BYTES, loading: q.isPending };
 }
 
 export function useClients(): { clients: Client[]; loading: boolean } {

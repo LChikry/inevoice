@@ -74,7 +74,7 @@ export function ItemsA({ api }: { api: EditorApi }) {
                 style={{ flex: "0 1 auto", minWidth: "4em", maxWidth: "100%" }}
                 onCommit={(title) => api.patchItem(item.id, { title: title ?? "" })}
               />
-              {citedLetters(item.annexRefs, invoice.attachments).map((letter) => (
+              {citedLetters(item.annexRefs, invoice.annexes).map((letter) => (
                 <sup
                   key={letter}
                   style={{ fontSize: "0.65em", color: color.muted, marginLeft: "1pt" }}
@@ -82,7 +82,7 @@ export function ItemsA({ api }: { api: EditorApi }) {
                   [{letter}]
                 </sup>
               ))}
-              {invoice.attachments.length > 0 && !locked && (
+              {invoice.annexes.length > 0 && !locked && (
                 <CitationPicker api={api} itemId={item.id} />
               )}
             </div>

@@ -1,5 +1,4 @@
 import type {
-  Attachment,
   BankDetails,
   Client,
   Invoice,
@@ -38,15 +37,15 @@ export interface EditorApi {
   /** Detach from a client without clearing the typed BILL TO. */
   unlinkClient(): void;
 
-  /** Append a PDF; it takes the next letter by position. */
-  addAttachment(a: { title: string; fileName: string; data: Blob }): void;
-  patchAttachment(id: string, p: Partial<Pick<Attachment, "title">>): void;
+  /** Attach a PDF as the next annex; it takes the next letter by position. */
+  addAnnex(file: { title: string; fileName: string; data: Blob }): void;
+  retitleAnnex(id: string, title: string): void;
   /** Remove an annex and drop citations to it. */
-  removeAttachment(id: string): void;
+  removeAnnex(id: string): void;
   /** Move an annex one slot up/down. */
-  moveAttachment(id: string, dir: -1 | 1): void;
+  moveAnnex(id: string, dir: -1 | 1): void;
   /** Toggle whether an item cites an annex (many-to-many). */
-  toggleCitation(itemId: string, attachmentId: string): void;
+  toggleCitation(itemId: string, annexId: string): void;
 
   /** Tax column visibility (hidden when every row is 0% unless forced). */
   showTax: boolean;

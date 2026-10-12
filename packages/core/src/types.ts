@@ -1,6 +1,13 @@
 /** Integer minor units; scale = the invoice currency's ISO exponent. */
 export type Money = number;
 
+/**
+ * The shape version of an invoice, on disk and in an export. Bumped to 2 when
+ * annex bytes left the invoice record and letters stopped being stored. Other
+ * versions are rejected with a clear message, not migrated (see ADR-0009).
+ */
+export const SCHEMA_VERSION = 2;
+
 export type Lang = "en" | "fr";
 
 /** The five slots, in render order. Both render paths iterate this. */
@@ -50,20 +57,28 @@ export interface LineItem {
   unitPrice: Money;
   /** 0–100. */
   taxPct: number;
-  /** Attachment ids this item cites (many-to-many). */
+  /** Ids of the annexes this item cites (many-to-many). */
   annexRefs: string[];
 }
 
 /**
- * A PDF attached to an invoice. Its letter (A, B, …) is its position in
- * `Invoice.attachments` — see `annexLetter` — and is deliberately not a field.
+ * A PDF attached to an invoice — the part of it that lives on the invoice.
+ *
+ * Two things are deliberately absent. Its **letter** (A, B, …) is its position
+ * in `Invoice.annexes`, see `annexLetter`. Its **bytes** are stored apart, keyed
+ * by invoice and annex id, so that saving an invoice never rewrites a PDF; they
+ * travel beside the invoice as `AnnexBytes` when something needs them.
  */
-export interface Attachment {
+export interface Annex {
   id: string;
   title: string;
   fileName: string;
-  data: Blob;
+  /** Size of the PDF in bytes — a fact about the file, fixed when it is attached. */
+  sizeBytes: number;
 }
+
+/** The PDF bytes of one invoice's annexes, keyed by annex id. */
+export type AnnexBytes = ReadonlyMap<string, Blob>;
 
 export type TermsPreset = "receipt" | "net15" | "net30" | "net45";
 export interface TermsChoice {
@@ -95,7 +110,7 @@ export interface InvoiceFooter {
 export type InvoiceStatus = "draft" | "final";
 
 export interface Invoice {
-  schemaVersion: 1;
+  schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   /** Unset = "Unregistered" group on Home. */
   clientId?: string;
@@ -116,16 +131,26 @@ export interface Invoice {
   paid?: Money;
   /**
    * Force the Tax column/line visible even when every row is 0%. Absent means
-   * "derive from the rows" — purely additive, so schemaVersion stays 1 and
-   * older readers tolerate its absence.
+   * "derive from the rows".
    */
   showTax?: boolean;
   footer: InvoiceFooter;
   /** The invoice's own snapshot; template presets copy into this. */
   slots: Record<SlotName, VariantId>;
-  attachments: Attachment[];
+  /** In order: an annex's letter is its position here. The bytes are not here. */
+  annexes: Annex[];
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * An invoice together with the bytes of its annexes: everything needed to
+ * render it to PDF, export it or import it. The unit that leaves or enters the
+ * app, as opposed to the row that is stored.
+ */
+export interface PortableInvoice {
+  invoice: Invoice;
+  annexBytes: AnnexBytes;
 }
 
 export interface Profile {

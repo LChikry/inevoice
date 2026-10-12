@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { newInvoice } from "./defaults";
 import { coerceSlots } from "./schema";
-import { invoiceFromJSON, invoiceToJSON, parseInvoiceJSON } from "./serialization";
-import type { Invoice } from "./types";
+import { invoiceToJSON, parseInvoiceJSON } from "./serialization";
+import { SCHEMA_VERSION, type Invoice } from "./types";
 
 async function exported(overrides: Partial<Invoice> = {}): Promise<Record<string, unknown>> {
-  const json = await invoiceToJSON(newInvoice(undefined, overrides));
+  const json = await invoiceToJSON({
+    invoice: newInvoice(undefined, overrides),
+    annexBytes: new Map(),
+  });
   return JSON.parse(JSON.stringify(json)) as Record<string, unknown>;
+}
+
+function invoiceFromJSON(raw: unknown): Invoice {
+  return parseInvoiceJSON(raw).invoice;
 }
 
 describe("invoiceFromJSON validation (F5)", () => {
@@ -17,7 +24,7 @@ describe("invoiceFromJSON validation (F5)", () => {
 
   it("rejects a payload missing items/slots/currency", () => {
     // The exact shape that used to import clean and then crash the editor.
-    expect(() => invoiceFromJSON({ schemaVersion: 1, id: "x", attachments: [] })).toThrow(
+    expect(() => invoiceFromJSON({ schemaVersion: SCHEMA_VERSION, id: "x", annexes: [] })).toThrow(
       /items/,
     );
   });

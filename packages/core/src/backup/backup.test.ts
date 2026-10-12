@@ -1,9 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { newAnnex } from "../annex";
 import { newInvoice } from "../defaults";
-import { SCHEMA_VERSION, type Client, type Invoice, type PortableInvoice, type Profile } from "../types";
+import {
+  SCHEMA_VERSION,
+  type Client,
+  type Invoice,
+  type PortableInvoice,
+  type Profile,
+  type Template,
+} from "../types";
 import { decodeBackup, encodeBackupJSONL, encodeInvoiceJSON } from "./codec";
-import { planImport, summarizeImport, type ExistingState } from "./planner";
+import {
+  emptyImportReport,
+  mergeImportReports,
+  planImport,
+  summarizeImport,
+  type ExistingState,
+} from "./planner";
 
 const CLIENT: Client = {
   id: "c-1",
@@ -18,8 +31,33 @@ function inv(overrides: Partial<Invoice> = {}): Invoice {
   return newInvoice(undefined, overrides);
 }
 
+const TEMPLATE: Template = {
+  id: "t-1",
+  name: "Compact",
+  slots: {
+    header: "header/B",
+    parties: "parties/B",
+    items: "items/A",
+    totals: "totals/A",
+    footer: "footer/A",
+  },
+};
+
+/** What is already stored, for a planner test: nothing, unless said otherwise. */
+function existing(have: Partial<Record<keyof Omit<ExistingState, "hasProfile">, string[]>> & {
+  hasProfile?: boolean;
+} = {}): ExistingState {
+  return {
+    invoiceIds: new Set(have.invoiceIds),
+    clientIds: new Set(have.clientIds),
+    clientAcronyms: new Set(have.clientAcronyms),
+    templateIds: new Set(have.templateIds),
+    hasProfile: have.hasProfile ?? false,
+  };
+}
+
 function empty(): ExistingState {
-  return { invoiceIds: new Set(), clientIds: new Set(), hasProfile: false };
+  return existing();
 }
 
 /** A counter instead of UUIDs, so duplicate ids are assertable. */
@@ -51,10 +89,12 @@ async function jsonl(
   invoices: Array<Invoice | PortableInvoice> = [],
   clients: Client[] = [],
   profile?: Profile,
+  templates: Template[] = [],
 ) {
   return encodeBackupJSONL({
     profile,
     clients,
+    templates,
     invoices: invoices.map((i) => ("invoice" in i ? i : bare(i))),
   });
 }
@@ -202,11 +242,11 @@ describe("planner — invoices", () => {
   });
 
   it("duplicates a colliding invoice under a fresh id, never overwriting", async () => {
-    const existing = inv({ number: "MM-001" });
-    const decoded = decodeBackup(await jsonl([existing]));
+    const stored = inv({ number: "MM-001" });
+    const decoded = decodeBackup(await jsonl([stored]));
     const plan = planImport(
       decoded,
-      { invoiceIds: new Set([existing.id]), clientIds: new Set(), hasProfile: false },
+      existing({ invoiceIds: [stored.id] }),
       { newId: ids() },
     );
     expect(plan.invoices[0]!.invoice.id).toBe("new-1");
@@ -229,7 +269,7 @@ describe("planner — invoices", () => {
     const annexId = original.invoice.annexes[0]!.id;
     const plan = planImport(
       decodeBackup(await jsonl([original])),
-      { invoiceIds: new Set([original.invoice.id]), clientIds: new Set(), hasProfile: false },
+      existing({ invoiceIds: [original.invoice.id] }),
       { newId: ids() },
     );
     const copy = plan.invoices[0]!;
@@ -250,7 +290,7 @@ describe("planner — clients (decision #9)", () => {
     const incoming: Client = { ...CLIENT, name: "Renamed In The File" };
     const plan = planImport(
       decodeBackup(await jsonl([], [incoming])),
-      { invoiceIds: new Set(), clientIds: new Set([CLIENT.id]), hasProfile: false },
+      existing({ clientIds: [CLIENT.id], clientAcronyms: [CLIENT.acronym] }),
       { newId: ids() },
     );
     expect(plan.clients).toEqual([]);
@@ -261,11 +301,112 @@ describe("planner — clients (decision #9)", () => {
     const owned = inv({ number: "MM-001", clientId: CLIENT.id });
     const plan = planImport(
       decodeBackup(await jsonl([owned], [CLIENT])),
-      { invoiceIds: new Set(), clientIds: new Set([CLIENT.id]), hasProfile: false },
+      existing({ clientIds: [CLIENT.id], clientAcronyms: [CLIENT.acronym] }),
       { newId: ids() },
     );
     expect(plan.clients).toEqual([]);
     expect(plan.invoices[0]!.invoice.clientId).toBe(CLIENT.id);
+  });
+});
+
+describe("planner — acronyms stay unique (decisions #11, #12)", () => {
+  const acme: Client = { ...CLIENT, id: "c-acme", name: "Acme Industries", acronym: "AI" };
+
+  it("gives an incoming client a new acronym when a different client has it", async () => {
+    // Without this, the unique index turns "import a backup from my other
+    // machine" into a hard failure the moment both had a client called A… I….
+    const plan = planImport(
+      decodeBackup(await jsonl([], [acme])),
+      existing({ clientIds: ["c-local"], clientAcronyms: ["AI"] }),
+    );
+    expect(plan.clients).toEqual([{ ...acme, acronym: "AI2" }]);
+    expect(plan.report.clientsAdded).toBe(1);
+    expect(plan.report.acronymsChanged).toEqual([
+      { client: "Acme Industries", from: "AI", to: "AI2" },
+    ]);
+  });
+
+  it("steers around acronyms taken earlier in the same file, too", async () => {
+    const alpha: Client = { ...acme, id: "c-alpha", name: "Alpha Inc" };
+    const atlas: Client = { ...acme, id: "c-atlas", name: "Atlas Imports" };
+    const plan = planImport(decodeBackup(await jsonl([], [acme, alpha, atlas])), empty());
+    expect(plan.clients.map((c) => c.acronym)).toEqual(["AI", "AI2", "AI3"]);
+    expect(plan.report.acronymsChanged.map((c) => c.client)).toEqual(["Alpha Inc", "Atlas Imports"]);
+  });
+
+  it("leaves the acronym alone when the same client is already here", async () => {
+    // Same id means same client: it is skipped, not renamed.
+    const plan = planImport(
+      decodeBackup(await jsonl([], [acme])),
+      existing({ clientIds: [acme.id], clientAcronyms: ["AI"] }),
+    );
+    expect(plan.clients).toEqual([]);
+    expect(plan.report.acronymsChanged).toEqual([]);
+  });
+
+  it("does not renumber the invoices that arrive with a re-acronymed client", async () => {
+    // An invoice number is a record of what was sent.
+    const sent = inv({ number: "AI-007", clientId: acme.id });
+    const plan = planImport(
+      decodeBackup(await jsonl([sent], [acme])),
+      existing({ clientIds: ["c-local"], clientAcronyms: ["AI"] }),
+    );
+    expect(plan.clients[0]!.acronym).toBe("AI2");
+    expect(plan.invoices[0]!.invoice.number).toBe("AI-007");
+  });
+});
+
+describe("templates travel in a backup (F19, decision #14)", () => {
+  it("round-trips a saved preset through export and import", async () => {
+    const text = await jsonl([inv({ number: "MM-001" })], [CLIENT], PROFILE, [TEMPLATE]);
+    const decoded = decodeBackup(text);
+    expect(decoded.invalid).toEqual([]);
+    expect(decoded.records.map((r) => r.kind)).toEqual([
+      "profile",
+      "client",
+      "template",
+      "invoice",
+    ]);
+
+    const plan = planImport(decoded, empty());
+    expect(plan.templates).toEqual([TEMPLATE]);
+    expect(plan.report).toMatchObject({ templatesAdded: 1, templatesSkipped: 0 });
+  });
+
+  it("skips a preset whose id is already here, keeping the local one", async () => {
+    const renamed: Template = { ...TEMPLATE, name: "Renamed In The File" };
+    const plan = planImport(
+      decodeBackup(await jsonl([], [], undefined, [renamed])),
+      existing({ templateIds: [TEMPLATE.id] }),
+    );
+    expect(plan.templates).toEqual([]);
+    expect(plan.report).toMatchObject({ templatesAdded: 0, templatesSkipped: 1 });
+  });
+
+  it("skips the second of two presets with one id inside a single file", async () => {
+    const plan = planImport(
+      decodeBackup(await jsonl([], [], undefined, [TEMPLATE, { ...TEMPLATE, name: "Twin" }])),
+      empty(),
+    );
+    expect(plan.templates.map((t) => t.name)).toEqual(["Compact"]);
+    expect(plan.report.templatesSkipped).toBe(1);
+  });
+
+  it("coerces a preset's unknown variant and reports it by name", async () => {
+    const text = (await jsonl([], [], undefined, [TEMPLATE])).replace('"header/B"', '"header/Q"');
+    const plan = planImport(decodeBackup(text), empty());
+    expect(plan.templates[0]!.slots.header).toBe("header/A");
+    expect(plan.report.coerced).toEqual([{ label: 'preset "Compact"', slots: ["header"] }]);
+  });
+
+  it("reports a malformed preset line without losing the rest", async () => {
+    const text = [
+      JSON.stringify({ type: "template", template: { id: "", name: "No id", slots: {} } }),
+      await jsonl([], [CLIENT]),
+    ].join("\n");
+    const { records, invalid } = decodeBackup(text);
+    expect(records.map((r) => r.kind)).toEqual(["client"]);
+    expect(invalid[0]).toMatchObject({ line: 1, label: "No id" });
   });
 });
 
@@ -279,7 +420,7 @@ describe("planner — profile (decision #9)", () => {
   it("asks before overwriting an existing profile", async () => {
     const plan = planImport(
       decodeBackup(await jsonl([], [], PROFILE)),
-      { invoiceIds: new Set(), clientIds: new Set(), hasProfile: true },
+      existing({ hasProfile: true }),
       { newId: ids() },
     );
     expect(plan.needsProfileConsent).toBe(true);
@@ -288,7 +429,7 @@ describe("planner — profile (decision #9)", () => {
   it("needs no consent when the file has no profile", async () => {
     const plan = planImport(
       decodeBackup(await jsonl([inv()])),
-      { invoiceIds: new Set(), clientIds: new Set(), hasProfile: true },
+      existing({ hasProfile: true }),
       { newId: ids() },
     );
     expect(plan.profile).toBeUndefined();
@@ -322,6 +463,7 @@ describe("summarizeImport", () => {
 
   it("mentions duplicates, skips, coercions and failures", () => {
     const msg = summarizeImport({
+      ...emptyImportReport(),
       invoicesAdded: 3,
       invoicesDuplicated: 1,
       clientsAdded: 1,
@@ -335,5 +477,42 @@ describe("summarizeImport", () => {
     expect(msg).toMatch(/2 clients already existed/);
     expect(msg).toMatch(/MM-009/);
     expect(msg).toMatch(/1 record could not be read/);
+  });
+
+  it("counts presets and spells out an acronym that had to change", () => {
+    const msg = summarizeImport({
+      ...emptyImportReport(),
+      clientsAdded: 1,
+      acronymsChanged: [{ client: "Acme Industries", from: "AI", to: "AI2" }],
+      templatesAdded: 2,
+      templatesSkipped: 1,
+    });
+    expect(msg).toBe(
+      "Imported 1 client, 2 template presets. 1 client arrived with an acronym already in " +
+        "use and was given a new one (Acme Industries: AI → AI2). 1 template preset already " +
+        "existed and was kept as-is.",
+    );
+  });
+});
+
+describe("mergeImportReports", () => {
+  it("is the identity on no reports, and adds every field up", () => {
+    expect(mergeImportReports([])).toEqual(emptyImportReport());
+
+    const a = { ...emptyImportReport(), invoicesAdded: 1, templatesAdded: 1, profileIncluded: true };
+    const b = {
+      ...emptyImportReport(),
+      invoicesAdded: 2,
+      templatesSkipped: 3,
+      acronymsChanged: [{ client: "Acme", from: "AI", to: "AI2" }],
+    };
+    expect(mergeImportReports([a, b])).toEqual({
+      ...emptyImportReport(),
+      invoicesAdded: 3,
+      templatesAdded: 1,
+      templatesSkipped: 3,
+      profileIncluded: true,
+      acronymsChanged: [{ client: "Acme", from: "AI", to: "AI2" }],
+    });
   });
 });

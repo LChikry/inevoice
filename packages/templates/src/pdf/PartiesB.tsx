@@ -44,14 +44,10 @@ export function PdfPartiesB({ ctx }: { ctx: PdfCtx }) {
       }}
     >
       <View style={{ flex: 1 }}>
-        {invoice.issueDate ? (
-          <>
-            <PdfMicro style={{ marginBottom: 4 }}>{t(lang, "issueDate")}</PdfMicro>
-            <Text style={{ fontSize: font.size.body, marginBottom: space.sm }}>
-              {formatDate(invoice.issueDate, lang)}
-            </Text>
-          </>
-        ) : null}
+        <PdfMicro style={{ marginBottom: 4 }}>{t(lang, "issueDate")}</PdfMicro>
+        <Text style={{ fontSize: font.size.body, marginBottom: space.sm }}>
+          {formatDate(invoice.issueDate, lang)}
+        </Text>
         {invoice.dueDate ? (
           <>
             <PdfMicro style={{ marginBottom: 4 }}>{t(lang, "dueDate")}</PdfMicro>

@@ -74,6 +74,8 @@ interface MoneyFieldProps {
   placeholder?: string;
   disabled?: boolean;
   style?: CSSProperties;
+  /** Lowest amount accepted, in minor units; anything below is raised to it. */
+  min?: number;
 }
 
 function minorToDecimal(minor: number, exponent: number): string {
@@ -95,7 +97,15 @@ function decimalToMinor(text: string, exponent: number): number | undefined {
 }
 
 /** Money amount in major units ("1234.56"); stores integer minor units. */
-export function MoneyField({ value, currency, onCommit, placeholder, disabled, style }: MoneyFieldProps) {
+export function MoneyField({
+  value,
+  currency,
+  onCommit,
+  placeholder,
+  disabled,
+  style,
+  min,
+}: MoneyFieldProps) {
   const { exponent } = currencyInfo(currency);
   const display = value === undefined ? "" : minorToDecimal(value, exponent);
   const { draft, setDraft, setEditing } = useDraft(display);
@@ -113,8 +123,11 @@ export function MoneyField({ value, currency, onCommit, placeholder, disabled, s
         setEditing(false);
         if (draft.trim() === "") return onCommit(undefined);
         const minor = decimalToMinor(draft, exponent);
-        if (minor !== undefined) onCommit(minor);
-        else setDraft(display);
+        if (minor === undefined) return setDraft(display);
+        const clamped = min !== undefined ? Math.max(min, minor) : minor;
+        // The draft still holds what was typed; show what was actually kept.
+        if (clamped !== minor) setDraft(minorToDecimal(clamped, exponent));
+        onCommit(clamped);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -163,24 +176,48 @@ export function NumField({ value, onCommit, placeholder, disabled, style, min, m
   );
 }
 
-interface DateFieldProps {
-  /** ISO date YYYY-MM-DD. */
-  value: string | undefined;
+type DateFieldProps = {
   lang: Lang;
-  onCommit: (iso: string | undefined) => void;
   placeholder?: string;
   disabled?: boolean;
   style?: CSSProperties;
-}
+} & (
+  | {
+      /** The date may be cleared: an emptied picker commits `undefined`. */
+      required?: false;
+      /** ISO date YYYY-MM-DD. */
+      value: string | undefined;
+      onCommit: (iso: string | undefined) => void;
+    }
+  | {
+      /**
+       * The date always has a value: an emptied picker commits nothing and the
+       * field keeps what it had. `onCommit` is typed to match, so a required
+       * invoice field cannot be handed `undefined` — which the editor's `patch`
+       * would otherwise take as "delete this key".
+       */
+      required: true;
+      value: string;
+      onCommit: (iso: string) => void;
+    }
+);
 
 /** Shows "17 April 2026"; clicking opens a native date picker. */
-export function DateField({ value, lang, onCommit, placeholder, disabled, style }: DateFieldProps) {
+export function DateField(props: DateFieldProps) {
+  const { value, lang, placeholder, disabled, style } = props;
   const [picking, setPicking] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (picking) {
-      ref.current?.focus();
+    if (!picking) return;
+    ref.current?.focus();
+    // Opening the picker is a convenience the browser may refuse: it needs a
+    // user gesture and throws without one (and always, in a cross-origin
+    // frame). Thrown from an effect, with no error boundary above, that
+    // unmounted the entire app. The focused input is usable either way.
+    try {
       ref.current?.showPicker?.();
+    } catch {
+      /* typed entry still works */
     }
   }, [picking]);
 
@@ -192,8 +229,11 @@ export function DateField({ value, lang, onCommit, placeholder, disabled, style 
         className="inv-field inv-date"
         style={style}
         defaultValue={value ?? ""}
+        required={props.required === true}
         onChange={(e) => {
-          onCommit(e.target.value === "" ? undefined : e.target.value);
+          const iso = e.target.value;
+          if (iso !== "") props.onCommit(iso);
+          else if (!props.required) props.onCommit(undefined);
         }}
         onBlur={() => setPicking(false)}
       />

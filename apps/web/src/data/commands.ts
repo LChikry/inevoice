@@ -115,6 +115,7 @@ export async function createClient(name: string): Promise<Client> {
   return client;
 }
 
+/** Rejects with `AcronymTakenError` if another client already has the acronym. */
 export async function saveClient(client: Client): Promise<void> {
   await storage.putClient(client);
   await invalidate(keys.clients());
@@ -199,16 +200,18 @@ export async function exportInvoiceJSON(invoice: Invoice): Promise<ExportedFileI
   return { fileName, sizeBytes: text.length };
 }
 
-/** Download the full local state (profile + clients + invoices) as JSONL. */
+/** Download everything the user authored — profile, clients, presets, invoices — as JSONL. */
 export async function exportAllJSONL(): Promise<ExportedFileInfo> {
-  const [profile, clients, invoices] = await Promise.all([
+  const [profile, clients, templates, invoices] = await Promise.all([
     storage.getProfile(),
     storage.listClients(),
+    storage.listTemplates(),
     storage.listInvoices(),
   ]);
   const text = await encodeBackupJSONL({
     profile,
     clients,
+    templates,
     invoices: await Promise.all(
       invoices.map(async (invoice) => ({
         invoice,
@@ -231,19 +234,22 @@ export async function importBackup(
   options: ApplyOptions = {},
 ): Promise<ImportReport> {
   const decoded = decodeBackup(text);
-  const [invoices, clients, profile] = await Promise.all([
+  const [invoices, clients, templates, profile] = await Promise.all([
     storage.listInvoices(),
     storage.listClients(),
+    storage.listTemplates(),
     storage.getProfile(),
   ]);
 
   const plan = planImport(decoded, {
     invoiceIds: new Set(invoices.map((i) => i.id)),
     clientIds: new Set(clients.map((c) => c.id)),
+    clientAcronyms: new Set(clients.map((c) => c.acronym)),
+    templateIds: new Set(templates.map((t) => t.id)),
     hasProfile: profile !== undefined,
   });
 
   const report = await applyImportPlan(plan, options);
-  await invalidate(keys.invoices(), keys.clients(), keys.profile());
+  await invalidate(keys.invoices(), keys.clients(), keys.templates(), keys.profile());
   return report;
 }

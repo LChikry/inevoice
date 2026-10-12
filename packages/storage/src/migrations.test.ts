@@ -1,9 +1,25 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
-import { newId, SCHEMA_VERSION } from "@invoice-maker/core";
+import {
+  AcronymTakenError,
+  newId,
+  newInvoice,
+  SCHEMA_VERSION,
+  type Client,
+  type Invoice,
+} from "@invoice-maker/core";
 import { DexieAdapter } from "./dexie";
-import { splitAnnexBytes, type InvoiceRowV1 } from "./migrations";
+import {
+  splitAnnexBytes,
+  uniqueAcronyms,
+  withIssueDate,
+  type InvoiceRowV1,
+} from "./migrations";
+
+function clientRow(id: string, name: string, acronym: string, createdAt: string): Client {
+  return { id, name, acronym, createdAt };
+}
 
 function pdf(...bytes: number[]): Blob {
   return new Blob([new Uint8Array(bytes).buffer as ArrayBuffer], { type: "application/pdf" });
@@ -84,6 +100,55 @@ describe("splitAnnexBytes (v1 → v2)", () => {
   });
 });
 
+describe("withIssueDate (v2 → v3)", () => {
+  it("leaves an invoice that has one alone", () => {
+    const inv = newInvoice(undefined, { issueDate: "2026-03-14" });
+    expect(withIssueDate(inv)).toBe(inv);
+  });
+
+  it("gives an invoice without one the day it was created", () => {
+    const { issueDate: _none, ...rest } = newInvoice(undefined, {
+      createdAt: "2026-02-03T10:20:30.000Z",
+    });
+    expect(withIssueDate(rest as Invoice).issueDate).toBe("2026-02-03");
+  });
+});
+
+describe("uniqueAcronyms (v2 → v3)", () => {
+  it("changes nothing when every acronym is already distinct and normalised", () => {
+    expect(
+      uniqueAcronyms([
+        clientRow("1", "Acme Inc", "AI", "2026-01-01T00:00:00.000Z"),
+        clientRow("2", "Zed Corp", "ZC", "2026-01-02T00:00:00.000Z"),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("lets the oldest client keep a contested acronym and suffixes the rest", () => {
+    const changed = uniqueAcronyms([
+      clientRow("late", "Alpha Industries", "AI", "2026-03-01T00:00:00.000Z"),
+      clientRow("first", "Acme Inc", "AI", "2026-01-01T00:00:00.000Z"),
+      clientRow("mid", "Atlas Imports", "AI", "2026-02-01T00:00:00.000Z"),
+    ]);
+    expect(changed.map((c) => [c.id, c.acronym])).toEqual([
+      ["mid", "AI2"],
+      ["late", "AI3"],
+    ]);
+  });
+
+  it("normalises case and whitespace, which can itself create a clash", () => {
+    const changed = uniqueAcronyms([
+      clientRow("1", "Acme Inc", "AI", "2026-01-01T00:00:00.000Z"),
+      clientRow("2", "Alpha", " ai ", "2026-01-02T00:00:00.000Z"),
+      clientRow("3", "Nameless", "", "2026-01-03T00:00:00.000Z"),
+    ]);
+    expect(changed.map((c) => [c.id, c.acronym])).toEqual([
+      ["2", "AI2"],
+      ["3", "INV"],
+    ]);
+  });
+});
+
 describe("opening a database written by a v1 build", () => {
   it("converts its invoices in place, so nothing has to be wiped", async () => {
     const name = `upgrade-${newId()}`;
@@ -122,5 +187,41 @@ describe("opening a database written by a v1 build", () => {
     await store.putInvoice({ ...converted, number: "MM-002" });
     expect((await store.getInvoice("with-annexes"))?.number).toBe("MM-002");
     expect((await store.getAnnexBytes("with-annexes")).size).toBe(2);
+  });
+});
+
+describe("opening an old database whose rows break the new constraints", () => {
+  it("de-duplicates acronyms before the unique index is created", async () => {
+    // Creating a unique index over duplicate values aborts the upgrade, and a
+    // database that cannot upgrade cannot open at all.
+    const name = `upgrade-${newId()}`;
+    await seedV1(name, async (db) => {
+      await db.table("clients").bulkPut([
+        clientRow("first", "Acme Inc", "AI", "2026-01-01T00:00:00.000Z"),
+        clientRow("second", "Alpha Industries", "AI", "2026-02-01T00:00:00.000Z"),
+        clientRow("lower", "Zed Corp", "zc", "2026-03-01T00:00:00.000Z"),
+      ]);
+    });
+
+    const store = new DexieAdapter(name);
+    const byId = new Map((await store.listClients()).map((c) => [c.id, c.acronym]));
+    expect(Object.fromEntries(byId)).toEqual({ first: "AI", second: "AI2", lower: "ZC" });
+
+    // The index exists now: the constraint holds for every later write.
+    await expect(
+      store.putClient(clientRow("third", "Atlas Imports", "AI", "2026-04-01T00:00:00.000Z")),
+    ).rejects.toBeInstanceOf(AcronymTakenError);
+  });
+
+  it("backfills a missing issue date from the day the invoice was created", async () => {
+    const name = `upgrade-${newId()}`;
+    await seedV1(name, async (db) => {
+      const { issueDate: _none, ...undated } = rowV1("undated");
+      await db.table("invoices").bulkPut([undated, rowV1("dated")]);
+    });
+
+    const store = new DexieAdapter(name);
+    expect((await store.getInvoice("undated"))?.issueDate).toBe("2026-03-14");
+    expect((await store.getInvoice("dated"))?.issueDate).toBe("2026-03-14");
   });
 });

@@ -1,32 +1,9 @@
 import { useCallback } from "react";
-import { summarizeImport, type ImportReport } from "@invoice-maker/core";
+import { mergeImportReports, summarizeImport, type ImportReport } from "@invoice-maker/core";
 import { importBackup } from "./data";
 import { useUi } from "./ui/Dialogs";
 
 const BACKUP_FILE = /\.(json|jsonl)$/i;
-
-function merge(reports: ImportReport[]): ImportReport {
-  return reports.reduce<ImportReport>(
-    (acc, r) => ({
-      invoicesAdded: acc.invoicesAdded + r.invoicesAdded,
-      invoicesDuplicated: acc.invoicesDuplicated + r.invoicesDuplicated,
-      clientsAdded: acc.clientsAdded + r.clientsAdded,
-      clientsSkipped: acc.clientsSkipped + r.clientsSkipped,
-      profileIncluded: acc.profileIncluded || r.profileIncluded,
-      coerced: [...acc.coerced, ...r.coerced],
-      invalid: [...acc.invalid, ...r.invalid],
-    }),
-    {
-      invoicesAdded: 0,
-      invoicesDuplicated: 0,
-      clientsAdded: 0,
-      clientsSkipped: 0,
-      profileIncluded: false,
-      coerced: [],
-      invalid: [],
-    },
-  );
-}
 
 /**
  * Import one or more dropped/selected backup files.
@@ -59,7 +36,7 @@ export function useImportFiles(): (files: readonly File[]) => Promise<void> {
               body:
                 "This backup carries a sender profile — your FROM details, bank details " +
                 "and new-invoice defaults. Importing it replaces the profile you have " +
-                "now. The invoices and clients import either way.",
+                "now. The invoices, clients and presets import either way.",
               confirmLabel: "Replace profile",
               cancelLabel: "Keep mine",
             });
@@ -72,7 +49,7 @@ export function useImportFiles(): (files: readonly File[]) => Promise<void> {
           reports.push(await importBackup(await file.text(), { onProfileConsent: askOnce }));
         }
 
-        const report = merge(reports);
+        const report = mergeImportReports(reports);
         ui.toast(summarizeImport(report), 8_000);
 
         if (report.invalid.length > 0) {

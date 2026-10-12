@@ -1,4 +1,11 @@
-import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import {
+  AcronymTakenError,
+  type AnnexBytes,
+  type Client,
+  type Invoice,
+  type Profile,
+  type Template,
+} from "@invoice-maker/core";
 import { planAnnexBytes, type StorageAdapter } from "./adapter";
 
 /** In-memory adapter for unit tests and non-browser environments. */
@@ -39,6 +46,11 @@ export class InMemoryAdapter implements StorageAdapter {
     return this.clients.get(id);
   }
   async putClient(client: Client) {
+    for (const other of this.clients.values()) {
+      if (other.id !== client.id && other.acronym === client.acronym) {
+        throw new AcronymTakenError(client.acronym);
+      }
+    }
     this.clients.set(client.id, client);
   }
   async deleteClient(id: string) {

@@ -1,7 +1,19 @@
 import Dexie, { type EntityTable, type Table } from "dexie";
-import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import {
+  AcronymTakenError,
+  type AnnexBytes,
+  type Client,
+  type Invoice,
+  type Profile,
+  type Template,
+} from "@invoice-maker/core";
 import { planAnnexBytes, type StorageAdapter } from "./adapter";
-import { splitAnnexBytes, type AnnexBlobRow } from "./migrations";
+import {
+  splitAnnexBytes,
+  uniqueAcronyms,
+  withIssueDate,
+  type AnnexBlobRow,
+} from "./migrations";
 
 const PROFILE_KEY = "profile";
 
@@ -43,6 +55,20 @@ class InvoiceDB extends Dexie {
         // Left behind by the seeded built-in presets (ADR-0008).
         await tx.table("kv").delete("flag:templates-seeded");
       });
+
+    // v3: no schema change — make the rows fit the constraints v4 and the
+    // domain now assume. It has to be its own version: Dexie creates a
+    // version's indexes *before* running its upgrade, so de-duplicating
+    // acronyms in the version that adds the unique index would be too late.
+    this.version(3).upgrade(async (tx) => {
+      const invoices = tx.table<Invoice, string>("invoices");
+      await invoices.bulkPut((await invoices.toArray()).map(withIssueDate));
+      const clients = tx.table<Client, string>("clients");
+      await clients.bulkPut(uniqueAcronyms(await clients.toArray()));
+    });
+
+    // v4: acronyms are unique, and the database says so.
+    this.version(4).stores({ clients: "id, &acronym" });
   }
 }
 
@@ -97,7 +123,13 @@ export class DexieAdapter implements StorageAdapter {
     return this.db.clients.get(id);
   }
   async putClient(client: Client) {
-    await this.db.clients.put(client);
+    try {
+      await this.db.clients.put(client);
+    } catch (err) {
+      // The unique index on `acronym` is the only constraint this table has.
+      if (err instanceof Dexie.ConstraintError) throw new AcronymTakenError(client.acronym);
+      throw err;
+    }
   }
   async deleteClient(id: string) {
     await this.db.clients.delete(id);

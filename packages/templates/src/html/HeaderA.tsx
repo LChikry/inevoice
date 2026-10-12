@@ -53,9 +53,9 @@ export function HeaderA({ api }: { api: EditorApi }) {
         {detailRow(
           t(lang, "issueDate"),
           <DateField
+            required
             value={invoice.issueDate}
             lang={lang}
-            placeholder="17 April 2026"
             disabled={locked}
             style={{ textAlign: "right" }}
             onCommit={(issueDate) => api.patch({ issueDate })}

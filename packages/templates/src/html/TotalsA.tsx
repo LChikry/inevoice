@@ -58,6 +58,7 @@ export function TotalsA({ api }: { api: EditorApi }) {
                   <MoneyField
                     value={discount.value}
                     currency={currency}
+                    min={0}
                     disabled={locked}
                     style={{ width: "4em" }}
                     onCommit={(v) =>
@@ -108,6 +109,7 @@ export function TotalsA({ api }: { api: EditorApi }) {
               <MoneyField
                 value={invoice.paid}
                 currency={currency}
+                min={0}
                 disabled={locked}
                 onCommit={(paid) => api.patch({ paid: paid ?? 0 })}
               />

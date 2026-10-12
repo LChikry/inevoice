@@ -1,4 +1,11 @@
-import { SCHEMA_VERSION, type Annex, type Invoice } from "@invoice-maker/core";
+import {
+  disambiguateAcronym,
+  normalizeAcronym,
+  SCHEMA_VERSION,
+  type Annex,
+  type Client,
+  type Invoice,
+} from "@invoice-maker/core";
 
 /**
  * Converting rows written by an earlier build, in place, when the database is
@@ -41,4 +48,33 @@ export function splitAnnexBytes(row: InvoiceRowV1): { invoice: Invoice; blobs: A
     invoice: { ...rest, schemaVersion: SCHEMA_VERSION, annexes } as unknown as Invoice,
     blobs: attachments.map((a) => ({ invoiceId: row.id, annexId: a.id, data: a.data })),
   };
+}
+
+/**
+ * v2 → v3, invoices: `issueDate` became required. A row without one takes the
+ * day it was created — the best record there is of when it was issued.
+ */
+export function withIssueDate(row: Invoice): Invoice {
+  if (typeof row.issueDate === "string" && row.issueDate !== "") return row;
+  return { ...row, issueDate: row.createdAt.slice(0, 10) };
+}
+
+/**
+ * v2 → v3, clients: acronyms become normalised and unique, ready for the unique
+ * index that v4 adds. Returns only the clients that had to change.
+ *
+ * The oldest client keeps a contested acronym and later ones are suffixed
+ * (`AI` → `AI2`), the way a new client's suggestion always has been. Invoices
+ * already numbered under the old prefix keep their numbers.
+ */
+export function uniqueAcronyms(clients: readonly Client[]): Client[] {
+  const taken = new Set<string>();
+  const changed: Client[] = [];
+  const oldestFirst = [...clients].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const client of oldestFirst) {
+    const acronym = disambiguateAcronym(normalizeAcronym(client.acronym) || "INV", taken);
+    taken.add(acronym);
+    if (acronym !== client.acronym) changed.push({ ...client, acronym });
+  }
+  return changed;
 }

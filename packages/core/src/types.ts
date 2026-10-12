@@ -43,8 +43,13 @@ export interface Party {
 
 export interface Client extends Party {
   id: string;
+  /** Never empty. */
   name: string;
-  /** Unique across clients; suggestions auto-disambiguate (MMC → MMC2). */
+  /**
+   * The client's invoice-number prefix. Stored normalised (`normalizeAcronym`:
+   * trimmed, upper case, never empty) and **unique across clients** — storage
+   * rejects a second client with the same one (`AcronymTakenError`).
+   */
   acronym: string;
   createdAt: string;
 }
@@ -81,16 +86,18 @@ export interface Annex {
 export type AnnexBytes = ReadonlyMap<string, Blob>;
 
 export type TermsPreset = "receipt" | "net15" | "net30" | "net45";
-export interface TermsChoice {
-  preset?: TermsPreset;
-  text?: string;
-}
 
-export interface Discount {
-  kind: "pct" | "fixed";
-  /** pct: 0–100. fixed: Money in the invoice currency's minor units. */
-  value: number;
-}
+/**
+ * Payment terms: one of the presets, or the user's own wording — never both and
+ * never neither. (`text: ""` is "custom, nothing typed yet".) The `?: undefined`
+ * halves only let code read `terms.preset` without narrowing first.
+ */
+export type TermsChoice =
+  | { preset: TermsPreset; text?: undefined }
+  | { text: string; preset?: undefined };
+
+/** pct: 0–100. fixed: Money in the invoice currency's minor units, never negative. */
+export type Discount = { kind: "pct"; value: number } | { kind: "fixed"; value: Money };
 
 export interface BankDetails {
   accountName?: string;
@@ -120,8 +127,9 @@ export interface Invoice {
   currency: string;
   /** Editable; auto-suggested from acronym sequence. */
   number?: string;
+  /** ISO date (YYYY-MM-DD). Every invoice has one; `newInvoice` starts it at today. */
+  issueDate: string;
   /** ISO date (YYYY-MM-DD). */
-  issueDate?: string;
   dueDate?: string;
   terms?: TermsChoice;
   from: Party;

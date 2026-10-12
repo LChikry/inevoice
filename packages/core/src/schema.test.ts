@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newInvoice } from "./defaults";
-import { coerceSlots } from "./schema";
+import { ClientSchema, coerceSlots, TemplateSchema } from "./schema";
 import { invoiceToJSON, parseInvoiceJSON } from "./serialization";
 import { SCHEMA_VERSION, type Invoice } from "./types";
 
@@ -67,6 +67,131 @@ describe("invoiceFromJSON validation (F5)", () => {
       items: [{ id: "i1", title: "credit", qty: 1, unitPrice: -2500, taxPct: 0, annexRefs: [] }],
     });
     expect(invoiceFromJSON(raw).items[0]!.unitPrice).toBe(-2500);
+  });
+});
+
+describe("integrity constraints (M19)", () => {
+  const ITEM = { id: "i1", title: "t", qty: 1, unitPrice: 100, taxPct: 0, annexRefs: [] };
+  const ANNEX = { id: "a1", title: "Survey", fileName: "survey.pdf", dataBase64: "" };
+
+  it("requires an issue date", async () => {
+    const raw = await exported();
+    delete raw.issueDate;
+    expect(() => invoiceFromJSON(raw)).toThrow(/issueDate/);
+  });
+
+  it("rejects a date that is shaped right but is not a day", async () => {
+    // "2026-13-45" passed the old regex, landed in IndexedDB, and then threw
+    // out of dueDateFromTerms the first time a terms preset was picked.
+    for (const field of ["issueDate", "dueDate"]) {
+      const raw = await exported();
+      raw[field] = "2026-13-45";
+      expect(() => invoiceFromJSON(raw), field).toThrow(new RegExp(field));
+    }
+    const leap = await exported();
+    leap.issueDate = "2026-02-29";
+    expect(() => invoiceFromJSON(leap)).toThrow(/issueDate/);
+  });
+
+  it("rejects timestamps that are not ISO date-times", async () => {
+    const raw = await exported();
+    raw.updatedAt = "yesterday";
+    expect(() => invoiceFromJSON(raw)).toThrow(/updatedAt/);
+  });
+
+  it("bounds a percentage discount to 0–100 and a fixed one to non-negative money", async () => {
+    const parse = async (discount: unknown) => invoiceFromJSON({ ...(await exported()), discount });
+    await expect(parse({ kind: "pct", value: 250 })).rejects.toThrow(/discount/);
+    await expect(parse({ kind: "pct", value: -1 })).rejects.toThrow(/discount/);
+    await expect(parse({ kind: "fixed", value: -500 })).rejects.toThrow(/discount/);
+    await expect(parse({ kind: "fixed", value: 12.5 })).rejects.toThrow(/discount/);
+    expect((await parse({ kind: "pct", value: 7.5 })).discount).toEqual({ kind: "pct", value: 7.5 });
+    expect((await parse({ kind: "fixed", value: 1500 })).discount).toEqual({
+      kind: "fixed",
+      value: 1500,
+    });
+  });
+
+  it("rejects a negative quantity or a negative amount paid", async () => {
+    const negQty = { ...(await exported()), items: [{ ...ITEM, qty: -1 }] };
+    expect(() => invoiceFromJSON(negQty)).toThrow(/qty/);
+    const negPaid = { ...(await exported()), paid: -1 };
+    expect(() => invoiceFromJSON(negPaid)).toThrow(/paid/);
+  });
+
+  it("takes terms as a preset or as text — not neither, not both", async () => {
+    const parse = async (terms: unknown) => invoiceFromJSON({ ...(await exported()), terms });
+    await expect(parse({})).rejects.toThrow(/terms/);
+    await expect(parse({ preset: "net30", text: "and also this" })).rejects.toThrow(/terms/);
+    expect((await parse({ preset: "net30" })).terms).toEqual({ preset: "net30" });
+    // "Custom, nothing typed yet" — what the editor writes when … is picked.
+    expect((await parse({ text: "" })).terms).toEqual({ text: "" });
+  });
+
+  it("rejects a citation of an annex the invoice does not have", async () => {
+    const raw = { ...(await exported()), items: [{ ...ITEM, annexRefs: ["ghost"] }] };
+    expect(() => invoiceFromJSON(raw)).toThrow(
+      /items\.0\.annexRefs: Cites an annex this invoice does not have: ghost/,
+    );
+  });
+
+  it("accepts a citation of an annex it does have", async () => {
+    const raw = {
+      ...(await exported()),
+      items: [{ ...ITEM, annexRefs: ["a1"] }],
+      annexes: [ANNEX],
+    };
+    expect(invoiceFromJSON(raw).items[0]!.annexRefs).toEqual(["a1"]);
+  });
+
+  it("rejects two annexes, or two items, sharing an id", async () => {
+    const twinAnnexes = { ...(await exported()), annexes: [ANNEX, { ...ANNEX, title: "Twin" }] };
+    expect(() => invoiceFromJSON(twinAnnexes)).toThrow(/Duplicate annex id: a1/);
+    const twinItems = { ...(await exported()), items: [ITEM, ITEM] };
+    expect(() => invoiceFromJSON(twinItems)).toThrow(/Duplicate item id: i1/);
+  });
+});
+
+describe("client and preset records", () => {
+  const client = { id: "c1", name: "Acme", acronym: "ACM", createdAt: "2026-01-01T00:00:00.000Z" };
+
+  it("accepts a normalised acronym and rejects everything else", () => {
+    expect(ClientSchema.safeParse(client).success).toBe(true);
+    for (const acronym of ["", "acm", " ACM", "ACM "]) {
+      expect(ClientSchema.safeParse({ ...client, acronym }).success, JSON.stringify(acronym)).toBe(
+        false,
+      );
+    }
+  });
+
+  it("requires a client and a preset to have a name", () => {
+    expect(ClientSchema.safeParse({ ...client, name: "" }).success).toBe(false);
+    const slots = {
+      header: "header/A",
+      parties: "parties/A",
+      items: "items/A",
+      totals: "totals/A",
+      footer: "footer/A",
+    };
+    expect(TemplateSchema.safeParse({ id: "t1", name: "Compact", slots }).success).toBe(true);
+    expect(TemplateSchema.safeParse({ id: "t1", name: "", slots }).success).toBe(false);
+  });
+});
+
+describe("the editor's own output always passes its own schema", () => {
+  it("round-trips a new invoice with every optional part switched on", async () => {
+    // The standing rule in schema.ts: a constraint the editor could break would
+    // reject the user's own export. This is the shape the editor produces.
+    const raw = await exported({
+      number: "MM-001",
+      dueDate: "2026-05-17",
+      terms: { text: "" },
+      discount: { kind: "fixed", value: 0 },
+      paid: 0,
+      showTax: true,
+      items: [{ ...{ id: "i1", title: "", qty: 0, unitPrice: -2500, taxPct: 100, annexRefs: [] } }],
+    });
+    expect(invoiceFromJSON(raw).number).toBe("MM-001");
   });
 });
 

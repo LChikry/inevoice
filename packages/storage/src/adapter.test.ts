@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  AcronymTakenError,
   newId,
   newInvoice,
   type Annex,
@@ -172,6 +173,39 @@ describe.each(factories)("%s contract", (_name, make) => {
     ]);
     await store.deleteClient(zed.id);
     expect(await store.getClient(zed.id)).toBeUndefined();
+  });
+
+  describe("acronyms are unique across clients", () => {
+    it("rejects a second client with an acronym that is taken", async () => {
+      await store.putClient(client("Acme Inc", "AI"));
+      const clash = client("Alpha Industries", "AI");
+
+      await expect(store.putClient(clash)).rejects.toBeInstanceOf(AcronymTakenError);
+      await expect(store.putClient(clash)).rejects.toThrow('Acronym "AI" is already used');
+      expect((await store.listClients()).map((c) => c.name)).toEqual(["Acme Inc"]);
+    });
+
+    it("lets a client keep its own acronym when it is saved again", async () => {
+      const acme = client("Acme Inc", "AI");
+      await store.putClient(acme);
+      await store.putClient({ ...acme, name: "Acme Incorporated" });
+      expect((await store.getClient(acme.id))?.name).toBe("Acme Incorporated");
+    });
+
+    it("frees an acronym when its client changes it or is deleted", async () => {
+      const acme = client("Acme Inc", "AI");
+      const alpha = client("Alpha Industries", "ALP");
+      await store.putClient(acme);
+      await store.putClient(alpha);
+
+      await store.putClient({ ...acme, acronym: "ACME" });
+      await store.putClient({ ...alpha, acronym: "AI" });
+      expect((await store.getClient(alpha.id))?.acronym).toBe("AI");
+
+      await store.deleteClient(alpha.id);
+      await store.putClient(client("Atlas Imports", "AI"));
+      expect(await store.listClients()).toHaveLength(2);
+    });
   });
 
   it("stores the profile", async () => {

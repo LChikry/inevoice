@@ -1,4 +1,3 @@
-import { todayISO } from "./dates";
 import { deriveAcronym, suggestNumber } from "./numbering";
 import { dueDateFromTerms } from "./terms";
 import type { Annex, Client, Invoice, Party, TermsChoice } from "./types";
@@ -84,7 +83,7 @@ export function applyTerms(draft: Invoice, terms: TermsChoice | undefined): void
   }
   draft.terms = terms;
   if (terms.preset) {
-    draft.dueDate = dueDateFromTerms(terms.preset, draft.issueDate ?? todayISO());
+    draft.dueDate = dueDateFromTerms(terms.preset, draft.issueDate);
   }
 }
 

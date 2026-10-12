@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isKnownCurrency } from "./currencies";
 import { DEFAULT_SLOTS } from "./defaults";
+import { isAcronym } from "./numbering";
 import {
   SCHEMA_VERSION,
   SLOT_ORDER,
@@ -19,9 +20,15 @@ import {
  * Validation is strict everywhere except `slots`, which is cosmetic: an unknown
  * variant id coerces to the slot default and is reported, never rejected
  * (see docs/adr/0003).
+ *
+ * **Every constraint here is one the editor already keeps.** A rule the editor
+ * could break would reject the user's own export on the way back in, so a range
+ * is only added here once the field that edits it enforces the same range.
  */
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar date, not merely YYYY-MM-DD shaped ("2026-13-45" is not one). */
+const IsoDate = z.iso.date();
+const IsoDateTime = z.iso.datetime();
 
 const PartySchema = z.object({
   name: z.string().optional(),
@@ -33,9 +40,11 @@ const PartySchema = z.object({
 
 export const ClientSchema = PartySchema.extend({
   id: z.string().min(1),
-  name: z.string(),
-  acronym: z.string(),
-  createdAt: z.string().min(1),
+  name: z.string().min(1),
+  acronym: z.string().refine(isAcronym, {
+    error: "Acronym must be non-empty, trimmed and upper case",
+  }),
+  createdAt: IsoDateTime,
 });
 
 const BankDetailsSchema = z.object({
@@ -53,21 +62,23 @@ const InvoiceFooterSchema = z.object({
   extra: z.string().optional(),
 });
 
-const TermsChoiceSchema = z.object({
-  preset: z.enum(["receipt", "net15", "net30", "net45"]).optional(),
-  text: z.string().optional(),
-});
+/** A preset or the user's own wording — never both, never neither. */
+const TermsChoiceSchema = z.union([
+  z.strictObject({ preset: z.enum(["receipt", "net15", "net30", "net45"]) }),
+  z.strictObject({ text: z.string() }),
+]);
 
-const DiscountSchema = z.object({
-  kind: z.enum(["pct", "fixed"]),
-  value: z.number().finite(),
-});
+const DiscountSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("pct"), value: z.number().min(0).max(100) }),
+  // Money: integer minor units. A negative discount would be a surcharge.
+  z.object({ kind: z.literal("fixed"), value: z.number().int().min(0) }),
+]);
 
 const LineItemSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
   description: z.string().optional(),
-  qty: z.number().finite(),
+  qty: z.number().finite().min(0),
   // Money is integer minor units; negative is a credit line, which is supported.
   unitPrice: z.number().int(),
   taxPct: z.number().min(0).max(100),
@@ -100,30 +111,61 @@ const CurrencySchema = z.string().refine(isKnownCurrency, {
   error: (issue) => `Unknown currency code: ${String(issue.input)}`,
 });
 
+function duplicates(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const id of ids) (seen.has(id) ? twice : seen).add(id);
+  return [...twice];
+}
+
 /** An exported invoice: the domain shape with each annex's bytes as base64. */
-export const InvoiceJSONSchema = z.object({
-  schemaVersion: z.literal(SCHEMA_VERSION),
-  id: z.string().min(1),
-  clientId: z.string().optional(),
-  status: z.enum(["draft", "final"]),
-  language: z.enum(["en", "fr"]),
-  currency: CurrencySchema,
-  number: z.string().optional(),
-  issueDate: z.string().regex(ISO_DATE).optional(),
-  dueDate: z.string().regex(ISO_DATE).optional(),
-  terms: TermsChoiceSchema.optional(),
-  from: PartySchema,
-  billTo: PartySchema,
-  items: z.array(LineItemSchema),
-  discount: DiscountSchema.optional(),
-  paid: z.number().int().optional(),
-  showTax: z.boolean().optional(),
-  footer: InvoiceFooterSchema,
-  slots: SlotsSchema,
-  annexes: z.array(AnnexJSONSchema),
-  createdAt: z.string().min(1),
-  updatedAt: z.string().min(1),
-});
+export const InvoiceJSONSchema = z
+  .object({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    id: z.string().min(1),
+    clientId: z.string().optional(),
+    status: z.enum(["draft", "final"]),
+    language: z.enum(["en", "fr"]),
+    currency: CurrencySchema,
+    number: z.string().optional(),
+    issueDate: IsoDate,
+    dueDate: IsoDate.optional(),
+    terms: TermsChoiceSchema.optional(),
+    from: PartySchema,
+    billTo: PartySchema,
+    items: z.array(LineItemSchema),
+    discount: DiscountSchema.optional(),
+    paid: z.number().int().min(0).optional(),
+    showTax: z.boolean().optional(),
+    footer: InvoiceFooterSchema,
+    slots: SlotsSchema,
+    annexes: z.array(AnnexJSONSchema),
+    createdAt: IsoDateTime,
+    updatedAt: IsoDateTime,
+  })
+  // What no field can say on its own: the ids inside one invoice are a closed
+  // world. A repeated annex id would make "this annex's bytes" ambiguous, and a
+  // citation of an annex that is not there would simply never render.
+  .superRefine((invoice, ctx) => {
+    for (const id of duplicates(invoice.annexes.map((a) => a.id))) {
+      ctx.addIssue({ code: "custom", path: ["annexes"], message: `Duplicate annex id: ${id}` });
+    }
+    for (const id of duplicates(invoice.items.map((i) => i.id))) {
+      ctx.addIssue({ code: "custom", path: ["items"], message: `Duplicate item id: ${id}` });
+    }
+    const annexIds = new Set(invoice.annexes.map((a) => a.id));
+    invoice.items.forEach((item, i) => {
+      for (const ref of item.annexRefs) {
+        if (!annexIds.has(ref)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["items", i, "annexRefs"],
+            message: `Cites an annex this invoice does not have: ${ref}`,
+          });
+        }
+      }
+    });
+  });
 
 export const ProfileSchema = z.object({
   from: PartySchema,
@@ -133,9 +175,10 @@ export const ProfileSchema = z.object({
   defaultTerms: TermsChoiceSchema.optional(),
 });
 
+/** A saved preset. Its slots are narrowed by `coerceSlots`, like an invoice's. */
 export const TemplateSchema = z.object({
   id: z.string().min(1),
-  name: z.string(),
+  name: z.string().min(1),
   slots: SlotsSchema,
 });
 
@@ -149,6 +192,7 @@ export const TemplateSchema = z.object({
 export const BackupLineSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("profile"), profile: ProfileSchema }),
   z.object({ type: z.literal("client"), client: ClientSchema }),
+  z.object({ type: z.literal("template"), template: TemplateSchema }),
   z.object({ type: z.literal("invoice"), invoice: z.unknown() }),
 ]);
 

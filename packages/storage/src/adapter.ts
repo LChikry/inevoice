@@ -41,6 +41,10 @@ export interface StorageAdapter {
   getAnnexBytes(invoiceId: string): Promise<Map<string, Blob>>;
 
   getClient(id: string): Promise<Client | undefined>;
+  /**
+   * Rejects with core's `AcronymTakenError` when a *different* client already
+   * has this acronym: acronyms are unique, and this is where that is enforced.
+   */
   putClient(client: Client): Promise<void>;
   deleteClient(id: string): Promise<void>;
   /** Sorted by name, A→Z. */

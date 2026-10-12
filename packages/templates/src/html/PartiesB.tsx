@@ -80,7 +80,7 @@ export function PartiesB({ api }: { api: EditorApi }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <Micro style={{ marginBottom: "6pt" }}>{t(lang, "issueDate")}</Micro>
         <div style={{ fontSize: `${font.size.body}pt`, marginBottom: `${space.sm}pt` }}>
-          <DateField value={invoice.issueDate} lang={lang} placeholder="—" disabled={locked} onCommit={(issueDate) => api.patch({ issueDate })} />
+          <DateField required value={invoice.issueDate} lang={lang} disabled={locked} onCommit={(issueDate) => api.patch({ issueDate })} />
         </div>
         <Micro style={{ marginBottom: "6pt" }}>{t(lang, "dueDate")}</Micro>
         <div style={{ fontSize: `${font.size.body}pt`, marginBottom: `${space.sm}pt` }}>

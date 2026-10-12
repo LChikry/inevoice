@@ -1,12 +1,18 @@
 import { useState } from "react";
-import { deriveAcronym, disambiguateAcronym, type Client } from "@invoice-maker/core";
-import { newId } from "@invoice-maker/core";
+import {
+  AcronymTakenError,
+  deriveAcronym,
+  disambiguateAcronym,
+  newId,
+  normalizeAcronym,
+  type Client,
+} from "@invoice-maker/core";
 import { saveClient } from "../data";
 
 interface Props {
   /** Existing client to edit, or undefined to create a new one. */
   client?: Client;
-  /** Acronyms already taken by *other* clients (for uniqueness). */
+  /** Acronyms other clients have, so the suggestion can steer around them. */
   takenAcronyms: string[];
   onClose: () => void;
   onSaved: () => void;
@@ -39,11 +45,8 @@ export function ClientEditor({ client, takenAcronyms, onClose, onSaved }: Props)
   const save = async () => {
     const trimmedName = name.trim();
     if (!trimmedName) return setError("Name is required.");
-    const finalAcronym = (acronymEdited ? acronym : suggestedAcronym).trim().toUpperCase();
+    const finalAcronym = normalizeAcronym(acronymEdited ? acronym : suggestedAcronym);
     if (!finalAcronym) return setError("Acronym is required.");
-    if (takenAcronyms.includes(finalAcronym)) {
-      return setError(`Acronym "${finalAcronym}" is already used by another client.`);
-    }
 
     const opt = (v: string) => (v.trim() === "" ? undefined : v.trim());
     const next: Client = {
@@ -56,7 +59,14 @@ export function ClientEditor({ client, takenAcronyms, onClose, onSaved }: Props)
       ...(opt(address) ? { address: opt(address) } : {}),
       ...(opt(website) ? { website: opt(website) } : {}),
     };
-    await saveClient(next);
+    try {
+      await saveClient(next);
+    } catch (err) {
+      // Uniqueness is storage's rule, not this form's: it is the one place
+      // that sees every client, including one created since this list loaded.
+      if (err instanceof AcronymTakenError) return setError(err.message);
+      throw err;
+    }
     onSaved();
   };
 

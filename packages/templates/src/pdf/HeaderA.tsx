@@ -14,7 +14,7 @@ export function PdfHeaderA({ ctx }: { ctx: PdfCtx }) {
 
   const rows: Array<[string, string]> = [];
   if (invoice.number) rows.push([t(lang, "number"), invoice.number]);
-  if (invoice.issueDate) rows.push([t(lang, "issueDate"), formatDate(invoice.issueDate, lang)]);
+  rows.push([t(lang, "issueDate"), formatDate(invoice.issueDate, lang)]);
   if (invoice.dueDate) rows.push([t(lang, "dueDate"), formatDate(invoice.dueDate, lang)]);
   if (termsText) rows.push([t(lang, "terms"), termsText]);
 

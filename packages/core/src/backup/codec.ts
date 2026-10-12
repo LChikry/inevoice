@@ -1,6 +1,14 @@
-import { BackupLineSchema, formatIssues } from "../schema";
+import { BackupLineSchema, coerceSlots, formatIssues } from "../schema";
 import { invoiceToJSON, parseInvoiceJSON } from "../serialization";
-import type { AnnexBytes, Client, Invoice, PortableInvoice, Profile, SlotName } from "../types";
+import type {
+  AnnexBytes,
+  Client,
+  Invoice,
+  PortableInvoice,
+  Profile,
+  SlotName,
+  Template,
+} from "../types";
 
 /**
  * Backup text ↔ validated records.
@@ -14,6 +22,7 @@ import type { AnnexBytes, Client, Invoice, PortableInvoice, Profile, SlotName } 
 export type BackupRecord =
   | { kind: "profile"; profile: Profile }
   | { kind: "client"; client: Client }
+  | { kind: "template"; template: Template; coercedSlots: SlotName[] }
   | { kind: "invoice"; invoice: Invoice; annexBytes: AnnexBytes; coercedSlots: SlotName[] };
 
 export interface InvalidRecord {
@@ -41,8 +50,9 @@ function isBackupLine(raw: unknown): raw is { type: string } & Record<string, un
 function labelOf(raw: unknown): string | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const o = raw as Record<string, unknown>;
-  const client = o.client as Record<string, unknown> | undefined;
-  if (client && typeof client.name === "string") return client.name;
+  for (const named of [o.client, o.template] as Array<Record<string, unknown> | undefined>) {
+    if (named && typeof named.name === "string") return named.name;
+  }
   const inv = (isBackupLine(raw) ? o.invoice : o) as Record<string, unknown> | undefined;
   if (typeof inv !== "object" || inv === null) return undefined;
   const n = inv.number ?? inv.id;
@@ -61,6 +71,10 @@ function lineRecord(raw: unknown): BackupRecord {
   const rec = parsed.data;
   if (rec.type === "profile") return { kind: "profile", profile: rec.profile };
   if (rec.type === "client") return { kind: "client", client: rec.client };
+  if (rec.type === "template") {
+    const { slots, coerced } = coerceSlots(rec.template.slots);
+    return { kind: "template", template: { ...rec.template, slots }, coercedSlots: coerced };
+  }
   return invoiceRecord(rec.invoice);
 }
 
@@ -128,16 +142,24 @@ export async function encodeInvoiceJSON(invoice: PortableInvoice): Promise<strin
   return JSON.stringify(await invoiceToJSON(invoice), null, 2);
 }
 
-/** The full local state as JSONL: profile first, then clients, then invoices. */
+/**
+ * The full local state as JSONL: the profile, then clients, saved template
+ * presets, and invoices. Everything the user authored — a backup that left the
+ * presets out restored to an app that had silently lost them.
+ */
 export async function encodeBackupJSONL(state: {
   profile?: Profile | undefined;
   clients: readonly Client[];
+  templates: readonly Template[];
   invoices: readonly PortableInvoice[];
 }): Promise<string> {
   const lines: string[] = [];
   if (state.profile) lines.push(JSON.stringify({ type: "profile", profile: state.profile }));
   for (const client of state.clients) {
     lines.push(JSON.stringify({ type: "client", client }));
+  }
+  for (const template of state.templates) {
+    lines.push(JSON.stringify({ type: "template", template }));
   }
   for (const invoice of state.invoices) {
     lines.push(JSON.stringify({ type: "invoice", invoice: await invoiceToJSON(invoice) }));

@@ -14,6 +14,7 @@ import {
 } from "@invoice-maker/core";
 import {
   exportInvoiceFiles,
+  invoicePageCount,
   mergeWithAnnexes,
   renderInvoicePdf,
   type AnnexDocument,
@@ -163,6 +164,13 @@ describe("a real exported invoice", () => {
     expect(texts[0]).toContain("LS-001");
     expect(texts[0]).toContain("Łódź Systems");
     expect(texts.join("")).toContain("Instrumentation run 26");
+  }, 60_000);
+
+  it("counts its own pages — the number the editor's preview shows", async () => {
+    // The fixture's 26 rows flow onto a second page; a new invoice is one page.
+    expect(await invoicePageCount(fixture())).toBe((await pageSizes(invoiceOnly)).length);
+    expect(await invoicePageCount(fixture())).toBe(2);
+    expect(await invoicePageCount(newInvoice())).toBe(1);
   }, 60_000);
 
   it("embeds Inter rather than silently falling back to Helvetica", async () => {

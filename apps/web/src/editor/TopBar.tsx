@@ -5,7 +5,7 @@ import type { EditorApi } from "@invoice-maker/templates";
 import { deleteInvoice, exportInvoiceJSON, flushInvoice, useSaveStatus } from "../data";
 import { navigate } from "../router";
 import { useUi } from "../ui/Dialogs";
-import { exportInvoicePdf } from "../export/exportPdf";
+import { exportInvoicePdf } from "../pdf/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
 import { SaveStatus } from "./SaveStatus";
 import { TemplateSwitcher } from "./TemplateSwitcher";

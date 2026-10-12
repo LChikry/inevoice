@@ -110,7 +110,7 @@ Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest.
 ```bash
 pnpm install
 pnpm dev          # Vite dev server on :5173
-pnpm test         # vitest, node-only, packages/*/src/**/*.test.ts
+pnpm test         # vitest, node-only: packages/*/src and apps/*/src **/*.test.ts
 pnpm typecheck
 pnpm build
 ```

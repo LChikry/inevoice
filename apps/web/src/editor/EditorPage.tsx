@@ -10,8 +10,10 @@ const { page, ptToPx } = tokens;
 
 export function EditorPage({ invoiceId }: { invoiceId: string }) {
   const api = useInvoiceEditor(invoiceId);
-  // The sheet is styled in pt; the hook measures the DOM, which answers in px.
-  const { pages, ref: sheetRef } = usePagination(ptToPx(page.height));
+  const invoice = api && api !== EDITOR_NOT_FOUND ? api.invoice : undefined;
+  // The sheet is styled in pt; the hook's fallback measures the DOM, which
+  // answers in px.
+  const { pages, ref: sheetRef } = usePagination(invoice, ptToPx(page.height));
 
   if (api === EDITOR_NOT_FOUND) {
     return (

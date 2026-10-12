@@ -38,6 +38,7 @@ packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
 packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
 apps/web             the application
   src/data/          the only path to stored state
+  src/pdf/           the PDF worker and the app's side of it
 ```
 
 The dependency direction is one-way: `core` knows nothing about the others,
@@ -73,9 +74,9 @@ Breaking one usually still compiles and still passes tests.
    nowhere else.** Both implementations of a variant must read the same values,
    or the editor and the PDF drift (ADR-0006).
 
-6. **`packages/pdf` and the export worker stay DOM-free** beyond what react-pdf
-   and pdf-lib need. `workerShim.ts`'s `window ??= globalThis` is load-bearing
-   and must be imported first. The two places that load a font —
+6. **`packages/pdf` and the PDF worker (`apps/web/src/pdf/pdfWorker.ts`) stay
+   DOM-free** beyond what react-pdf and pdf-lib need. `workerShim.ts`'s
+   `window ??= globalThis` is load-bearing and must be imported first. The two places that load a font —
    `templates/src/pdf/fonts.ts` and `pdf/src/merge.ts` — each branch on
    `file:` versus http(s), so the export path also runs in Node. That is
    environment detection, not DOM code, and it is what makes the export test
@@ -102,11 +103,30 @@ Breaking one usually still compiles and still passes tests.
     validates imports; a rule the editor could break would reject the user's
     own export on the way back in (ADR-0010).
 
+11. **In a react-pdf variant, no block carries a bottom margin.** react-pdf
+    moves a block to the next page when it fits but its bottom margin does
+    not — and for the items table that was the *whole table*, leaving the
+    header alone on page 1. The gap between two blocks is the leading space of
+    the second (a top margin, or padding inside an unbreakable block). The HTML
+    variants mirror it. `pagination.test.ts` is what notices (ADR-0011).
+
+12. **The editor's page count is the renderer's.** `usePagination` asks the PDF
+    worker; measuring the sheet is only the first guess and the fallback. Do
+    not "improve" the measurement to stand in for the renderer — it cannot know
+    the page-break rules (ADR-0011).
+
+13. **A required field cannot be cleared.** `exactOptionalPropertyTypes` is on,
+    and the editor's partial updates are `Patch<T>`, which accepts `undefined`
+    only for optional keys. `Partial<T>` is the wrong type for an update: use
+    `Patch<T>` with `applyPatch`/`patched` (ADR-0010).
+
 ## Testing
 
-`pnpm test` runs vitest over `packages/*/src/**/*.test.ts` — node-only, no
-jsdom, no component tests. The browser is verified by driving it directly
-rather than by simulating it.
+`pnpm test` runs vitest over `packages/*/src/**/*.test.ts` and
+`apps/*/src/**/*.test.ts` — node-only, no jsdom, no component tests. The
+browser is verified by driving it directly rather than by simulating it. What
+is tested under `apps/web` is the logic that needs no browser: the worker
+client and the latest-only scheduler behind the page count.
 
 One test is not like the others. `packages/pdf/src/export.test.ts` renders the
 real react-pdf document in Node, merges real annexes into it, and reads the
@@ -115,6 +135,11 @@ banners, and the glyph outlines of the banner font. It writes what it rendered
 to `packages/pdf/.artifacts/` (gitignored); open those PDFs when you want to
 *look* rather than assert.
 
+`packages/pdf/src/pagination.test.ts` is the slow one (about 12 of the suite's
+15 seconds): it renders the same invoice with 0 to 40 items in three layouts
+and checks the *series* — a page-break defect only exists at particular
+lengths, so no single invoice finds it.
+
 The storage tests run every case against both adapters, and
 `migrations.test.ts` opens a database built the way an older build declared it.
 
@@ -122,5 +147,6 @@ Several of the defects this codebase has had were invisible to both the type
 checker and to code reading: autosave dying permanently after one failure,
 `computeTotals` throwing on a credit line, the WinAnsi encoding crash,
 rotated-page band placement, a pagination preview 33% too tall, every annex
-banner being illegible, and a refused date picker unmounting the app. All of
-them typechecked and built cleanly. **When you doubt something here, run it.**
+banner being illegible, a refused date picker unmounting the app, and a
+15-item invoice exporting with its whole table pushed to page 2. All of them
+typechecked and built cleanly. **When you doubt something here, run it.**

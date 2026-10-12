@@ -1,6 +1,7 @@
 // Export pipeline: react-pdf render → pdf-lib merge/stamp. Runs in a Web Worker.
 
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
+import { PDFDocument } from "pdf-lib";
 import { createElement, type ReactElement } from "react";
 import { annexLabel, type Invoice, type PortableInvoice } from "@invoice-maker/core";
 import { InvoiceDocument, registerFonts } from "@invoice-maker/templates/pdf";
@@ -22,6 +23,20 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Uint8Array> {
   }) as unknown as ReactElement<DocumentProps>;
   const blob = await pdf(element).toBlob();
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+/**
+ * How many pages the invoice itself takes when exported (its annexes aside).
+ *
+ * It is found by rendering the invoice, because nothing short of that knows:
+ * where a page breaks depends on react-pdf's own rules about which blocks may
+ * split, which must stay whole, and which get pushed to the next page — rules
+ * that a measurement of the editor's HTML cannot reproduce. This is what the
+ * editor's page preview shows (ADR-0011).
+ */
+export async function invoicePageCount(invoice: Invoice): Promise<number> {
+  const bytes = await renderInvoicePdf(invoice);
+  return (await PDFDocument.load(bytes)).getPageCount();
 }
 
 export type PdfExportMode = "merged" | "separate";

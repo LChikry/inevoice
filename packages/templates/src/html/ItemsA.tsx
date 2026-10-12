@@ -22,8 +22,10 @@ export function ItemsA({ api }: { api: EditorApi }) {
     <Micro style={{ textAlign: align, padding: `${padY.head}pt 0` }}>{label}</Micro>
   );
 
+  // No bottom margin: the gap below the table is the totals block's top
+  // margin, as in the react-pdf implementation, where it has to be.
   return (
-    <div style={{ marginBottom: `${space.lg}pt` }}>
+    <div>
       <div
         style={{
           display: "grid",

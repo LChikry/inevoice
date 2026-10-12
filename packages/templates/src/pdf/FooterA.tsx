@@ -15,9 +15,17 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
   // removed it, anything else → their own text. The default never used to
   // reach the PDF at all — it was only ever an editor placeholder (F13).
   const note = invoice.footer.note ?? t(lang, "thankYou");
+  const hasAnnexes = invoice.annexes.length > 0;
 
+  // Nothing to print: emit no block at all. An empty block would still carry
+  // the gap below, and a gap that does not fit gets a page to itself.
+  if (!note && !hasPayment && !invoice.footer.extra && !hasAnnexes) return null;
+
+  // The minimum gap above the footer is padding *inside* this unbreakable
+  // block, not a margin under the totals: react-pdf moves a block whose bottom
+  // margin does not fit, so a margin there would drag the totals along.
   return (
-    <View wrap={false} style={{ marginTop: "auto" }}>
+    <View wrap={false} style={{ marginTop: "auto", paddingTop: space.xl }}>
       {note ? (
         <Text style={{ fontSize: font.size.body, marginBottom: space.md }}>{note}</Text>
       ) : null}
@@ -53,7 +61,7 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
         </Text>
       ) : null}
 
-      {invoice.annexes.length > 0 ? (
+      {hasAnnexes ? (
         <View style={{ marginTop: space.md, paddingTop: space.sm, ...hairlineTop }}>
           <PdfMicro style={{ marginBottom: 4 }}>{t(lang, "annexes")}</PdfMicro>
           <Text style={{ fontSize: font.size.small, color: color.muted, lineHeight: 1.5 }}>

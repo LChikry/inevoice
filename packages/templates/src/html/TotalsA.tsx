@@ -29,7 +29,10 @@ export function TotalsA({ api }: { api: EditorApi }) {
   );
 
   return (
-    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: `${space.xl}pt` }}>
+    // Leads with the gap under the items table; the gap above the footer is
+    // the footer's own. Mirrors the react-pdf implementation, where a trailing
+    // margin makes a block jump to the next page.
+    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: `${space.lg}pt` }}>
       <div style={{ minWidth: "200pt" }}>
         {row(t(lang, "subtotal"), formatMoney(totals.subtotal, currency))}
 

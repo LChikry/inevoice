@@ -47,7 +47,10 @@ export function PdfTotalsA({ ctx }: { ctx: PdfCtx }) {
       : t(lang, "discount");
 
   return (
-    <View wrap={false} style={{ flexDirection: "row", justifyContent: "flex-end", marginBottom: space.xl }}>
+    // The gap above belongs to this block (see items/A); the gap below belongs
+    // to the footer. A bottom margin here would send the totals to a page of
+    // their own whenever they fit but the margin did not.
+    <View wrap={false} style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: space.lg }}>
       <View style={{ minWidth: 200 }}>
         {row(t(lang, "subtotal"), formatMoney(totals.subtotal, currency))}
         {invoice.discount

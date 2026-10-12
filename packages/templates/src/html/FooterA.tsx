@@ -20,7 +20,7 @@ export function FooterA({ api }: { api: EditorApi }) {
   const suppressed = note === "";
 
   return (
-    <div style={{ marginTop: "auto" }}>
+    <div style={{ marginTop: "auto", paddingTop: `${space.xl}pt` }}>
       <div style={{ fontSize: `${font.size.body}pt`, marginBottom: `${space.md}pt` }}>
         {suppressed ? (
           <AddAffordance

@@ -13,8 +13,13 @@ export function PdfItemsA({ ctx }: { ctx: PdfCtx }) {
   // items/A (F9); the item column flexes.
   const { col: num, padY } = itemsTable;
 
+  // No bottom margin, deliberately. react-pdf moves a block to the next page
+  // when it fits but its *bottom margin* does not — and for this block that
+  // means the whole table: 15 rows that fit on page 1 were sent to page 2,
+  // leaving the header alone on the first. The gap below the table is the
+  // totals block's top margin instead (pagination.test.ts).
   return (
-    <View style={{ marginBottom: space.lg }}>
+    <View>
       <View
         style={{
           flexDirection: "row",

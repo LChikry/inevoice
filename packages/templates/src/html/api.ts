@@ -6,6 +6,7 @@ import type {
   InvoiceTotals,
   LineItem,
   Party,
+  Patch,
   TermsChoice,
 } from "@invoice-maker/core";
 import type { ComponentType } from "react";
@@ -20,12 +21,14 @@ export interface EditorApi {
   /** True when status is 'final' (soft lock) — variants render read-only. */
   locked: boolean;
 
-  patch(p: Partial<Invoice>): void;
-  patchParty(which: "from" | "billTo", p: Partial<Party>): void;
-  patchFooter(p: Partial<InvoiceFooter>): void;
-  patchBank(p: Partial<BankDetails>): void;
+  // Each `patch*` takes a `Patch`: `undefined` clears an optional field, and a
+  // required field cannot be cleared at all — the compiler refuses it.
+  patch(p: Patch<Invoice>): void;
+  patchParty(which: "from" | "billTo", p: Patch<Party>): void;
+  patchFooter(p: Patch<InvoiceFooter>): void;
+  patchBank(p: Patch<BankDetails>): void;
   addItem(): void;
-  patchItem(id: string, p: Partial<LineItem>): void;
+  patchItem(id: string, p: Patch<LineItem>): void;
   removeItem(id: string): void;
   /** Applies preset↔due-date coupling. */
   setTerms(t: TermsChoice | undefined): void;

@@ -6,6 +6,7 @@ export * from "./id";
 export * from "./annex";
 export * from "./bankFields";
 export * from "./invoiceOps";
+export * from "./patch";
 export * from "./currencies";
 export * from "./money";
 export * from "./numbering";

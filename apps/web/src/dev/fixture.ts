@@ -2,6 +2,7 @@ import {
   newAnnex,
   newId,
   newInvoice,
+  partyFromClient,
   type Annex,
   type Client,
   type Invoice,
@@ -94,7 +95,7 @@ export async function seedFixture(): Promise<void> {
   const longItems = Array.from({ length: 26 }, (_, i) =>
     item({
       title: `Instrumentation run ${String(i + 1).padStart(2, "0")}`,
-      description: i % 3 === 0 ? "Includes calibration and on-site verification." : undefined,
+      ...(i % 3 === 0 ? { description: "Includes calibration and on-site verification." } : {}),
       qty: 1 + (i % 4),
       unitPrice: 45000 + i * 1500,
       taxPct: i % 2 === 0 ? 20 : 0,
@@ -106,7 +107,7 @@ export async function seedFixture(): Promise<void> {
   const big: Invoice = newInvoice(PROFILE, {
     clientId: lodz.id,
     number: "LS-001",
-    billTo: { name: lodz.name, address: lodz.address },
+    billTo: partyFromClient(lodz),
     items: longItems,
     discount: { kind: "pct", value: 7.5 },
     paid: 250000,
@@ -117,7 +118,7 @@ export async function seedFixture(): Promise<void> {
   const credit: Invoice = newInvoice(PROFILE, {
     clientId: acme.id,
     number: "AI-001",
-    billTo: { name: acme.name, address: acme.address, email: acme.email },
+    billTo: partyFromClient(acme),
     items: [
       item({ title: "Consulting, February", unitPrice: 320000, taxPct: 20 }),
       item({ title: "Credit — cancelled workshop", unitPrice: -80000, taxPct: 20 }),

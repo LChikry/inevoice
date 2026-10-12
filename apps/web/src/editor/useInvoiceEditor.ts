@@ -2,6 +2,7 @@ import { produce } from "immer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addAnnex,
+  applyPatch,
   applyTerms,
   computeTotals,
   deriveAcronym,
@@ -26,14 +27,6 @@ import {
   useClients,
   useInvoice,
 } from "../data";
-
-/** Assign patch keys, deleting keys whose value is undefined. */
-function assignPruned<T extends object>(target: T, patch: Partial<T>) {
-  for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined) delete (target as Record<string, unknown>)[k];
-    else (target as Record<string, unknown>)[k] = v;
-  }
-}
 
 export const EDITOR_NOT_FOUND = Symbol("editor-not-found");
 
@@ -115,16 +108,16 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
       invoice: current,
       totals,
       locked: current.status === "final",
-      patch: (p) => update((d) => assignPruned(d, p)),
+      patch: (p) => update((d) => applyPatch(d, p)),
       patchParty: (which, p) => {
-        update((d) => assignPruned(d[which], p));
+        update((d) => applyPatch(d[which], p));
         if (which === "billTo" && p.name) void suggestNumberFromName(p.name);
       },
-      patchFooter: (p) => update((d) => assignPruned(d.footer, p)),
+      patchFooter: (p) => update((d) => applyPatch(d.footer, p)),
       patchBank: (p) =>
         update((d) => {
           d.footer.bank ??= {};
-          assignPruned(d.footer.bank, p);
+          applyPatch(d.footer.bank, p);
           if (Object.keys(d.footer.bank).length === 0) delete d.footer.bank;
         }),
       addItem: () =>
@@ -141,7 +134,7 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
       patchItem: (id, p) =>
         update((d) => {
           const item = d.items.find((i) => i.id === id);
-          if (item) assignPruned(item, p);
+          if (item) applyPatch(item, p);
         }),
       removeItem: (id) =>
         update((d) => {

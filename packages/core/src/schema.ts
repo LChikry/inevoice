@@ -21,6 +21,11 @@ import {
  * variant id coerces to the slot default and is reported, never rejected
  * (see docs/adr/0003).
  *
+ * Optional fields are `exactOptional`: the key may be absent, but it is never
+ * present with the value `undefined`. That is what the domain types say too
+ * (`exactOptionalPropertyTypes` is on), so a parsed record is assignable to its
+ * type without a cast, and JSON cannot carry `undefined` in the first place.
+ *
  * **Every constraint here is one the editor already keeps.** A rule the editor
  * could break would reject the user's own export on the way back in, so a range
  * is only added here once the field that edits it enforces the same range.
@@ -31,11 +36,11 @@ const IsoDate = z.iso.date();
 const IsoDateTime = z.iso.datetime();
 
 const PartySchema = z.object({
-  name: z.string().optional(),
-  email: z.string().optional(),
-  phone: z.string().optional(),
-  address: z.string().optional(),
-  website: z.string().optional(),
+  name: z.string().exactOptional(),
+  email: z.string().exactOptional(),
+  phone: z.string().exactOptional(),
+  address: z.string().exactOptional(),
+  website: z.string().exactOptional(),
 });
 
 export const ClientSchema = PartySchema.extend({
@@ -48,18 +53,18 @@ export const ClientSchema = PartySchema.extend({
 });
 
 const BankDetailsSchema = z.object({
-  accountName: z.string().optional(),
-  bankName: z.string().optional(),
-  iban: z.string().optional(),
-  rib: z.string().optional(),
-  swift: z.string().optional(),
-  accountNumber: z.string().optional(),
+  accountName: z.string().exactOptional(),
+  bankName: z.string().exactOptional(),
+  iban: z.string().exactOptional(),
+  rib: z.string().exactOptional(),
+  swift: z.string().exactOptional(),
+  accountNumber: z.string().exactOptional(),
 });
 
 const InvoiceFooterSchema = z.object({
-  note: z.string().optional(),
-  bank: BankDetailsSchema.optional(),
-  extra: z.string().optional(),
+  note: z.string().exactOptional(),
+  bank: BankDetailsSchema.exactOptional(),
+  extra: z.string().exactOptional(),
 });
 
 /** A preset or the user's own wording — never both, never neither. */
@@ -77,7 +82,7 @@ const DiscountSchema = z.discriminatedUnion("kind", [
 const LineItemSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
-  description: z.string().optional(),
+  description: z.string().exactOptional(),
   qty: z.number().finite().min(0),
   // Money is integer minor units; negative is a credit line, which is supported.
   unitPrice: z.number().int(),
@@ -123,20 +128,20 @@ export const InvoiceJSONSchema = z
   .object({
     schemaVersion: z.literal(SCHEMA_VERSION),
     id: z.string().min(1),
-    clientId: z.string().optional(),
+    clientId: z.string().exactOptional(),
     status: z.enum(["draft", "final"]),
     language: z.enum(["en", "fr"]),
     currency: CurrencySchema,
-    number: z.string().optional(),
+    number: z.string().exactOptional(),
     issueDate: IsoDate,
-    dueDate: IsoDate.optional(),
-    terms: TermsChoiceSchema.optional(),
+    dueDate: IsoDate.exactOptional(),
+    terms: TermsChoiceSchema.exactOptional(),
     from: PartySchema,
     billTo: PartySchema,
     items: z.array(LineItemSchema),
-    discount: DiscountSchema.optional(),
-    paid: z.number().int().min(0).optional(),
-    showTax: z.boolean().optional(),
+    discount: DiscountSchema.exactOptional(),
+    paid: z.number().int().min(0).exactOptional(),
+    showTax: z.boolean().exactOptional(),
     footer: InvoiceFooterSchema,
     slots: SlotsSchema,
     annexes: z.array(AnnexJSONSchema),
@@ -170,9 +175,9 @@ export const InvoiceJSONSchema = z
 export const ProfileSchema = z.object({
   from: PartySchema,
   footer: InvoiceFooterSchema,
-  defaultCurrency: CurrencySchema.optional(),
-  defaultLanguage: z.enum(["en", "fr"]).optional(),
-  defaultTerms: TermsChoiceSchema.optional(),
+  defaultCurrency: CurrencySchema.exactOptional(),
+  defaultLanguage: z.enum(["en", "fr"]).exactOptional(),
+  defaultTerms: TermsChoiceSchema.exactOptional(),
 });
 
 /** A saved preset. Its slots are narrowed by `coerceSlots`, like an invoice's. */

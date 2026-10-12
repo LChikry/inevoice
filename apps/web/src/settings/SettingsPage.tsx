@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   BANK_FIELDS,
+  patched,
   PINNED_CURRENCIES,
   t,
   type BankDetails,
@@ -55,15 +56,16 @@ export function SettingsPage() {
     setProfile((p) => next(p!));
   };
 
+  // `patched` removes a cleared field rather than storing it as undefined.
   const setFrom = (key: keyof Party, v: string) =>
-    edit((p) => ({ ...p, from: { ...p.from, [key]: opt(v) } }));
+    edit((p) => ({ ...p, from: patched(p.from, { [key]: opt(v) }) }));
   const setBank = (key: keyof BankDetails, v: string) =>
     edit((p) => ({
       ...p,
-      footer: { ...p.footer, bank: { ...p.footer.bank, [key]: opt(v) } },
+      footer: { ...p.footer, bank: patched(p.footer.bank ?? {}, { [key]: opt(v) }) },
     }));
   const setFooter = (v: string) =>
-    edit((p) => ({ ...p, footer: { ...p.footer, note: opt(v) } }));
+    edit((p) => ({ ...p, footer: patched(p.footer, { note: opt(v) }) }));
 
   const save = async () => {
     await saveProfile(profile);
@@ -163,12 +165,13 @@ export function SettingsPage() {
             <select
               value={profile.defaultTerms?.preset ?? ""}
               onChange={(e) =>
-                edit((p) => ({
-                  ...p,
-                  defaultTerms: e.target.value
-                    ? { preset: e.target.value as TermsPreset }
-                    : undefined,
-                }))
+                edit((p) =>
+                  patched(p, {
+                    defaultTerms: e.target.value
+                      ? { preset: e.target.value as TermsPreset }
+                      : undefined,
+                  }),
+                )
               }
             >
               {TERMS.map((t) => (

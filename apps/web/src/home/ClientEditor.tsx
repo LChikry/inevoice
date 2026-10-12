@@ -11,7 +11,7 @@ import { saveClient } from "../data";
 
 interface Props {
   /** Existing client to edit, or undefined to create a new one. */
-  client?: Client;
+  client: Client | undefined;
   /** Acronyms other clients have, so the suggestion can steer around them. */
   takenAcronyms: string[];
   onClose: () => void;
@@ -48,17 +48,17 @@ export function ClientEditor({ client, takenAcronyms, onClose, onSaved }: Props)
     const finalAcronym = normalizeAcronym(acronymEdited ? acronym : suggestedAcronym);
     if (!finalAcronym) return setError("Acronym is required.");
 
-    const opt = (v: string) => (v.trim() === "" ? undefined : v.trim());
     const next: Client = {
       id: client?.id ?? newId(),
       name: trimmedName,
       acronym: finalAcronym,
       createdAt: client?.createdAt ?? new Date().toISOString(),
-      ...(opt(email) ? { email: opt(email) } : {}),
-      ...(opt(phone) ? { phone: opt(phone) } : {}),
-      ...(opt(address) ? { address: opt(address) } : {}),
-      ...(opt(website) ? { website: opt(website) } : {}),
     };
+    // A contact field left blank is absent from the record, not stored empty.
+    for (const { key } of FIELDS) {
+      const value = values[key].trim();
+      if (value !== "") next[key] = value;
+    }
     try {
       await saveClient(next);
     } catch (err) {

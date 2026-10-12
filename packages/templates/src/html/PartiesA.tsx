@@ -94,7 +94,8 @@ export function PartiesA({ api }: { api: EditorApi }) {
         gap: `${space.xl}pt`,
         paddingTop: `${space.md}pt`,
         borderTop: hairline,
-        marginBottom: `${space.xl}pt`,
+        // The gap above is this block's own, as in the react-pdf variant.
+        marginTop: `${space.xl}pt`,
       }}
     >
       <PartyBlock api={api} which="billTo" label={t(lang, "billTo")} />

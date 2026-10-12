@@ -42,6 +42,7 @@ but leaves a user who wants no thank-you line unable to get one.
   "clean up" into `undefined`, which would silently un-remove the line for
   everyone who removed it. That is why this ADR exists, and why the code at
   both `html/FooterA.tsx` and `pdf/FooterA.tsx` points here.
-- The editor's `assignPruned` deletes keys whose value is `undefined` and
-  assigns everything else, so both transitions fall out of the existing patch
-  semantics without a special case.
+- The editor's `applyPatch` (`core/patch.ts`; it was `assignPruned` when this
+  was written) deletes keys whose value is `undefined` and assigns everything
+  else, so both transitions fall out of the existing patch semantics without a
+  special case.

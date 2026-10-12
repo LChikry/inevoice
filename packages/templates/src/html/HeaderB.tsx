@@ -24,7 +24,6 @@ export function HeaderB({ api }: { api: EditorApi }) {
         justifyContent: "space-between",
         alignItems: "flex-start",
         gap: `${space.xl}pt`,
-        marginBottom: `${space.xl}pt`,
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>

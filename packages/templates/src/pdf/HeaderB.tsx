@@ -19,7 +19,6 @@ export function PdfHeaderB({ ctx }: { ctx: PdfCtx }) {
         justifyContent: "space-between",
         alignItems: "flex-start",
         gap: space.xl,
-        marginBottom: space.xl,
       }}
     >
       <View style={{ flex: 1 }}>

@@ -32,7 +32,6 @@ export function HeaderA({ api }: { api: EditorApi }) {
         display: "flex",
         justifyContent: "space-between",
         alignItems: "flex-start",
-        marginBottom: `${space.xl}pt`,
       }}
     >
       <div style={{ fontSize: `${font.size.title}pt`, fontWeight: 600, letterSpacing: "-0.5pt" }}>

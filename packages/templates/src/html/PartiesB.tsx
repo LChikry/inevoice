@@ -74,7 +74,8 @@ export function PartiesB({ api }: { api: EditorApi }) {
         gap: `${space.lg}pt`,
         paddingTop: `${space.md}pt`,
         borderTop: hairline,
-        marginBottom: `${space.xl}pt`,
+        // The gap above is this block's own, as in the react-pdf variant.
+        marginTop: `${space.xl}pt`,
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>

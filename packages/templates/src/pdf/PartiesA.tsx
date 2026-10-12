@@ -33,8 +33,10 @@ export function PdfPartiesA({ ctx }: { ctx: PdfCtx }) {
       style={{
         flexDirection: "row",
         gap: space.xl,
+        // The gap above is this block's own; no block carries a bottom margin
+        // (README invariant 11).
+        marginTop: space.xl,
         paddingTop: space.md,
-        marginBottom: space.xl,
         ...hairlineTop,
       }}
     >

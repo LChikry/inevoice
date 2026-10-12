@@ -1,6 +1,6 @@
 import { Text, View } from "@react-pdf/renderer";
 import { formatDate, t, termsPresetLabel } from "@invoice-maker/core";
-import { font, space } from "../tokens";
+import { font } from "../tokens";
 import { PdfMicro, type PdfCtx } from "./common";
 
 /** header/A — "Invoice" top-left; Number / Issue / Due / Terms block top-right. */
@@ -24,7 +24,6 @@ export function PdfHeaderA({ ctx }: { ctx: PdfCtx }) {
         flexDirection: "row",
         justifyContent: "space-between",
         alignItems: "flex-start",
-        marginBottom: space.xl,
       }}
     >
       <Text style={{ fontSize: font.size.title, fontWeight: 600, letterSpacing: -0.5 }}>

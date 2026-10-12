@@ -124,10 +124,9 @@ export function MoneyField({
         if (draft.trim() === "") return onCommit(undefined);
         const minor = decimalToMinor(draft, exponent);
         if (minor === undefined) return setDraft(display);
-        const clamped = min !== undefined ? Math.max(min, minor) : minor;
-        // The draft still holds what was typed; show what was actually kept.
-        if (clamped !== minor) setDraft(minorToDecimal(clamped, exponent));
-        onCommit(clamped);
+        // Like NumField: leaving the field re-syncs the draft from the value,
+        // so a raised amount shows as what was kept, not what was typed.
+        onCommit(min !== undefined ? Math.max(min, minor) : minor);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();

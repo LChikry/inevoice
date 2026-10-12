@@ -5,10 +5,15 @@ specific, it means that everywhere — in types, in the UI, and in commit
 messages.
 
 **Invoice** — the document, and the unit of storage. Everything an invoice
-needs to render is on the record: parties, line items, discount, footer,
-attachments and its slot choices. Nothing is resolved by reference at render
-time, so an imported invoice from another machine renders identically without
-its clients or templates coming along.
+needs to render is on the record — parties, line items, discount, footer, its
+list of annexes and its slot choices — except the annex PDFs themselves, which
+are stored beside it (see **Annex bytes**). Nothing else is resolved by
+reference at render time, so an imported invoice from another machine renders
+identically without its clients or templates coming along.
+
+**Portable invoice** — an invoice together with its annex bytes: the unit that
+leaves or enters the app (a PDF export, a JSON export, an import), as opposed
+to the row that is stored.
 
 **Client** — a saved billing counterparty. An invoice may be attached to one
 (`clientId`) or not. Attaching copies the client's details into `billTo`; it
@@ -19,9 +24,12 @@ which is deliberate: an invoice is a record of what was sent.
 one-offs or invoices whose client was deleted. Not a client, not a placeholder
 record: just the absence of one.
 
-**Acronym** — a client's short prefix (`Acme Industries` → `AI`). Unique across
-clients; a collision disambiguates with a digit (`AI` → `AI2`). Only ever a
-*suggestion* — the user can type anything.
+**Acronym** — a client's short prefix (`Acme Industries` → `AI`). **Unique
+across clients**, and stored normalised (trimmed, upper case), so `ai` and `AI`
+are the same acronym. What the app proposes is only a suggestion — the user can
+type their own — but storage refuses a second client with one that is taken,
+and an import gives an incoming client a new one (`AI` → `AI2`) rather than
+fail.
 
 **Acronym sequence** — the numbering series an acronym owns: `AI-001`, `AI-002`,
 … The next number is computed by reading the stored invoice numbers and adding
@@ -35,9 +43,15 @@ a **credit line**, and it is supported (ADR-0004).
 unit: 1234 is $12.34, ¥1234, or 1.234 BHD depending on the currency's ISO
 exponent. There are no floats in money anywhere.
 
-**Annex** — a PDF attached to an invoice. Annexes are lettered A, B, C… by
-position, and the letters are reassigned whenever the list changes, so they
-always match the order they appear in.
+**Annex** — a PDF attached to an invoice. On the invoice it is a small record:
+id, title, file name, size. Annexes are lettered A, B, C… **by position**: the
+letter is derived from where the annex sits in the invoice's list and is never
+stored, so it cannot disagree with the order.
+
+**Annex bytes** — the PDF an annex stands for. Stored apart from the invoice,
+under (invoice id, annex id), so that saving an invoice never rewrites a PDF.
+Storage keeps the two in step: bytes exist for an annex if and only if the
+stored invoice lists it (ADR-0009).
 
 **Citation** — a line item referencing an annex, rendered as a superscript
 `[A]`. Many-to-many: an item may cite several annexes and an annex may be cited
@@ -57,6 +71,11 @@ choices onto the invoice; it does not link to it. Deleting a preset therefore
 never changes an existing invoice. A preset is either **built-in** — computed
 from code, always present, with no id and nothing to delete — or **saved** by
 the user, which is the only kind that is stored (ADR-0008).
+
+**Schema version** — the shape version of an invoice, on disk and in an
+export. Currently 2. An *export* of another version is rejected with a message
+that says so; a *database* written by an older build is converted when it is
+opened.
 
 **Draft / final** — an invoice's status. Final is a **soft lock**: the editor
 renders read-only, but the user can unlock it in one click. It marks intent,

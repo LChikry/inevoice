@@ -34,3 +34,21 @@ The built-in presets were code being persisted as user data; once they became
 computed (ADR-0008) there was nothing to seed and therefore no flag to keep,
 and the pair was removed from the port and from both adapters. The port now
 holds only what the user authored.
+
+## Amended 2026-10-12 (M18, M19) — two integrity rules the port does own
+
+"None of them is transactional" above is no longer the whole truth, and
+"get/put/delete/list per entity" needs two footnotes. Neither is domain
+assembly moving down; both are the port guarding the consistency of its own
+rows, which is the one thing only it can do:
+
+- **Annex bytes.** `putInvoice` writes the row and reconciles that invoice's
+  annex bytes in a single transaction, and `deleteInvoice` removes both. There
+  is no method that touches bytes alone (ADR-0009).
+- **Unique acronyms.** `putClient` rejects with `AcronymTakenError` when
+  another client holds the acronym (ADR-0010).
+
+The test for whether something belongs here is unchanged: could a caller get it
+wrong by ordering two calls badly, or by not knowing about a row it cannot see?
+Then it is the port's. Deciding *what* to write — which records a new invoice
+needs, what deleting a client does to its invoices — still lives above it.

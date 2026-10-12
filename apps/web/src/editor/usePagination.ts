@@ -24,10 +24,12 @@ const PAGE_TOLERANCE = 0.02;
  *
  * With the units right, what is left is honest drift, and it runs one way: a
  * draft sheet is taller than its PDF, because it carries chrome the PDF never
- * draws ("+ field" rows, empty description lines). Measured on the dev
- * fixture's LS-001: 2.08 pages here, so a third page is drawn; 2.02 with the
- * "+" rows hidden; 2 in the exported PDF. The count can therefore be one page
- * high for a draft that ends just under a boundary. It is not known to be low.
+ * draws ("+ field" rows, empty description lines, cite buttons). Measured on
+ * the dev fixture's LS-001, whose exported PDF is 2 pages: 2.08 pages as a
+ * draft, so a third is drawn; 2.02 with only the "+" rows hidden; 1.75 once it
+ * is marked final and the chrome is gone, which shows 2. So the count is right
+ * for a final invoice and can be one page high for a draft that ends near a
+ * boundary. It is not known to be low.
  *
  * Takes a **callback ref** rather than a RefObject on purpose. The editor
  * renders a loading state before the invoice arrives, so the sheet does not

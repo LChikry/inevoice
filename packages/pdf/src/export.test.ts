@@ -3,8 +3,15 @@ import { inflateSync } from "node:zlib";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFRawStream, degrees } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
-import { newInvoice, type Attachment, type Invoice, type LineItem } from "@invoice-maker/core";
-import { mergeWithAnnexes, renderInvoicePdf } from "./index";
+import {
+  addAttachment,
+  moveAttachment,
+  newInvoice,
+  type Attachment,
+  type Invoice,
+  type LineItem,
+} from "@invoice-maker/core";
+import { exportInvoiceFiles, mergeWithAnnexes, renderInvoicePdf } from "./index";
 
 /**
  * The export test that had never existed.
@@ -229,5 +236,102 @@ describe("a real exported invoice", () => {
     const doc = await PDFDocument.load(merged);
     expect(doc.getPage(2).getRotation().angle).toBe(90);
     expect((await pageTexts(merged))[2]).toBe("Annex A — Timesheet Q1 — rotated scan");
+  }, 60_000);
+});
+
+/**
+ * `exportInvoiceFiles` is what the export worker calls, and it is the only path
+ * on which the invoice *carries* its annexes — so it is the only one where the
+ * three places a letter appears can be checked against each other: the
+ * superscript citation after an item title, the annex index in the footer, and
+ * the banner stamped on the annex itself. The tests above merge annexes into an
+ * invoice that does not know about them, which exercises none of that.
+ */
+describe("exportInvoiceFiles", () => {
+  /** Whitespace-normalised, so letter-spacing and run boundaries do not matter. */
+  async function readable(bytes: Uint8Array): Promise<string[]> {
+    return (await pageTexts(bytes)).map((t) => t.replace(/\s+/g, " ").trim());
+  }
+
+  /** LS-001 with two annexes on the record; items 1 and 4 cite them. */
+  async function withAnnexes(): Promise<Invoice> {
+    const invoice = fixture();
+    const survey = await annexBytes([{ size: [400, 400] }, { size: [401, 401] }]);
+    const timesheet = await annexBytes([{ size: [300, 300] }]);
+    addAttachment(invoice, {
+      title: "Łódź site survey",
+      fileName: "site-survey.pdf",
+      data: new Blob([survey.buffer as ArrayBuffer], { type: "application/pdf" }),
+    });
+    addAttachment(invoice, {
+      title: "Timesheet Q1",
+      fileName: "timesheet-q1.pdf",
+      data: new Blob([timesheet.buffer as ArrayBuffer], { type: "application/pdf" }),
+    });
+    const [surveyId, timesheetId] = invoice.attachments.map((a) => a.id) as [string, string];
+    invoice.items[0]!.annexRefs = [surveyId];
+    invoice.items[3]!.annexRefs = [surveyId, timesheetId];
+    return invoice;
+  }
+
+  it("merged: citations, footer index and banners agree on the letters", async () => {
+    const files = await exportInvoiceFiles(await withAnnexes(), "merged");
+    expect(files.map((f) => f.fileName)).toEqual(["INV LS-001.pdf"]);
+
+    const bytes = files[0]!.bytes;
+    await saveArtifact("export-merged.pdf", bytes);
+    expect(await pageSizes(bytes)).toEqual(["595x842", "595x842", "400x400", "401x401", "300x300"]);
+
+    const pages = await readable(bytes);
+    const invoiceText = `${pages[0]} ${pages[1]}`;
+    expect(invoiceText).toContain("Instrumentation run 01 [A]");
+    expect(invoiceText).toContain("Instrumentation run 04 [A] [B]");
+    expect(invoiceText).toContain("A Łódź site survey B Timesheet Q1");
+    expect(pages.slice(2)).toEqual(["Annex A — Łódź site survey", "", "Annex B — Timesheet Q1"]);
+  }, 60_000);
+
+  it("separate: the invoice alone, plus a stamped bundle of its annexes", async () => {
+    const files = await exportInvoiceFiles(await withAnnexes(), "separate");
+    expect(files.map((f) => f.fileName)).toEqual(["INV LS-001.pdf", "INV LS-001 — annexes.pdf"]);
+
+    expect(await pageSizes(files[0]!.bytes)).toEqual(["595x842", "595x842"]);
+    // The invoice still cites and indexes annexes that travel in the other file.
+    expect((await readable(files[0]!.bytes)).join(" ")).toContain("Instrumentation run 01 [A]");
+
+    expect(await pageSizes(files[1]!.bytes)).toEqual(["400x400", "401x401", "300x300"]);
+    expect(await readable(files[1]!.bytes)).toEqual([
+      "Annex A — Łódź site survey",
+      "",
+      "Annex B — Timesheet Q1",
+    ]);
+  }, 60_000);
+
+  it("re-letters all three places when the annexes are reordered", async () => {
+    const invoice = await withAnnexes();
+    moveAttachment(invoice, invoice.attachments[1]!.id, -1);
+
+    const [file] = await exportInvoiceFiles(invoice, "merged");
+    const pages = await readable(file!.bytes);
+    const invoiceText = `${pages[0]} ${pages[1]}`;
+
+    // The timesheet is now A. Item 1 cites only the survey, which became B.
+    expect(invoiceText).toContain("Instrumentation run 01 [B]");
+    expect(invoiceText).toContain("Instrumentation run 04 [A] [B]");
+    expect(invoiceText).toContain("A Timesheet Q1 B Łódź site survey");
+    expect(await pageSizes(file!.bytes)).toEqual([
+      "595x842",
+      "595x842",
+      "300x300",
+      "400x400",
+      "401x401",
+    ]);
+    expect(pages.slice(2)).toEqual(["Annex A — Timesheet Q1", "Annex B — Łódź site survey", ""]);
+  }, 60_000);
+
+  it("exports a single file when the invoice has no annexes, whatever the mode", async () => {
+    for (const mode of ["merged", "separate"] as const) {
+      const files = await exportInvoiceFiles(fixture(), mode);
+      expect(files.map((f) => f.fileName)).toEqual(["INV LS-001.pdf"]);
+    }
   }, 60_000);
 });

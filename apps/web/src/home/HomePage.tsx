@@ -3,6 +3,7 @@ import {
   computeTotals,
   formatDate,
   formatMoney,
+  oversizeWarning,
   type Client,
   type Invoice,
 } from "@invoice-maker/core";
@@ -19,8 +20,6 @@ import { navigate } from "../router";
 import { useUi } from "../ui/Dialogs";
 import { useImportFiles } from "../useImportFiles";
 import { ClientEditor } from "./ClientEditor";
-
-const LARGE_BACKUP_BYTES = 25 * 1024 * 1024;
 
 function InvoiceRow({ invoice, onDelete }: { invoice: Invoice; onDelete: () => void }) {
   const totals = computeTotals(invoice);
@@ -59,13 +58,8 @@ export function HomePage() {
 
   const onExportAll = async () => {
     const { sizeBytes } = await exportAllJSONL();
-    if (sizeBytes > LARGE_BACKUP_BYTES) {
-      ui.toast(
-        `Backup is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB — embedded PDF ` +
-          "annexes make base64 backups about 33% larger than the originals.",
-        8_000,
-      );
-    }
+    const warning = oversizeWarning("Backup is", sizeBytes);
+    if (warning) ui.toast(warning, 8_000);
   };
 
   const byClient = useMemo(() => {

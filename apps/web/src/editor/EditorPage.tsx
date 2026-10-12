@@ -6,11 +6,12 @@ import { TopBar } from "./TopBar";
 import { usePagination } from "./usePagination";
 import { EDITOR_NOT_FOUND, useInvoiceEditor } from "./useInvoiceEditor";
 
-const { page } = tokens;
+const { page, ptToPx } = tokens;
 
 export function EditorPage({ invoiceId }: { invoiceId: string }) {
   const api = useInvoiceEditor(invoiceId);
-  const { pages, ref: sheetRef } = usePagination(page.height);
+  // The sheet is styled in pt; the hook measures the DOM, which answers in px.
+  const { pages, ref: sheetRef } = usePagination(ptToPx(page.height));
 
   if (api === EDITOR_NOT_FOUND) {
     return (

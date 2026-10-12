@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { base64Size, oversizeWarning } from "@invoice-maker/core";
 import type { EditorApi } from "@invoice-maker/templates";
 import { useUi } from "../ui/Dialogs";
 import { firstPageThumbnail } from "./thumbnail";
-
-const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 
 /** Cache first-page thumbnails by attachment id (data never changes per id). */
 function useThumbnails(ids: string[], blobFor: (id: string) => Blob | undefined) {
@@ -47,8 +46,12 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
     (id) => attachments.find((a) => a.id === id)?.data,
   );
 
+  // The panel holds raw PDF bytes; the limit is on the backup they turn into.
   const totalBytes = attachments.reduce((n, a) => n + a.data.size, 0);
-  const over = totalBytes > MAX_TOTAL_BYTES;
+  const sizeWarning = oversizeWarning(
+    "A JSON backup of this invoice would be",
+    base64Size(totalBytes),
+  );
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
@@ -142,12 +145,7 @@ export function AnnexPanel({ api }: { api: EditorApi }) {
         )}
       </div>
 
-      {over && (
-        <div className="annex-warn">
-          Attachments total {(totalBytes / 1024 / 1024).toFixed(1)} MB — JSON backups embed
-          them as base64 (~33% larger). Consider keeping under 25 MB.
-        </div>
-      )}
+      {sizeWarning && <div className="annex-warn">{sizeWarning}</div>}
 
       {!locked && (
         <button

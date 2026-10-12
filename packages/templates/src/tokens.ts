@@ -4,8 +4,25 @@
  * never hard-code sizes/colors in a variant.
  *
  * Units: PDF points (pt). A4 = 595.28 × 841.89 pt.
- * The HTML editor renders at CSS px == pt (scaled by canvas zoom).
+ *
+ * The HTML editor sizes everything in CSS `pt`, so its styles can use these
+ * numbers as they are. **A CSS point is not a CSS pixel.** CSS fixes 1in = 96px
+ * = 72pt, so 1pt is 4/3 px — and everything the DOM measures (`offsetTop`,
+ * `offsetHeight`, `getBoundingClientRect`, computed lengths) comes back in px.
+ * Comparing a measurement against a token therefore goes through `ptToPx`.
+ *
+ * This comment used to say "the HTML editor renders at CSS px == pt". That was
+ * false, and believing it made the pagination preview 33% too tall (F21).
  */
+
+/** CSS pixels per point: 96px and 72pt both make one inch, by definition. */
+export const PX_PER_PT = 96 / 72;
+
+/** A length in points, as the DOM will report it. */
+export function ptToPx(pt: number): number {
+  return pt * PX_PER_PT;
+}
+
 export const page = {
   width: 595.28,
   height: 841.89,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { oversizeWarning } from "@invoice-maker/core";
 import type { PdfExportMode } from "@invoice-maker/pdf";
 import type { EditorApi } from "@invoice-maker/templates";
 import { deleteInvoice, exportInvoiceJSON, flushInvoice, useSaveStatus } from "../data";
@@ -8,8 +9,6 @@ import { exportInvoicePdf } from "../export/exportPdf";
 import { CurrencyPicker } from "./CurrencyPicker";
 import { SaveStatus } from "./SaveStatus";
 import { TemplateSwitcher } from "./TemplateSwitcher";
-
-const LARGE_EXPORT_BYTES = 25 * 1024 * 1024;
 
 export function TopBar({ api }: { api: EditorApi }) {
   const { invoice, locked } = api;
@@ -53,13 +52,8 @@ export function TopBar({ api }: { api: EditorApi }) {
     setMenuOpen(false);
     try {
       const { sizeBytes } = await exportInvoiceJSON(invoice);
-      if (sizeBytes > LARGE_EXPORT_BYTES) {
-        ui.toast(
-          `Export is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB — embedded PDF ` +
-            "annexes make base64 backups about 33% larger than the originals.",
-          8_000,
-        );
-      }
+      const warning = oversizeWarning("Export is", sizeBytes);
+      if (warning) ui.toast(warning, 8_000);
     } catch (err) {
       await ui.alert({
         title: "JSON export failed",

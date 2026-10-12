@@ -7,17 +7,39 @@ export interface Pagination {
 }
 
 /**
+ * How far past a page boundary content may reach, as a fraction of a page,
+ * before it counts as needing another page.
+ *
+ * It is doing real work, not rounding off a wart: `offsetTop` and
+ * `offsetHeight` are integers, so summing five slots accumulates a few px of
+ * rounding error, and the division adds float noise on top. Without the slack
+ * an invoice that exactly fills a page flickers between N and N+1.
+ */
+const PAGE_TOLERANCE = 0.02;
+
+/**
  * Measure flowing content to predict how many A4 pages the PDF will need.
  * Approximate by design — the exported PDF is the source of truth, these
  * boundaries are only a preview (see PLAN risks).
+ *
+ * With the units right, what is left is honest drift, and it runs one way: a
+ * draft sheet is taller than its PDF, because it carries chrome the PDF never
+ * draws ("+ field" rows, empty description lines). Measured on the dev
+ * fixture's LS-001: 2.08 pages here, so a third page is drawn; 2.02 with the
+ * "+" rows hidden; 2 in the exported PDF. The count can therefore be one page
+ * high for a draft that ends just under a boundary. It is not known to be low.
  *
  * Takes a **callback ref** rather than a RefObject on purpose. The editor
  * renders a loading state before the invoice arrives, so the sheet does not
  * exist on the first render; with a `RefObject`, an effect that correctly
  * depends on `[ref, pageHeight]` reads `null`, returns, and never runs again.
  * A callback ref makes the element's arrival the thing the effect depends on.
+ *
+ * @param pageHeightPx one page, in **CSS pixels** — the unit every DOM
+ *   measurement below is in. The page tokens are points; convert with
+ *   `tokens.ptToPx`. Passing points here is F21: every count 4/3 too high.
  */
-export function usePagination(pageHeightPt: number): Pagination {
+export function usePagination(pageHeightPx: number): Pagination {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [pages, setPages] = useState(1);
 
@@ -43,7 +65,7 @@ export function usePagination(pageHeightPt: number): Pagination {
       const padBottom = parseFloat(getComputedStyle(el).paddingBottom) || 0;
       const total = flowBottom + footer.offsetHeight + padBottom;
 
-      const next = Math.max(1, Math.ceil(total / pageHeightPt - 0.02));
+      const next = Math.max(1, Math.ceil(total / pageHeightPx - PAGE_TOLERANCE));
       setPages((prev) => (prev === next ? prev : next));
     };
 
@@ -83,7 +105,7 @@ export function usePagination(pageHeightPt: number): Pagination {
       mo.disconnect();
       ro.disconnect();
     };
-  }, [el, pageHeightPt]);
+  }, [el, pageHeightPx]);
 
   return { pages, ref: setEl };
 }

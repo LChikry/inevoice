@@ -97,5 +97,13 @@ the table starts on page 1, every row is there in order, no page is empty.
   break lines mark the sheet, not the exact rows where the PDF breaks. Drawing
   the true break positions would need the renderer to report them, which it
   does not.
+
+  Looked at on screen, with `LS-001` (two pages, on a draft sheet 2.14 pages
+  long): it reads as an ordinary page end — the content, then the bottom
+  margin — with one "Page 2" line and no third page. Nothing marks the extra
+  length and nothing looks broken. Marked final, the same sheet is exactly two
+  pages tall with the footer at the bottom of the second, as in the PDF. The
+  "Page 2" line itself crosses the items table a row or so away from where the
+  PDF really breaks, as it always has.
 - When a block is pushed to the next page it now arrives with its leading gap,
   so totals that open a page sit 28pt below the top margin rather than at it.

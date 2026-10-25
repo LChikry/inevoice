@@ -10,9 +10,12 @@ import { AmountSchema, MAX_AMOUNT, type Money } from "./scalars";
  *   the minor unit. `subtotal = Σ lineAmount`.
  * - A discount — a percentage of the subtotal (rounded half-up) or a fixed
  *   amount — is **prorated across positive lines only**: a credit line keeps
- *   its own amount as its tax base. The shares sum exactly to the discount
- *   (largest remainders first, ties in line order). Nothing is prorated when
- *   the subtotal is not positive or no line is.
+ *   its own amount as its tax base. Each share is truncated, then the units
+ *   left over go one at a time to the lines with the largest amounts, ties in
+ *   line order, so the shares sum exactly to the discount. That is dinero.js's
+ *   `allocate`, which v2 uses — not largest remainder: 99 over [2, 2, 96]
+ *   gives [2, 1, 96], not [2, 2, 95]. Nothing is prorated when the subtotal is
+ *   not positive or no line is.
  * - `tax = Σ round((lineAmount − share) × rate / 100)`, rounded per line.
  * - `total = subtotal − discount + tax`; `paid = Σ` the live (not deleted)
  *   payments passed alongside; `balanceDue = total − paid`. A discount larger

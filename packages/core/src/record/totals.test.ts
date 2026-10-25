@@ -348,6 +348,18 @@ describe("line breakdown", () => {
     ]);
   });
 
+  it("gives the leftover units to the largest lines, not the largest remainders (R8)", () => {
+    // 99 over [2, 2, 96]: exact shares 1.98, 1.98, 95.04; truncated 1, 1, 95,
+    // 2 left over. Largest lines first: 96 then the first 2 → [2, 1, 96].
+    // (Largest remainder would give [2, 2, 95].) This is dinero.js's
+    // allocate, which v2 uses, so v3 keeps it.
+    const t = totals({
+      lines: [line({ unitPrice: 2 }), line({ unitPrice: 2 }), line({ unitPrice: 96 })],
+      discount: { kind: "fixed", amount: 99 },
+    });
+    expect(t.lines.map((l) => l.discountShare)).toEqual([2, 1, 96]);
+  });
+
   it("gives tied lines the remainder in order", () => {
     // allocate(10, [1, 1, 1]) → 3 each, the remaining 1 to the first.
     const t = totals({

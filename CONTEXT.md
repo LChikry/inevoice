@@ -178,8 +178,8 @@ edit in the future. Ties between devices are broken by device id, then
 operation id, so every device orders operations the same way.
 
 **Clock stamp** — `lastChange`: the hybrid-logical-clock time of a record's
-last change and the device that made it, on every business, client and
-document. Per-record last-writer-wins compares stamps; equal clocks fall to
+last change and the device that made it, on every business, client,
+document and payment. Per-record last-writer-wins compares stamps; equal clocks fall to
 the device id, so every device picks the same winner. There is no separate
 `updatedAt`: the stamp's time is the time of the last change.
 

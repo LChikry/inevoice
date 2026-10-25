@@ -1,183 +1,782 @@
-# Invoice Maker — Implementation Plan
+# PLAN.md — from prototype to a downloadable alpha
 
-A local-first, one-page invoice platform. Web app first, Electron later. No server, no external services.
+The work plan. Each task below is sized for one agent session and is written to
+be picked up cold: read `CLAUDE.md` first (priorities, standards, workflow),
+then the task. Words in **bold** are defined in `CONTEXT.md`.
+
+**Goal of this plan:** a signed, auto-updating Electron alpha for macOS, Windows
+and Linux, published on GitHub Releases, plus the same app as an offline web
+app — built on the target architecture below, meeting the budgets in
+`CLAUDE.md`. Compliance packs come after the alpha (Phase 8).
+
+## How to use this plan
+
+1. **Pick a task** whose status is `todo` and whose dependencies are `done`.
+   Tasks in the same phase with no dependency between them can run in
+   parallel — but two tasks that edit the same files must not.
+2. **Work it** as `CLAUDE.md` › *Working a task* says: investigate → implement
+   → review → verify live → close it.
+3. **Close it here**, in the same change: set its status in the board, and add
+   an entry to the *Log* at the bottom — date, task, what changed, what you
+   measured, what you could not verify, follow-ups. If the task turned out
+   wrong, fix the task text and say why in the log.
+4. **Owner** marks a step only the owner can do (accounts, secrets, money,
+   decisions). An agent reaching one stops and asks; it does not improvise.
+
+**Reference machines** for every performance number: (1) the owner's Apple
+Silicon Mac; (2) a mid-range Windows laptop (4 cores, 8 GB) — **Owner** to
+provide. Until (2) exists, also measure with Chromium CPU throttling at 4× and
+report both. Budgets are in `CLAUDE.md` › *Performance*; task A1 calibrates
+them.
+
+## Status board
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| **Phase 0 — make today's app safe** | | | |
+| Q1 | Persistent storage and backup nudge (web) | — | todo |
+| Q2 | Offline web app (service worker, installable) | — | todo |
+| Q3 | Error boundaries and a single error sink | — | todo |
+| Q4 | Fields commit while typing | — | todo |
+| Q5 | Two tabs cannot overwrite each other | — | todo |
+| R0 | GitHub repository and CI gate | **Owner** | todo |
+| **Phase 1 — foundations** | | | |
+| M1 | Data model v3: record, design, assets, issued | — | todo |
+| M2 | Invoice series, issuing, credit notes | M1 | todo |
+| M3 | Storage port v3, IndexedDB + memory adapters | M1 | todo |
+| M4 | The engine: off the UI thread, op log, undo | M3 | todo |
+| M5 | Portable package, backup, import from v2 | M1, M3 | todo |
+| **Phase 2 — one renderer** | | | |
+| P1 | Design model → Typst, starter designs at parity | M1 | todo |
+| P2 | Render module (Typst host) from the spike | P1 | todo |
+| P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
+| P4 | Retire react-pdf and the HTML variants | PV2, P3 | todo |
+| **Phase 3 — Page view** | | | |
+| PV1 | Page canvas: pages, zoom, windowed rendering | P2, M4 | todo |
+| PV2 | Editing on the page | PV1 | todo |
+| PV3 | Structure edits: lines, annexes, clients | PV2 | todo |
+| **Phase 4 — Sheet view** | | | |
+| SV1 | Grid foundation for line items | M4 | todo |
+| SV2 | Typed custom columns and formulas | SV1 | todo |
+| SV3 | The register: every invoice as a grid | SV1, M2 | todo |
+| SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
+| **Phase 5 — design** | | | |
+| DS1 | Theme editor | P1, PV1 | todo |
+| DS2 | Layout editing: blocks, order, columns | DS1 | todo |
+| DS3 | Images, logo, signature, payment QR | DS2 | todo |
+| DS4 | Design gallery | DS3 | todo |
+| **Phase 6 — desktop** | | | |
+| DT1 | Electron shell, security baseline, utility process | M4 | todo |
+| DT2 | SQLite adapter, backups, issued-PDF folder | DT1, M3 | todo |
+| DT3 | Native integration | DT1 | todo |
+| DT4 | Packaging, code signing, notarization | DT1, R0, **Owner** | todo |
+| DT5 | Auto-update | DT4 | todo |
+| DT6 | Opt-in crash reports (desktop and web) | DT1, Q3, **Owner** | todo |
+| DT7 | Release pipeline | DT4, DT5 | todo |
+| **Phase 7 — alpha release** | | | |
+| A1 | Performance harness, budgets calibrated | PV2, SV1, DT2 | todo |
+| A2 | First run and onboarding | PV3, SV3 | todo |
+| A3 | Accessibility and keyboard audit | PV3, SV3, DS1 | todo |
+| A4 | Publish the alpha | all of the above, **Owner** | todo |
+| **Phase 8 — compliance (after the alpha)** | | | |
+| C1 | Jurisdiction pack framework | A4 | todo |
+| C2 | EU: EN 16931 CII, Factur-X / ZUGFeRD | C1 | todo |
+| C3 | EU: Peppol BIS Billing 3.0 (UBL) export | C1 | todo |
+| C4 | US pack | C1 | todo |
+
+Critical path: M1 → M3 → M4 → PV1 → PV2 → PV3 → A2 → A4, with P1 → P2 joining
+at PV1 and DT1 → DT4 → DT5 → DT7 joining at A4. Phase 0 and R0 can start
+immediately and in parallel.
+
+## Target architecture
+
+```
+packages/core        domain: record types, money, numbering, formulas, validation,
+                     jurisdiction rules. Pure TypeScript — no React, no DOM, no I/O.
+packages/document    the design model (theme, blocks, bindings) → Typst source;
+                     starter designs as data.
+packages/render      Typst host: compile, SVG diff, PDF / PDF/A, field boxes, fonts.
+                     Runs in a worker (web) or the utility process (desktop).
+packages/engine      commands, operation log, undo/redo, queries with
+                     subscriptions, issuing. Runs off the UI thread.
+packages/storage     the storage port + adapters: memory, IndexedDB, SQLite;
+                     one contract suite run against all of them.
+packages/formats     everything that enters or leaves: the .invoice package,
+                     backups, CSV, e-invoice XML.
+packages/ui          React: Page view, Sheet view, Home/register, design panel,
+                     settings. Talks only to the engine.
+apps/web             PWA shell: service worker, persistent storage, file access.
+apps/desktop         Electron: thin main, preload bridge, utility process hosting
+                     engine + render + SQLite; packaging, updates, crash reports.
+```
+
+**One rule above all:** the UI never holds the truth. It sends commands to the
+**engine** and renders what the engine's subscriptions report. One typed
+message channel, validated at the boundary — a Worker port on the web, an
+Electron `MessagePort` on desktop. The same engine code runs in both.
+
+## Decisions
+
+Direction-level choices. Do not reopen one without new evidence; if you have
+it, write it here as an amendment.
+
+1. **Typst is the only renderer** (2026-10-25). The editor's pages and the PDF
+   come from the same layout. The spike (`spikes/typst/README.md`) measured
+   1.9 ms of worker time and 16 ms edit-to-pixels for LS-001, ~10× faster than
+   react-pdf at every size; exact pagination; field boxes for in-place editing;
+   PDF/A-3b that veraPDF passes. Rejected: keeping HTML + react-pdf (two
+   implementations of every design option cannot reach Canva-level variety);
+   Chromium `printToPDF` (no programmatic equivalent on the web, and browser
+   engines differ).
+2. **Storage: SQLite on desktop, IndexedDB on the web, one port** (2026-10-25).
+   SQLite gives desktop a real library file, transactions, constraints and
+   queries. On the web, IndexedDB is ample for one person's invoices, and
+   SQLite-in-OPFS across tabs is fragile. Two adapters make the port a real
+   seam; one contract suite keeps them equal.
+3. **The engine runs off the UI thread, and TanStack Query goes** (2026-10-25).
+   It is a cache for server data. Local data the engine owns is pushed to
+   subscribers. The data module's domain-shaped hooks survive, so views are not
+   rewritten for this.
+4. **Numbering: one series per business per fiscal year, assigned at issue**
+   (2026-10-25, owner). `ACME-26-0001`. Drafts have no number; issued invoices
+   are never deleted, only credited; no client code in the number. Uppercase,
+   `A–Z 0–9 -`, ≤ 16 characters — the strictest limits found (India's GST
+   rule 46(b), whose portal upper-cases numbers). One continuous series with an
+   optional second-series letter fits the EU directive's "one or more series",
+   France's continuity rule and Morocco's continuous-series rule. A pasted
+   proposal (`ACMEK7b260001`) was rejected for its case-significant letter and
+   its unexplained parts.
+5. **CSV is for interchange, never storage** (2026-10-25, owner). No types, no
+   nesting, no binary, locale-dependent separators, and Excel destroys 24-digit
+   RIBs and leading zeros. Import and export only.
+6. **Compliance arrives one jurisdiction at a time, EU first** (2026-10-25,
+   owner). The owner's market is people working alone with companies in the US
+   or Europe. The US mandates no invoice format, so its pack is light. The EU
+   shares one semantic model (EN 16931): Belgium requires Peppol B2B
+   e-invoices since 1 Jan 2026, Germany phases in issuing over 2027–2028,
+   France requires small businesses to issue from 1 Sep 2027, and ViDA requires
+   structured cross-border B2B invoices by 1 Jul 2030. The record is shaped
+   after EN 16931 from M1, so packs add outputs, not a migration.
+7. **Electron, not Tauri** (2026-10-25). One Chromium on all three OSes; Tauri's
+   three system webviews (WebKitGTK on Linux especially) would multiply UI
+   defects.
+8. **Sync-ready, no sync in the alpha, no CRDT** (2026-10-25). One person on a
+   few devices needs an operation log, per-record last-writer-wins and
+   tombstones, not a CRDT. The model carries those from M1; sync itself comes
+   later.
+9. **From day one: code signing and notarization, auto-updates, opt-in crash
+   reports** (2026-10-25, owner). Phase 6.
+10. **No ADRs** (2026-10-25, owner). Decisions live where `CLAUDE.md` ›
+    *Recording decisions* says.
+
+## Open decisions — Owner
+
+| Decision | Needed by | Notes |
+|---|---|---|
+| Product name and app id (`com.yourco.app`) | DT1 | Baked into signing, updates and the data folder; painful to change later. |
+| License: open source or proprietary | R0 | Decides whether the repository is public. |
+| Apple Developer Program account | DT4 | $99/year; needed for Developer ID signing and notarization. |
+| Windows signing: Azure Trusted Signing or a certificate | DT4 | Unsigned installers trigger SmartScreen warnings. |
+| Crash-report service: Sentry (hosted) or self-hosted (e.g. GlitchTip) | DT6 | Privacy and cost trade-off; reports are opt-in either way. |
+| A mid-range Windows reference machine | A1 | Or accept throttled-Chromium numbers. |
+| Publish the web app too (e.g. GitHub Pages) | A4 | Optional for the alpha. |
 
 ---
 
-## 1. Locked decisions (from design interview, 2026-07-23)
+## Phase 0 — make today's app safe
 
-| Area | Decision |
-|---|---|
-| PDF engine | `@react-pdf/renderer` generates the invoice as vector PDF in-browser; `pdf-lib` appends uploaded attachment PDFs and stamps annex banners. One merged A4 file. |
-| Storage | IndexedDB via Dexie, hidden behind a `StorageAdapter` interface so Electron can later swap in SQLite/files. |
-| Stack | pnpm workspaces + Vite + React + TypeScript. |
-| Templates | Slot system: page = fixed vertical stack of named slots (Header, Parties, Items, Totals, Footer). Each slot has swappable variants; a "template" is a saved combination of variant choices. Every variant has an HTML (editor) and a PDF (`@react-pdf`) implementation sharing design tokens. |
-| Numbering | Counter keyed by acronym, e.g. `MMC-001`, `MMC-002`; acronym derived from BILL TO name (initials of words; single word → first 3 letters), 3-digit padded. Always manually editable — auto value is a suggestion. Next number = max existing for that acronym + 1, computed from stored invoices (never a stored counter). Acronyms are unique across clients: on derivation collision the suggestion auto-disambiguates with a numeric suffix (`MMC2`, `MMC3`, …), still user-editable — so per-acronym and per-client sequences coincide. |
-| Clients | First-class records ("clients as groups"): client list → client's invoices → create new / edit existing. Client stores contact details + acronym. Invoices may also exist without a client (`clientId` unset): created from a global "New invoice" button, they appear under an **Unregistered** group on Home and get no prefill. The editor's BILL TO block has a client picker to link one mid-edit (sets `clientId`, prefills, moves it under that client). |
-| Overflow | Auto-paginate. Editor renders additional A4 pages as content grows; `@react-pdf` wraps tables natively. Totals/footer sit on the last invoice page. |
-| Citations | Attachments are lettered annexes (Annex A, B, …). Many-to-many: an item can cite several annexes, an annex can be cited by several items. Rendered as superscript `[A]` after the item title. |
-| Annex labeling | pdf-lib stamps a slim banner on the first page of each appended PDF: "Annex A — <title>". Invoice footer gets a one-line annex index. |
-| Backups | JSON (single invoice) and JSONL (all invoices) embed attachment PDFs as base64 with annex letter + title. Import fully restores state on any machine. |
-| Currency | Full ISO 4217 searchable dropdown, USD/MAD/EUR pinned. Formatting via `Intl.NumberFormat`, English digit grouping. One currency per invoice. |
-| Totals block | Subtotal, [Discount], [Tax], **Balance Due** (big, bold), [Paid]. Discount (percent or fixed) and Paid render **only when set**. When every row's tax is 0%, both the items-table Tax % column and the totals Tax line are hidden (a "+ tax" affordance / typing a rate brings them back). Balance Due = Total − Paid. |
-| Dates | Spelled month, international order: `17 April 2026`. |
-| Terms | Picker (Due on receipt / Net 15 / Net 30 / Net 45 / custom text). Picking Net-N sets Due Date = Issue + N days; both stay independently editable. |
-| Language | Per-invoice EN/FR toggle translating fixed labels only (Invoice/Facture, Bill To, Subtotal, Annex/Pièce jointe…). Dates localize month names with the invoice language (`17 April 2026` / `17 avril 2026`) via `Intl.DateTimeFormat`; number grouping stays English-style. App UI stays English. |
-| Saving | Autosave (debounced) to IndexedDB on every change. Invoice status chip: draft/final. **Final = soft lock**: editor turns read-only with a "Final — unlock to edit" affordance that flips back to draft; export available in both states. |
-| Sender profile | Settings stores FROM details + footer payment/bank info; pre-fills every new invoice, editable per invoice. |
+These fix the defects listed in the October architecture review on the code
+that exists now. They are cheap, and most of their logic carries into the new
+architecture.
 
-Decisions made by the implementer (uncontroversial defaults):
-- Per-item tax defaults to 0%; typed as percentage per row. Invoice Tax total = Σ(row amount × row tax%).
-- Export dialog offers: **merged PDF** (default), **invoice-only PDF + separate annex bundle PDF**, **JSON**, and (from the client/list views) **JSONL all**.
-- Attachment previews in the editor use `pdfjs-dist` first-page thumbnails in an annex side panel; full pages are not simulated in the editor.
-- Money math uses **dinero.js v2** (`dinero.js@^2.0.2` — now stable on npm, alpha risk resolved): immutable integer arithmetic, per-currency minor-unit exponents (JPY=0, BHD=3, …), and `allocate()` for prorating discounts across lines without rounding drift. `@dinero.js/currencies` is **not** used (still alpha-only): `core` ships its own full ISO 4217 table (code, display name, exponent) — needed for the currency dropdown anyway — and builds Dinero currency objects from it. Persistence stays library-agnostic: DB and JSON store plain integer minor units; `packages/core` hydrates them into Dinero objects for calculation.
-- JSON schema carries a `schemaVersion` field from day 1; importers migrate forward.
+### Q1 — Persistent storage and backup nudge (web)
 
-Interview round 2 (2026-07-23, resolved with user):
-- **Template snapshot**: every slot variant has a stable `VariantId` (`header/A`, `parties/B`, …). The invoice stores its own `slots: Record<SlotName, VariantId>` snapshot; a Template is just a named preset of variant references **copied** onto the invoice when applied. Editing/deleting a preset never changes existing invoices.
-- **Reference images**: user will add `good_top_layout_and_design.png`, `nice_footer_with_payment_info.png`, `good_footer.jpeg` under `reference/` before M3; M8's visual pass checks against them.
-- **Git**: repo initialized at M0; one commit per milestone when its acceptance check passes (PLAN.md update is the first commit). Local only, no remote.
+**Why.** `navigator.storage.persist()` is never called, so the browser may evict
+the database under storage pressure, and Safari can delete a site's storage
+after 7 days without a visit unless the app is installed. For legal records
+that is data loss.
+**Do.**
+- Request persistence after the first saved invoice (some browsers only grant
+  it after engagement); record the answer.
+- If persistence is denied or unknown, show a calm, dismissible banner
+  explaining the risk, offering "Install app" (where supported) and "Download
+  a backup".
+- Remind to back up when the last backup is older than N days and data changed
+  since (N = 7, a setting). Track `lastBackupAt` in the profile/settings.
+**Files.** `apps/web/src/data/`, `apps/web/src/home/HomePage.tsx`, a small
+banner in `apps/web/src/ui/`.
+**Done when.** In the browser pane: `navigator.storage.persisted()` is checked
+and requested; the banner appears when not persisted and goes when dismissed;
+the backup reminder appears with a stale `lastBackupAt` and its button
+downloads a backup that re-imports. Screenshots of each state.
+
+### Q2 — Offline web app (service worker, installable)
+
+**Why.** There is no service worker: reloading without a network shows nothing.
+**Do.**
+- Add `vite-plugin-pwa` (Workbox) with a precache of the app shell, the PDF
+  worker chunk, fonts and pdf.js. Web app manifest with icons.
+- Update flow: a new version waits; the app shows "Update available — reload"
+  and never reloads on its own while an edit is unsaved.
+**Files.** `apps/web/vite.config.ts`, `apps/web/index.html`, `apps/web/public/`.
+**Done when.** In the browser pane, after one visit: go offline (DevTools
+network offline or stop the server), reload — Home and an invoice open, and a
+PDF exports. Install prompt available. The update banner shown after a
+rebuild. Screenshots offline.
+
+### Q3 — Error boundaries and a single error sink
+
+**Why.** There are no error boundaries anywhere: one render exception blanks the
+whole app.
+**Do.**
+- An `ErrorBoundary` per region (Home list, editor sheet, annex panel, top bar,
+  settings) whose fallback says what failed and offers "Try again" and "Copy
+  details"; the rest of the app keeps working.
+- One `reportError(error, context)` sink that every boundary,
+  `window.onerror`, `unhandledrejection` and the autosaver's error state call.
+  It logs to the console now; DT6 connects it to crash reports.
+**Files.** `apps/web/src/ui/ErrorBoundary.tsx`, `apps/web/src/App.tsx`,
+`apps/web/src/editor/EditorPage.tsx`, `apps/web/src/main.tsx`.
+**Done when.** A dev-only `__throwIn("editor")` (and one per region) makes that
+region show its fallback while the others stay usable — verified in the browser
+pane for each region, with screenshots. `pnpm test` covers `reportError`'s
+de-duplication.
+
+### Q4 — Fields commit while typing
+
+**Why.** `packages/templates/src/html/fields.tsx` commits on blur only: totals do
+not move while you type a price, and text typed before a crash or tab kill is
+lost.
+**Do.** Commit on every change (the autosaver already debounces the write);
+keep the trim/normalise step for blur. Numbers commit when they parse; an
+unparsable intermediate state ("1.") does not wipe the stored value.
+**Done when.** In the browser pane: typing a unit price updates the line amount
+and totals on each keystroke; typing a title then reloading within a second
+keeps the title. Screenshot of totals mid-typing.
+
+### Q5 — Two tabs cannot overwrite each other
+
+**Why.** Two tabs editing one invoice silently overwrite each other, and each
+tab's cache goes stale.
+**Do.** Web Locks: a tab holds `invoice:<id>` while its editor is open; a second
+tab opening the same invoice gets a read-only view with "Open in this tab
+instead", which asks the first tab to release. A `BroadcastChannel` invalidates
+the other tabs' caches after every committed write.
+**Done when.** In two browser-pane tabs: the second tab shows the invoice
+read-only with the take-over button; taking over works; an edit in one tab
+appears on the other tab's Home within a second. Screenshots of both tabs.
+M4 replaces the mechanism (one engine owner per origin) but keeps this
+behaviour.
+
+### R0 — GitHub repository and CI gate
+
+**Owner** creates the GitHub repository (visibility per the license decision)
+and adds the remote. **Agent** then:
+- adds `.github/workflows/ci.yml`: on every push and PR, `pnpm install
+  --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build` on
+  ubuntu-latest, macos-latest and windows-latest; caches the pnpm store;
+- adds issue templates (bug report with app version and OS, feature request)
+  and a pull-request template that asks for the verification evidence
+  `CLAUDE.md` requires;
+- makes the gate a required check on `main` (**Owner** confirms the branch
+  protection settings).
+**Done when.** A PR shows the three-OS gate green; a deliberately failing test
+on a scratch branch turns it red.
 
 ---
 
-## 2. Monorepo layout
+## Phase 1 — foundations
 
-```
-invoice-maker/
-├─ pnpm-workspace.yaml
-├─ apps/
-│  └─ web/                 # Vite + React SPA (future: apps/desktop for Electron)
-├─ packages/
-│  ├─ core/                # Domain model, calculations, numbering, serialization, i18n labels. Zero React.
-│  ├─ templates/           # Slot/variant components: html/ and pdf/ implementations + shared tokens.ts
-│  ├─ storage/             # StorageAdapter interface + Dexie implementation
-│  └─ pdf/                 # Export pipeline: react-pdf render → pdf-lib merge/stamp
-```
+### M1 — Data model v3: record, design, assets, issued
 
-Rules:
-- `core` imports nothing from React/DOM — it must run unchanged in Electron main or a worker.
-- `apps/web` never touches Dexie directly; only through `storage`'s interface.
-- `templates/html` and `templates/pdf` variants are kept visually in sync via `tokens.ts` (spacing, font sizes, colors) and per-variant visual snapshot tests.
+**Why.** Today one `Invoice` row mixes the business facts, the presentation
+(slots) and annex references, and has no notion of an issued document. The
+target separates them (terms in `CONTEXT.md` › *Planned*).
+**Do.** In `packages/core`, define and validate (zod, exact optional types, the
+schema-only-once-the-editor-keeps-it rule):
+- **Business**: legal name, display name, address, tax identifiers as
+  `{ scheme, value }[]` (VAT, SIREN/SIRET, ICE, EIN…), bank accounts, defaults
+  (currency, language, terms, design, paper size), fiscal-year start, series.
+- **Client**: name, addresses, contacts, tax identifiers, default currency and
+  language. Acronyms leave with the acronym sequence; keep a short label only
+  if a view needs one.
+- **Document** (`kind: "invoice" | "creditNote"`): business, client snapshot
+  (copied, as today), status `draft | issued`, issue/due dates, currency,
+  language, terms, lines, discount, payments (amount + date, not one "paid"
+  number), notes, footer text, annex list (asset hash + title), design
+  reference, `creditFor` for credit notes, timestamps, `deletedAt` tombstone
+  (drafts only).
+- **Line**: id, title, description, quantity as an exact decimal (scaled
+  integer — decide and record it), unit (UN/ECE Rec 20 code), unit price in
+  minor units, tax category + rate, cited annexes, custom column values.
+  Keep the totals rules in `CONTEXT.md` › *Rules* exactly; port
+  `computeTotals` and its tests, then extend them to payments and decimal
+  quantities.
+- **Asset**: SHA-256 hash, media type, size, original name. Bytes stored once.
+- **Issued record**: the frozen record, the design snapshot, font hashes, the
+  PDF's asset hash, app version, issued-at. Immutable.
+- **Operation**: id, document id, hybrid-logical-clock timestamp, device id,
+  forward and inverse patches (immer's), kind. The shape M4 persists.
+EN 16931 shapes the record: check each business term the CII mapping needs
+(BT-1 number, BT-2 issue date, BT-31 seller VAT id, BT-48 buyer VAT id, BT-129
+quantity, BT-130 unit, BT-151 VAT category…) has a home, even when the UI
+does not show it yet.
+**Files.** `packages/core/src/` (new `record/`, `design/`, `assets/` folders),
+`CONTEXT.md` (move the terms to *In the code*).
+**Done when.** Types, schemas and pure operations exist with tests; property
+tests (fast-check) show `computeTotals` never throws and that line shares of a
+discount sum exactly to it; the gate passes. No UI change yet.
 
-## 3. Data model (packages/core)
+### M2 — Invoice series, issuing, credit notes
 
-```ts
-type Money = number; // integer minor units (scale = the invoice currency's ISO exponent); hydrated into Dinero objects for math
+**Why.** Decision 4. Today numbers are suggested on drafts, a deleted number is
+reused, and numbering splits by client.
+**Do.**
+- Series config on the business: code (prefix), optional series letter, number
+  template (default `{CODE}-{YY}{SERIES}-{SEQ:4}` → `ACME-26-0001`), fiscal-year
+  start. Validate templates against the limits in decision 4 *for the next
+  number that would be produced*.
+- `issue(document)`: validates the document (required fields per the active
+  rules), allocates `seq = max(issued seq in series and fiscal year) + 1` **in
+  the same transaction** that freezes it, renders and stores the PDF, writes
+  the issued record. Storage enforces `UNIQUE(business, series, fiscalYear,
+  seq)` and `UNIQUE(business, number)`.
+- Issued documents cannot be edited or deleted; "Correct" creates a **credit
+  note** referencing the original, prefilled to reverse it fully or partly.
+  Credit notes have their own series, default `{CODE}-{YY}CN-{SEQ:4}` — two
+  letters, so it can never collide with a one-letter invoice series.
+- A gap report: per series and fiscal year, the numbers issued, and any gap
+  (there should be none) or out-of-order date.
+- Issue confirms once (it is irreversible): show the number it will get.
+**Done when.** Tests cover allocation under concurrent `issue` calls (storage
+rejects the second, the engine retries with the next number), fiscal-year
+rollover, the 16-character limit, credit notes. In the running app (after PV3,
+or with a temporary button before it): issue two invoices → `ACME-26-0001`,
+`0002`; delete is refused for issued; a credit note gets `ACME-26CN-0001`.
 
-interface Party { name?; email?; phone?; address?; website?: string }   // all optional lines
+### M3 — Storage port v3, IndexedDB + memory adapters
 
-interface Client extends Party { id: string; acronym: string; createdAt: string }
+**Why.** The port must hold the new model, apply a multi-record change
+atomically (today `deleteClient` and import are not atomic) and store assets by
+hash.
+**Do.**
+- Port: `apply(changeset)` — puts, deletes and tombstones across tables in one
+  transaction, rejecting with typed errors (unique violations, missing assets,
+  writes to issued records); reads by id and by indexed query (documents by
+  client, status, issue date; issued by series/year); asset `has/put/get` by
+  hash; operation log append and range read; a change feed for M4.
+- Adapters: memory (tests), IndexedDB (web, Dexie is fine). One contract suite,
+  run against both — and later SQLite (DT2).
+- Constraints in the adapters, not the callers: series uniqueness, immutability
+  of issued records, assets referenced exist.
+- A database written by the current build (v4) is migrated when opened — the
+  owner's local data must survive (`CLAUDE.md` › *Stage*). Test it against a
+  database built the old way, as `migrations.test.ts` does today.
+**Done when.** The contract suite passes on both adapters, including atomicity
+(a changeset with one bad write leaves nothing behind) and the migration test.
 
-interface LineItem {
-  id: string;
-  title: string;          // full color
-  description?: string;   // grayed out
-  qty: number;
-  unitPrice: Money;
-  taxPct: number;         // 0–100
-  annexRefs: string[];    // Attachment ids (many-to-many)
-}
+### M4 — The engine: off the UI thread, op log, undo
 
-interface Attachment {
-  id: string;
-  letter: string;         // 'A', 'B', ... assigned by order, reassigned on delete
-  title: string;          // user label shown in banner + index
-  fileName: string;
-  data: Blob;             // PDF bytes (base64 in JSON export)
-}
+**Why.** One owner of the data, off the main thread; undo everywhere; no edit
+ever lost; tabs that cannot collide.
+**Do.**
+- `packages/engine`: commands (one per user intention: `setLineField`,
+  `addLine`, `issue`, …) that produce immer patches; each is appended to the
+  operation log and applied in one storage changeset; inverse patches give
+  **undo/redo** across both views. Queries are subscriptions: the UI receives
+  results when they change, never polls.
+- Runs in a dedicated worker on the web. One engine per origin: the first tab
+  takes a Web Lock and hosts it; other tabs talk to it over a
+  `BroadcastChannel`/`MessagePort` bridge and take over if it goes away.
+- Every edit is durable before it can be lost: the op-log append is the commit,
+  well inside the "a second on screen" rule in `CLAUDE.md`.
+- One typed, versioned message protocol between UI and engine, validated at
+  both ends.
+- `apps/web/src/data/` keeps its domain-shaped hooks but subscribes to the
+  engine; TanStack Query is removed.
+**Done when.** In the browser pane: edits survive killing the tab immediately
+after typing; Ctrl/Cmd+Z undoes an edit, a line deletion and a client link, and
+Shift+Ctrl/Cmd+Z redoes them; two tabs show each other's edits within a frame
+or two, with no lost write. The main thread does no storage work (performance
+profile screenshot). Tests cover the protocol, undo inverses and the leader
+hand-over.
 
-interface Invoice {
-  schemaVersion: 1;
-  id: string;
-  clientId?: string;
-  status: 'draft' | 'final';
-  language: 'en' | 'fr';
-  currency: string;               // ISO 4217
-  number?: string;                // editable; auto-suggested
-  issueDate?: string;             // ISO date
-  dueDate?: string;
-  terms?: { preset?: 'receipt'|'net15'|'net30'|'net45'; text?: string };
-  from: Party;                    // prefilled from profile
-  billTo: Party;                  // prefilled from client
-  items: LineItem[];
-  discount?: { kind: 'pct'|'fixed'; value: number };
-  paid?: Money;
-  footer: { note?: string; bank?: { accountName?; bankName?; iban?; rib?; swift?; accountNumber?: string }; extra?: string };
-  slots: Record<SlotName, VariantId>; // the invoice's own snapshot; presets copy into this
-  attachments: Attachment[];
-  createdAt: string; updatedAt: string;
-}
+### M5 — Portable package, backup, import from v2
 
-interface Profile { from: Party; footer: Invoice['footer'] }
-interface Template { id: string; name: string; slots: Record<SlotName, VariantId> } // preset only; applying copies slots onto the invoice
-```
+**Why.** JSON with base64 inflates PDFs by 33% and holds a whole backup as one
+string in memory — large backups can crash on V8's string size limit.
+**Do.**
+- `.invoice` package: a zip (fflate, streamed) with `manifest.json` (format
+  version, app version), `document.json`, `design.json`, `assets/<sha256>`;
+  issued documents include their PDF. A library backup is a zip of everything.
+- Import validates every entry, reports invalid ones, never fails as a whole,
+  and deduplicates assets by hash.
+- An importer for today's v2 `.json`/`.jsonl` exports, so the owner's current
+  data comes across. Old variant ids map to the matching starter design (P1).
+**Done when.** A 200 MB backup exports and re-imports with flat memory (measure
+heap before/after); round-trip tests pass; the owner's current backup imports
+with a report. Verified through the UI in the browser pane.
 
-Calculations (pure functions over Dinero objects, unit-tested):
-```
-lineAmount   = qty × unitPrice                           // shown in Amount column, tax-exclusive
-subtotal     = Σ lineAmount
-discountAmt  = pct ? subtotal × pct : fixed              // only if discount set
-taxAmt       = Σ ((lineAmount − proratedDiscount) × taxPct)
-                 // proration via dinero allocate(), so rounded parts sum exactly
-total        = subtotal − discountAmt + taxAmt
-balanceDue   = total − (paid ?? 0)
-```
-Unit tests must cover a 0-decimal (JPY) and a 3-decimal (BHD) currency in addition to USD/MAD/EUR.
+---
 
-## 4. Template slot system (packages/templates)
+## Phase 2 — one renderer
 
-Slots (fixed vertical order): `header`, `parties`, `items`, `totals`, `footer`.
+### P1 — Design model → Typst, starter designs at parity
 
-V1 variants (each exists as HTML editor component + react-pdf component):
-- **header/A** — "Invoice" word top-left; details block top-right (Number, Issue Date, Due Date, Terms — each own line, hidden when empty). *(the spec's default)*
-- **header/B** — sender identity top-left, "Invoice" + number stacked top-right (per `good_top_layout_and_design.png`).
-- **parties/A** — BILL TO left, FROM right (spec default).
-- **parties/B** — FROM / BILL TO / dates in three columns.
-- **items/A** — table: Item (title + gray description), QTY, Unit Price, Tax %, Amount; superscript annex citations after titles.
-- **totals/A** — right-aligned block: Subtotal, [Discount], Tax, **Balance Due**, [Paid].
-- **footer/A** — left-aligned payment block: label column + bank fields, thank-you line, annex index (per `nice_footer_with_payment_info.png` / `good_footer.jpeg`).
+**Why.** Decision 1. The design is data; Typst source is generated from it.
+**Do.**
+- `packages/document`: the **design** model (theme tokens; blocks: text, field,
+  table, totals, payment details, image, shape, group, columns, spacer; bindings
+  to record fields), and a generator design + record view → Typst source + JSON
+  data. User text travels only in the JSON (the spike's `src/view.ts` approach),
+  never spliced into source. Design values are typed (a colour is a colour), so
+  no design can inject markup either.
+- Every editable value is wrapped so it reports its box (the spike's `field`
+  function).
+- Starter designs reproducing today's `classic` and `columns` presets
+  (header/A+B, parties/A+B, items/A, totals/A, footer/A), side by side with
+  today's react-pdf output.
+- Port `pagination.test.ts`'s idea: render 0–40 lines in each starter design;
+  no lost row, header on page 1, no empty page, rows never split.
+**Done when.** Tests pass; for each starter design, a screenshot of today's PDF
+beside the Typst PDF shows the same layout (differences listed in the log, not
+hidden).
 
-Aesthetic (from reference images): black on white, thin hairline rules, uppercase letter-spaced micro-labels, generous whitespace, Inter/Helvetica-class type. Design tokens in `tokens.ts` consumed by both render paths.
+### P2 — Render module (Typst host) from the spike
 
-## 5. PDF pipeline (packages/pdf)
+**Why.** Turn `spikes/typst/` into the production renderer behind a small
+interface.
+**Do.** `packages/render`, built on the spike's findings
+(`spikes/typst/README.md` › *Conditions*):
+- One interface for both hosts: `render(view) → { pages, fieldBoxes, svgDiff }`,
+  `pdf(view, { standard? }) → bytes`. Web host: typst.ts WASM in a worker.
+  Desktop host: the native compiler in the utility process.
+- `renderSvgDiff` from the first render, `patchRoot` in the page, typst.ts's
+  base stylesheet loaded by the page; viewport-windowed rendering so off-screen
+  pages cost nothing.
+- Fonts: bundled OFL families with broad fallback (Noto Sans, Noto Sans Arabic;
+  CJK on demand); missing glyphs surface as a warning the UI shows, never
+  silent tofu. No CDN at runtime.
+- Memory: a 1,000-edit soak test with a bound; cache eviction between
+  documents.
+- WASM loaded lazily, never on the first screen; precached by the service
+  worker (Q2).
+**Done when.** In the browser pane, with the spike's benchmark ported: LS-001
+edit → pixels ≤ 30 ms p95, 100 lines ≤ 100 ms p95, **300 lines ≤ 100 ms p95**
+(the windowing target the spike missed); soak test memory bounded; both hosts
+pass the same render tests.
 
-1. Resolve template → react-pdf document (A4) → `pdf()` → invoice bytes.
-2. `pdf-lib`: load invoice bytes; for each attachment in letter order, copy its pages, stamp banner "Annex X — title" on its first page (white band + hairline, top of page).
-3. Output per export choice: merged file `INV <number>.pdf`, or invoice + `INV <number> — annexes.pdf`.
-4. Runs in the browser; heavy work in a Web Worker to keep the editor responsive.
+### P3 — PDF export on Typst, annexes, PDF/A on desktop
 
-## 6. Views (apps/web)
+**Why.** The export must come from the same layout as the screen.
+**Do.** Typst PDF for the invoice pages; keep `packages/pdf/src/merge.ts` for
+appending annex PDFs and stamping banners (its Unicode and rotated-page
+handling is hard-won — keep its tests). Desktop: PDF/A-3b via the native
+compiler (veraPDF must pass). Web: PDF/A waits on a typst.ts `pdfStandard`
+option — open the upstream issue or PR now and link it here. Merged and
+separate export modes as today.
+**Done when.** `export.test.ts`'s checks pass against the Typst pipeline (page
+order, citations, banners, glyph outlines); veraPDF passes the desktop PDF/A-3b
+output; an export from the running app opens correctly (screenshot).
 
-- **Home / Clients**: client cards + an **Unregistered** group (invoices with no `clientId`) + "All invoices" list; create client; per-client invoice list with statuses; new-invoice button per client (pre-fills BILL TO + suggested number) and a global one (blank, unregistered).
-- **Editor**: the A4 page(s), centered on a neutral canvas — everything edited inline on the paper:
-  - Click-to-type fields with ghost placeholders; empty optional fields render nothing in the PDF.
-  - Localized `+` affordances: "+ item" row under the table, "+ discount / + tax / + paid" inside totals, "+ field" in party blocks, "+ annex" in a right-side panel.
-  - BILL TO block: client picker to link an existing client (sets `clientId` + prefills); otherwise free-typed → invoice lands in the Unregistered group.
-  - Annex panel: upload PDFs, pdf.js thumbnails, retitle, reorder (letters reassigned); per-item citation picker (multi-select).
-  - Page-break preview: measured heights draw page boundaries; content flows to page 2+ like the real PDF.
-  - Top bar: template switcher (slot variant picker + saved presets), currency, EN/FR, status chip, Export menu.
-- **Settings**: sender profile (FROM + bank footer), default currency/language/terms.
-- Import: drop a JSON/JSONL anywhere or via Home button; collision on invoice id → duplicate-with-new-id prompt.
+### P4 — Retire react-pdf and the HTML variants
 
-## 7. Milestones
+**Do.** Delete `packages/templates` (both registries, tokens), react-pdf, the
+measured-pagination fallback, `packages/pdf/src/index.ts`'s react-pdf path, and
+`spikes/typst`. Remove README invariants 4, 5, 6 (react-pdf parts), 10 and 11,
+and replace them with the new renderer's rules. Check the bundle: first-screen
+JS within budget.
+**Done when.** The gate passes, nothing imports react-pdf, the app works end to
+end in the browser pane (open, edit, export), and the README invariants describe
+what is true.
 
-Each milestone ends runnable (`pnpm dev`) with its acceptance checks passing.
+---
 
-- **M0 — Scaffold**: pnpm workspace, Vite React app, packages wired, tokens, CI-less test runner (vitest). ✔ app boots.
-- **M1 — Core domain**: models, calculations, numbering/acronym, serialization + `schemaVersion`, i18n label tables. ✔ unit tests for money math, numbering, terms→due-date.
-- **M2 — Storage**: StorageAdapter + Dexie impl (invoices, clients, profile, templates); autosave debounce util. ✔ CRUD tests against fake + real adapter.
-- **M3 — Editor v1 (single page)**: A4 canvas, header/A + parties/A + items/A + totals/A + footer/A HTML variants, inline editing, `+` affordances, currency & date formatting, autosave. ✔ create/edit a full invoice that survives reload.
-- **M4 — PDF export**: react-pdf variants for the five slots, worker pipeline, A4 download. ✔ pixel-sane PDF matching the editor for the sample invoice.
-- **M5 — Attachments & citations**: annex panel, thumbnails, letters, per-item citation picker, pdf-lib merge + banner stamping + footer annex index, merged/separate export options. ✔ exported PDF has labeled annex pages; citations match letters.
-- **M6 — Clients & navigation**: Home, client CRUD, per-client invoice lists, per-client numbering suggestions, settings/profile prefill. ✔ two clients get independent sequences.
-- **M7 — Import/export JSON**: single JSON (base64 attachments), JSONL bulk, import with restore + collision handling. ✔ export → wipe DB → import → identical state.
-- **M8 — Templates & polish**: header/B, parties/B variants, template presets (save/apply), EN/FR toggle end-to-end, auto-pagination in editor, empty-state/overflow polish, final visual pass against reference images.
+## Phase 3 — Page view
 
-V2 / explicitly deferred: Electron app (`apps/desktop`), freeform layout builder, more slot variants, non-PDF attachments (images), invoice email/sending, gapless legal numbering audit.
+### PV1 — Page canvas: pages, zoom, windowed rendering
 
-## 8. Risks to watch
+**Do.** The Page view shell in `packages/ui`: real pages from the render module,
+zoom (fit width, fit page, 50–200%, pinch/Ctrl+wheel), page thumbnails strip,
+scroll position and zoom kept across re-renders and sessions, A4 and Letter.
+Only visible pages render.
+**Done when.** LS-001 and a 300-line invoice scroll at 60 fps (performance
+profile); zoom keeps the point under the cursor fixed; screenshots at three
+zoom levels.
 
-- **HTML ↔ react-pdf drift**: the two render paths of each variant must match. Mitigate: shared tokens, one sample-invoice visual snapshot per variant per path, reviewed side by side.
-- **Editor pagination fidelity**: measuring DOM heights to predict react-pdf page breaks is approximate. Accept small drift; the PDF is the source of truth, editor boundaries are a preview.
-- **Large attachments**: base64 JSON exports grow ~33%; warn above ~25 MB total.
-- **react-pdf font licensing**: bundle an open font (e.g. Inter) rather than relying on Helvetica availability.
+### PV2 — Editing on the page
+
+**Why.** The Word-like pillar: click a value on the page, type, see the page
+reflow under you.
+**Do.**
+- Field overlay from field boxes (spike: `src/main.ts`), with exact line
+  metrics; text wraps where the printed text wraps.
+- Every field type: text, multiline, money (locale-aware entry, minor units
+  stored), quantity (exact decimals), percentage, date (a picker that never
+  unmounts the app — a known past defect), terms, currency, language.
+- Keyboard: Tab/Shift+Tab in reading order, Enter commits, Esc reverts, arrow
+  keys between table cells; IME composition works (test Japanese and Arabic
+  input).
+- Empty optional fields show as affordances in the editor only, never in the
+  PDF.
+- Undo/redo through the engine (M4).
+**Done when.** Driven through the UI in the browser pane: edit every field type
+on LS-001; Tab order follows the page; Arabic IME input; undo/redo across
+fields; edit → pixels within budget (numbers in the log); screenshots.
+
+### PV3 — Structure edits: lines, annexes, clients
+
+**Do.** Add, remove, duplicate and reorder lines (drag and keyboard); annex panel
+(attach PDF, retitle, reorder — letters follow position; thumbnails via pdf.js,
+lazy); citations; link a client (copies details, as today); issue and credit
+note buttons (M2); drafts listed with no number.
+**Done when.** Each action works through the UI and undoes; issuing LS-001
+gives it its number and a stored PDF; screenshots.
+
+---
+
+## Phase 4 — Sheet view
+
+### SV1 — Grid foundation for line items
+
+**Why.** The spreadsheet pillar: fast keyboard entry, the accounting view of the
+same record.
+**Do.** Choose the grid: DOM-virtualised (TanStack Table + virtual rows) or
+canvas (Glide Data Grid). Criteria, measured on both reference machines: 60 fps
+with 1,000 rows, Excel-like keyboard model (arrows, Enter/Tab, F2, typing
+replaces, Ctrl/Cmd+D fill down, Delete clears), multi-cell selection,
+copy/paste of ranges as TSV, screen-reader support. Record the choice in the
+Decisions section. Then build the line-item grid bound to the engine: edits in
+the grid show on the Page view and undo from either.
+**Done when.** The criteria are measured and met; editing a cell updates the
+Page view live (two panes side by side, screenshot); undo works across views.
+
+### SV2 — Typed custom columns and formulas
+
+**Do.** Custom columns (number, money, percentage, text, date, duration) per
+document, and a small formula language in `packages/core` (arithmetic,
+references to columns in the same line, `ROUND`, `MIN`, `MAX`, `IF`) evaluated
+with exact decimals — money stays in minor units, rounding rules explicit. A
+formula error shows in the cell, never throws. Custom columns can be shown on
+the page by the design (P1 bindings).
+**Done when.** Property tests for the evaluator; in the UI: a "Hours × Rate"
+column drives the amount, an error shows in-cell, the page shows the column.
+
+### SV3 — The register: every invoice as a grid
+
+**Do.** Home becomes (or gains) a register: all documents with number, client,
+dates, status (draft/issued/credit), total, paid, balance, overdue; sort,
+filter, group by client, search; quick-add a draft from the keyboard; totals
+per filter (revenue this year, outstanding). Fast at 10,000 documents (stored
+totals, indexed queries).
+**Done when.** With 10,000 generated documents: open ≤ 1.5 s, filter ≤ 100 ms
+(numbers in the log); screenshots.
+
+### SV4 — Paste and CSV/XLSX import, CSV export
+
+**Do.** Paste a range from Excel/Sheets into the line grid; import lines or
+clients from CSV/XLSX with a mapping and preview (delimiter, decimal mark,
+encoding detected, user-correctable); export the register and a document's
+lines as CSV — UTF-8 with BOM, cells starting with `= + - @` tab or CR
+neutralised (CSV injection). Decision 5 applies: CSV never becomes storage.
+**Done when.** A French-locale CSV (`;`, decimal comma) and a US one import
+correctly; an exported CSV opens in Excel without formula execution and with
+24-digit identifiers intact.
+
+---
+
+## Phase 5 — design
+
+The Canva pillar: easy, varied, hard to make ugly. Use the `impeccable` skill's
+critique on every task here, and the reference images in `design-reference/`.
+
+### DS1 — Theme editor
+
+**Do.** A design panel beside the Page view: font pairing (curated OFL
+families, plus user fonts on desktop), colour (accent + neutrals with contrast
+checked), spacing density, paper size and margins. Every change previews
+instantly (render module) and undoes.
+**Done when.** Changing each control updates the page within budget; contrast
+warnings appear for unreadable choices; screenshots of three themes on LS-001.
+
+### DS2 — Layout editing: blocks, order, columns
+
+**Do.** Reorder, show/hide and resize blocks; one/two/three-column regions;
+alignment; per-block style overrides within theme limits; snap and guides.
+Keyboard-accessible equivalents for every drag.
+**Done when.** LS-001 rearranged into a different layout entirely through the
+UI, exported, and the PDF matches the screen; screenshots.
+
+### DS3 — Images, logo, signature, payment QR
+
+**Do.** Logo and image blocks (assets by hash, downscaled copies for screen),
+signature image, and a payment QR block (EPC QR for SEPA transfers; generic
+URL/text otherwise).
+**Done when.** A logo and an EPC QR render on screen and in the PDF; a banking
+app scans the QR correctly (or a QR decoder confirms the payload).
+
+### DS4 — Design gallery
+
+**Do.** At least eight starter designs with real variety (classic, modern
+bold, minimal, colourful, two-column, letterhead, compact, creative), each
+tested with the pagination series and with long, short, RTL and empty data.
+Apply, duplicate, save as my design.
+**Done when.** Each design passes the series tests; gallery screenshots.
+
+---
+
+## Phase 6 — desktop
+
+### DT1 — Electron shell, security baseline, utility process
+
+**Do.** `apps/desktop` with the current stable Electron:
+- Thin main process (windows, menus, dialogs, updates); a `utilityProcess`
+  hosting the engine, the render module (native Typst) and storage; the
+  renderer connects to it through a `MessageChannelMain` port, never through
+  main for data.
+- Security: `contextIsolation`, `sandbox`, no `nodeIntegration`, strict CSP,
+  app served from a custom protocol (not `file://`), navigation and new-window
+  locks, permission requests denied by default; a typed `contextBridge` API in
+  preload.
+- The same `packages/ui` as the web app.
+**Done when.** The app launches on macOS (and in CI on Windows/Linux), opens and
+edits LS-001; Electron's security checklist reviewed item by item in the log;
+cold start measured (budget ≤ 1.5 s).
+
+### DT2 — SQLite adapter, backups, issued-PDF folder
+
+**Do.** SQLite adapter (choose `node:sqlite` if Electron's Node provides it
+unflagged, else `better-sqlite3` with electron-rebuild — record it) passing the
+M3 contract suite; WAL mode; the library in the app's data folder; daily
+snapshots with SQLite's backup API to a backup folder, keeping N; issued PDFs
+also written to a user-chosen folder (`Invoices/2026/ACME-26-0001.pdf`).
+**Done when.** Contract suite green on SQLite; killing the app mid-write leaves
+a consistent database; a snapshot restores; issued PDFs appear in the folder.
+
+### DT3 — Native integration
+
+**Do.** Native menus with shortcuts, single-instance lock, window state saved,
+open/save dialogs, drag a PDF onto the app to attach it, open `.invoice` files
+by double-click (file associations), dark mode follows the OS.
+**Done when.** Each verified on macOS and on one of Windows/Linux; screenshots.
+
+### DT4 — Packaging, code signing, notarization
+
+**Owner** first: Apple Developer Program, Windows signing account, the app id,
+and the secrets in GitHub (signing certificates, notarization credentials).
+**Agent:** electron-builder configuration for macOS (dmg + zip, arm64 and x64
+or universal; hardened runtime, entitlements, Developer ID signing,
+notarization with `notarytool`, stapling), Windows (NSIS installer, signed),
+Linux (AppImage and deb; rpm if cheap).
+**Done when.** Installers from CI install on clean machines with no "unknown
+developer" / SmartScreen warnings; `spctl -a -vv` accepts the macOS app.
+
+### DT5 — Auto-update
+
+**Do.** `electron-updater` with the GitHub Releases provider; an `alpha`
+channel; check on start and every few hours; download in the background;
+"Restart to update" never interrupts unsaved work; signature verification;
+AppImage self-update on Linux.
+**Done when.** Installing alpha.N and publishing alpha.N+1 updates the app on
+macOS and Windows (screen recording or screenshots of each step).
+
+### DT6 — Opt-in crash reports (desktop and web)
+
+**Owner** picks the service. **Agent:** crash reports **off by default**, a
+first-run choice in plain words, changeable in Settings; Electron
+`crashReporter` minidumps plus JavaScript errors from Q3's sink; scrub
+everything that could be invoice content (field values, file names, paths
+under the user's home); a privacy note in the app and the README.
+**Done when.** With consent: a deliberate crash in each process type arrives at
+the service with no user data in it (inspect the payload); without consent:
+nothing is sent (verify with a network log).
+
+### DT7 — Release pipeline
+
+**Do.** A tag `v0.x.y-alpha.n` builds, signs, notarizes and publishes all
+installers and update metadata to a draft GitHub Release with checksums;
+release notes from the PRs; the gate must pass first.
+**Done when.** One dry-run release end to end on a test tag.
+
+---
+
+## Phase 7 — alpha release
+
+### A1 — Performance harness, budgets calibrated
+
+**Do.** Scripted benchmarks (Playwright for web, Playwright's Electron support
+for desktop) for every budget in `CLAUDE.md`: keystroke latency, edit → pixels
+at 26/100/300 lines, Sheet view scroll at 1,000 rows, cold start, first-screen
+JS size, memory across 100 edits. Run on both reference machines; set the
+budgets to what is achievable and still excellent; size and smoke checks in CI.
+**Done when.** `CLAUDE.md` budgets updated with measured numbers; CI fails on a
+bundle-size regression.
+
+### A2 — First run and onboarding
+
+**Do.** First launch: create your business (name, address, tax ids, bank,
+logo), pick a design from the gallery, a sample invoice to play with (clearly
+marked, deletable), import from a v2 backup (M5). Empty states for every view.
+**Done when.** A new user reaches a finished, exported invoice in under three
+minutes in a timed walkthrough (screenshots of each step).
+
+### A3 — Accessibility and keyboard audit
+
+**Do.** WCAG 2.2 AA audit of every view (contrast, focus, labels, screen
+readers: VoiceOver and NVDA), and a published keyboard map.
+**Done when.** No open AA issue; keyboard-only walkthrough of A2 succeeds.
+
+### A4 — Publish the alpha
+
+**Owner** decides the date, the name, and whether the web app ships too.
+**Agent:** release checklist — version, changelog, known issues, privacy note,
+how to send feedback (issue templates), the README's download section; run
+DT7 for real.
+**Done when.** A stranger can download, install, create, issue and export an
+invoice on each OS from the GitHub Release page, and the app updates itself to
+the next alpha.
+
+---
+
+## Phase 8 — compliance (after the alpha)
+
+### C1 — Jurisdiction pack framework
+
+**Do.** A **jurisdiction pack** interface in `packages/core`: required fields
+and their validation, numbering constraints, tax categories and rates, legal
+mentions, and the outputs it can produce. The business chooses its packs; the
+UI asks only for what they need. A "generic" pack keeps today's behaviour.
+
+### C2 — EU: EN 16931 CII, Factur-X / ZUGFeRD
+
+**Do.** Generate EN 16931 CII XML from the record; embed it in PDF/A-3b as
+Factur-X/ZUGFeRD (EN 16931 profile) with the Factur-X XMP extension schema;
+validate with veraPDF and a Factur-X validator (e.g. Mustang). On the web this
+needs the typst.ts `pdfStandard` option (P3). Verify France's and Germany's
+current requirements from official sources before starting.
+
+### C3 — EU: Peppol BIS Billing 3.0 (UBL) export
+
+**Do.** UBL 2.1 per Peppol BIS Billing 3.0 as a file export, validated against
+the official schematrons. Sending over the Peppol network requires an access
+point (a service, not local software) — scope that separately.
+
+### C4 — US pack
+
+**Do.** Letter paper and US formats by default, sales-tax fields per line and
+jurisdiction (no federal e-invoice mandate exists; check state rules for the
+owner's target users), optional EIN on the business.
+
+---
+
+## Log
+
+Newest first. One entry per closed task: date, task, what changed, what was
+measured, what could not be verified, follow-ups.
+
+- **2026-10-25 — Planning.** Docs reorganised: ADRs removed (their rules folded
+  into `README.md` invariants, `CONTEXT.md` › *Rules* and code comments),
+  `CLAUDE.md` rewritten around performance, UX/UI and reliability, product and
+  audience documented, planned vocabulary added to `CONTEXT.md`. Typst spike
+  built and measured (`spikes/typst/README.md`): go, with conditions.
+  Numbering model settled with the owner (decision 4).

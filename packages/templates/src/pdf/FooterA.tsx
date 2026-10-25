@@ -11,7 +11,7 @@ export function PdfFooterA({ ctx }: { ctx: PdfCtx }) {
   const bankEntries = BANK_FIELDS.filter(({ key }) => bank[key]);
   const hasPayment = bankEntries.length > 0;
 
-  // Three-state (ADR-0007): undefined → the localized default, "" → the user
+  // Three-state: undefined → the localized default, "" → the user
   // removed it, anything else → their own text. The default never used to
   // reach the PDF at all — it was only ever an editor placeholder (F13).
   const note = invoice.footer.note ?? t(lang, "thankYou");

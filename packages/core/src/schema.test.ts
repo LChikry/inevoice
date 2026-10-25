@@ -195,7 +195,7 @@ describe("the editor's own output always passes its own schema", () => {
   });
 });
 
-describe("slot coercion (F8, decision #12)", () => {
+describe("slot coercion (F8)", () => {
   it("passes known variant ids through untouched", () => {
     const { slots, coerced } = coerceSlots({
       header: "header/B",

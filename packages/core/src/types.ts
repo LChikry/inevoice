@@ -4,7 +4,7 @@ export type Money = number;
 /**
  * The shape version of an invoice, on disk and in an export. Bumped to 2 when
  * annex bytes left the invoice record and letters stopped being stored. Other
- * versions are rejected with a clear message, not migrated (see ADR-0009).
+ * versions are rejected with a clear message, not migrated.
  */
 export const SCHEMA_VERSION = 2;
 
@@ -20,7 +20,7 @@ export type SlotName = (typeof SLOT_ORDER)[number];
  * exports, so they are part of the data model, and the schema needs the closed
  * set to validate an import. Adding a variant means adding it here first — the
  * two registries in @invoice-maker/templates are typed against this union and
- * will fail to compile until they implement it. See docs/adr/0003.
+ * will fail to compile until they implement it.
  */
 export const VARIANT_IDS = [
   "header/A",

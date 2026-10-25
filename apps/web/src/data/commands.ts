@@ -30,7 +30,7 @@ import { storage } from "./storage";
  * Each one writes through the adapter and then invalidates what it touched.
  * Domain assembly (which records a new invoice needs, what deleting a client
  * does to its invoices) lives here rather than in `StorageAdapter`, which stays
- * a narrow CRUD port (decision #5, ADR-0002).
+ * a narrow CRUD port: every backend then gets the rules for free.
  */
 
 function invalidate(...ks: ReadonlyArray<readonly unknown[]>): Promise<void> {

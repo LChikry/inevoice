@@ -3,8 +3,8 @@
  *
  * This file is the only public surface. Query keys, cache lifetimes,
  * invalidation, the editor's write-through and the fact that TanStack Query is
- * involved at all are internal: **no view may import `@tanstack/react-query`**
- * (invariant #3, ADR-0001). Views ask for invoices, not for a cache entry.
+ * involved at all are internal: **no view may import `@tanstack/react-query`**.
+ * Views ask for invoices, not for a cache entry.
  *
  * The interface is domain-shaped throughout — `useInvoices()` returns
  * `{ invoices, loading }`, not a `UseQueryResult` — so swapping the cache

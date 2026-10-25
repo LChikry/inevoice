@@ -13,7 +13,7 @@ export interface Pagination {
  * How many A4 pages the invoice takes when it is exported.
  *
  * **The answer comes from the PDF renderer**, asked in the background each time
- * the invoice settles (ADR-0011). It used to be worked out from the editor's
+ * the invoice settles. It used to be worked out from the editor's
  * own layout, and that could not be made right: where a page breaks is decided
  * by react-pdf's rules about which blocks may split and which get pushed whole
  * to the next page, and the editor sheet is a different layout engine drawing a

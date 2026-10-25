@@ -32,7 +32,7 @@ export async function renderInvoicePdf(invoice: Invoice): Promise<Uint8Array> {
  * where a page breaks depends on react-pdf's own rules about which blocks may
  * split, which must stay whole, and which get pushed to the next page — rules
  * that a measurement of the editor's HTML cannot reproduce. This is what the
- * editor's page preview shows (ADR-0011).
+ * editor's page preview shows.
  */
 export async function invoicePageCount(invoice: Invoice): Promise<number> {
   const bytes = await renderInvoicePdf(invoice);

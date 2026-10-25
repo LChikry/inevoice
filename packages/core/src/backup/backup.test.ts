@@ -126,7 +126,7 @@ describe("codec — round trip", () => {
   });
 });
 
-describe("codec — invalid records are reported, not fatal (decision #10)", () => {
+describe("codec — invalid records are reported, not fatal", () => {
   it("keeps the valid lines around a malformed one", async () => {
     const good = await jsonl([inv({ number: "MM-001" }), inv({ number: "MM-002" })]);
     const [a, b] = good.split("\n");
@@ -191,7 +191,7 @@ describe("codec — annex bytes travel with their invoice", () => {
   });
 });
 
-describe("codec — exports from before schemaVersion 2 (decision #13)", () => {
+describe("codec — exports from before schemaVersion 2", () => {
   const V1 = {
     schemaVersion: 1,
     id: "old-1",
@@ -279,7 +279,7 @@ describe("planner — invoices", () => {
   });
 });
 
-describe("planner — clients (decision #9)", () => {
+describe("planner — clients", () => {
   it("adds a new client", async () => {
     const plan = planImport(decodeBackup(await jsonl([], [CLIENT])), empty(), { newId: ids() });
     expect(plan.clients).toEqual([CLIENT]);
@@ -356,7 +356,7 @@ describe("planner — acronyms stay unique (decisions #11, #12)", () => {
   });
 });
 
-describe("templates travel in a backup (F19, decision #14)", () => {
+describe("templates travel in a backup (F19)", () => {
   it("round-trips a saved preset through export and import", async () => {
     const text = await jsonl([inv({ number: "MM-001" })], [CLIENT], PROFILE, [TEMPLATE]);
     const decoded = decodeBackup(text);
@@ -410,7 +410,7 @@ describe("templates travel in a backup (F19, decision #14)", () => {
   });
 });
 
-describe("planner — profile (decision #9)", () => {
+describe("planner — profile", () => {
   it("writes into an empty profile without asking", async () => {
     const plan = planImport(decodeBackup(await jsonl([], [], PROFILE)), empty(), { newId: ids() });
     expect(plan.profile).toEqual(PROFILE);
@@ -438,7 +438,7 @@ describe("planner — profile (decision #9)", () => {
 });
 
 describe("planner — coercion and invalid records reach the report", () => {
-  it("names the invoices whose slots fell back (decision #12)", async () => {
+  it("names the invoices whose slots fell back", async () => {
     const text = await jsonl([inv({ number: "MM-009" })]);
     const broken = text.replace('"header/A"', '"header/Q"');
     const plan = planImport(decodeBackup(broken), empty(), { newId: ids() });

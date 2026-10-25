@@ -86,8 +86,8 @@ export interface InvoiceTotals {
  * the user forced it on.
  *
  * Lives here rather than in each render path because both must agree — the
- * editor showing a Tax column the exported PDF omits is exactly the html/pdf
- * drift ADR-0006 is about.
+ * editor showing a Tax column the exported PDF omits is exactly the drift
+ * that two render paths invite.
  */
 export function showTaxColumn(
   invoice: { showTax?: boolean },

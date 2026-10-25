@@ -13,7 +13,7 @@ export interface ApplyOptions {
  * Execute an import plan. The plan already decided everything — this only
  * writes it, which is why the policy could stay a pure function.
  *
- * Deliberately not all-or-nothing (decision #10): every valid record lands even
+ * Deliberately not all-or-nothing: every valid record lands even
  * if some in the same file did not, and the report says exactly what happened.
  * IndexedDB gives us no transaction spanning this anyway, and a half-applied
  * abort would be worse than a fully-applied, fully-reported partial import.

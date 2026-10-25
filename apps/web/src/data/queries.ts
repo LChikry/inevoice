@@ -9,8 +9,8 @@ import { storage } from "./storage";
 /**
  * Reads, shaped by the domain rather than by the cache.
  *
- * Views get `{ invoices, loading }`, never a `UseQueryResult` — that is the
- * whole point of decision #3. Lists default to empty so no caller has to
+ * Views get `{ invoices, loading }`, never a `UseQueryResult` — so the cache
+ * can be replaced without touching a view. Lists default to empty so no caller has to
  * handle `undefined`, and the one case that genuinely has three outcomes
  * (`useInvoice`) says so with a `notFound` flag instead of making callers
  * infer it from `data === undefined && !isLoading`.

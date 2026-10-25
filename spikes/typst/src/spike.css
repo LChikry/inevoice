@@ -1,0 +1,23 @@
+@font-face { font-family: Inter; font-weight: 400; src: url("../../../packages/templates/assets/fonts/Inter-400.ttf"); }
+@font-face { font-family: Inter; font-weight: 500; src: url("../../../packages/templates/assets/fonts/Inter-500.ttf"); }
+@font-face { font-family: Inter; font-weight: 600; src: url("../../../packages/templates/assets/fonts/Inter-600.ttf"); }
+@font-face { font-family: Inter; font-weight: 700; src: url("../../../packages/templates/assets/fonts/Inter-700.ttf"); }
+
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.4 Inter, system-ui, sans-serif; background: #e9e9ec; color: #111; }
+#bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 8px 16px; background: #fff; border-bottom: 1px solid #ddd; }
+#status { color: #555; flex: 1; }
+#layout { display: flex; gap: 20px; padding: 20px; align-items: flex-start; }
+#stage { position: relative; flex: none; }
+#pages svg { display: block; background: transparent; }
+#overlay { position: absolute; inset: 0; pointer-events: none; }
+.field-box { position: absolute; pointer-events: auto; cursor: text; border-radius: 2px; }
+.field-box:hover, .show-boxes .field-box { outline: 1px solid rgba(37, 99, 235, 0.55); background: rgba(37, 99, 235, 0.06); }
+.field-editor { position: absolute; pointer-events: auto; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden;
+  background: #fff; color: #111; outline: 2px solid #2563eb; outline-offset: 1px; border-radius: 1px; line-height: 1.2; }
+#metrics { position: sticky; top: 60px; width: 380px; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 12px 14px; font-size: 12px; }
+#metrics h3 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #666; }
+#metrics table { width: 100%; border-collapse: collapse; }
+#metrics td { padding: 2px 0; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+#metrics td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#metrics button { font-size: 11px; }

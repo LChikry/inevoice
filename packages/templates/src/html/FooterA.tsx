@@ -11,9 +11,11 @@ export function FooterA({ api }: { api: EditorApi }) {
   const bank = invoice.footer.bank ?? {};
   const unset = BANK_FIELDS.filter(({ key }) => bank[key] === undefined);
 
-  // `note` is a three-state field (see ADR-0007):
+  // `note` is a three-state field:
   //   undefined → the localized default          "" → suppressed
   //   anything else → the user's own text
+  // `""` is not "empty": normalising it to undefined would silently bring the
+  // line back for everyone who removed it.
   // Shown as real text rather than a ghost placeholder, because a placeholder
   // reads as "nothing here" while the PDF prints it.
   const note = invoice.footer.note;

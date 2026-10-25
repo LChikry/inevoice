@@ -4,7 +4,7 @@ import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-ma
  * The only storage surface apps may touch. Implementations: Dexie/IndexedDB
  * (web), in-memory (tests), SQLite/files (future Electron).
  *
- * **Annex bytes live apart from the invoice row** (ADR-0009). An invoice lists
+ * **Annex bytes live apart from the invoice row**. An invoice lists
  * its annexes; their PDFs are kept under (invoice id, annex id). The port keeps
  * one rule true at every commit, and no caller has to help:
  *

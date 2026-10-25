@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Typst spike</title>
+    <link rel="stylesheet" href="/src/spike.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <strong>Typst rendering spike</strong>
+      <span id="status">starting…</span>
+      <button id="bench" disabled>Run 40 edits</button>
+      <button id="pdf" disabled>Export PDF</button>
+      <label><input type="checkbox" id="showBoxes" /> field boxes</label>
+    </header>
+    <main id="layout">
+      <section id="stage"><div id="pages"></div><div id="overlay"></div></section>
+      <aside id="metrics"></aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

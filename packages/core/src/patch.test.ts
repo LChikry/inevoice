@@ -18,7 +18,7 @@ describe("applyPatch", () => {
   });
 
   it("keeps a falsy value that is not undefined", () => {
-    // "" is a value: the footer note uses it to mean "suppressed" (ADR-0007).
+    // "" is a value: the footer note uses it to mean "suppressed".
     const footer: Invoice["footer"] = { note: "Thanks" };
     applyPatch(footer, { note: "" });
     expect(footer).toEqual({ note: "" });

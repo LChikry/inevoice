@@ -4,7 +4,7 @@ import type { AnnexBytes, Invoice } from "@invoice-maker/core";
  * Where a newly attached annex's bytes wait for the save that first lists it.
  *
  * `StorageAdapter.putInvoice` accepts annex bytes only together with the
- * invoice that lists them (ADR-0009), and the editor's saves are debounced and
+ * invoice that lists them, and the editor's saves are debounced and
  * can overlap an edit. So between "a file was picked" and "an invoice listing
  * it is on disk" the bytes have to live somewhere, and something has to decide
  * when they have been written and when they are no longer wanted. This is that

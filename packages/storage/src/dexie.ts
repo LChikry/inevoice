@@ -19,7 +19,7 @@ const PROFILE_KEY = "profile";
 
 class InvoiceDB extends Dexie {
   invoices!: EntityTable<Invoice, "id">;
-  /** Annex PDFs, apart from the invoice row that lists them (ADR-0009). */
+  /** Annex PDFs, apart from the invoice row that lists them. */
   annexBlobs!: Table<AnnexBlobRow, [invoiceId: string, annexId: string]>;
   clients!: EntityTable<Client, "id">;
   templates!: EntityTable<Template, "id">;
@@ -52,7 +52,7 @@ class InvoiceDB extends Dexie {
           await invoices.put(split.invoice);
         }
         await tx.table("annexBlobs").bulkPut(blobs);
-        // Left behind by the seeded built-in presets (ADR-0008).
+        // Left behind by builds that stored the built-in presets as rows.
         await tx.table("kv").delete("flag:templates-seeded");
       });
 

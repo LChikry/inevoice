@@ -18,8 +18,7 @@ import {
  * next load, where the origin is no longer visible.
  *
  * Validation is strict everywhere except `slots`, which is cosmetic: an unknown
- * variant id coerces to the slot default and is reported, never rejected
- * (see docs/adr/0003).
+ * variant id coerces to the slot default and is reported, never rejected.
  *
  * Optional fields are `exactOptional`: the key may be absent, but it is never
  * present with the value `undefined`. That is what the domain types say too

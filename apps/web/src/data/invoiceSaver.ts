@@ -14,7 +14,7 @@ import { storage } from "./storage";
  *
  * On each successful save the invoice is written straight into both cache
  * entries that hold it, so navigating back to Home shows the edit without a
- * refetch (decision #4).
+ * refetch.
  */
 
 function writeThrough(invoice: Invoice): void {
@@ -33,8 +33,8 @@ function writeThrough(invoice: Invoice): void {
 // ── annex bytes waiting for their invoice ───────────────────────────────────
 
 /**
- * Storage accepts annex bytes only together with the invoice that lists them
- * (ADR-0009), and saves are debounced — so a newly attached PDF waits here
+ * Storage accepts annex bytes only together with the invoice that lists them,
+ * and saves are debounced — so a newly attached PDF waits here
  * until the save that first lists it. When it has been written, and when it is
  * no longer wanted, is `AnnexStaging`'s rule, not this file's.
  */

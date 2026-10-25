@@ -161,7 +161,7 @@ export function useInvoiceEditor(invoiceId: string): EditorApi | undefined | typ
       removeAnnex: (id) => update((d) => removeAnnex(d, id)),
       moveAnnex: (id, dir) => update((d) => moveAnnex(d, id, dir)),
       toggleCitation: (itemId, annexId) => update((d) => toggleCitation(d, itemId, annexId)),
-      // Persisted on the invoice (decision #13) rather than kept in component
+      // Persisted on the invoice rather than kept in component
       // state, so a forced Tax column survives a reload and an export. The rule
       // itself lives in core so the PDF cannot disagree with the editor.
       showTax: showTaxColumn(current, totals),

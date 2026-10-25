@@ -1,119 +1,179 @@
 # CLAUDE.md
 
-Guidance for any agent working in this repository. Read this before `README.md`
-(architecture and invariants), `CONTEXT.md` (domain vocabulary) and
-`docs/adr/` (decisions not to re-litigate).
+Instructions for any agent working in this repository. Short on purpose: the
+detail lives in the files below. Read them before changing code.
 
-## Project status — this changes how you should work
+| File | Read it for |
+|---|---|
+| `README.md` | What runs today, layout, the invariants of the current code |
+| `CONTEXT.md` | Vocabulary and the domain rules every rewrite must keep |
+| `PLAN.md` | The work: tasks, order, status, acceptance checks, decisions |
 
-**This project is not deployed and is not yet in serious use.** There is no
-remote, no release, no user whose data you can break, and no schema you have to
-stay compatible with.
+## The product
 
-Act accordingly:
+A local-first invoice app for people who work alone — freelancers, solo
+entrepreneurs, independent contractors — and bill companies, anywhere in the
+world. Desktop (Electron: macOS, Windows, Linux) and an offline-capable web
+app, from one TypeScript codebase.
 
-- **Change the database schema freely.** Add fields, delete fields, rename
-  fields, split tables, change keys, change types. No migration ceremony is
-  required. If a clean design needs a different shape, take the different
-  shape.
-- **Make fields non-optional wherever the domain says they must exist.** Prefer
-  a required field over an optional one that every code path has to defend
-  against. Optionality is a claim about the domain, not a convenience.
-- **Add constraints.** Unique indexes, value ranges, closed unions, non-empty
-  strings — anywhere the data model has a real rule, enforce it at the schema
-  and at the storage layer rather than in a form handler.
-- **Breaking changes are welcome.** Explicitly and enthusiastically. A breaking
-  change that produces a better design, a better schema, or better performance
-  is the right call, every time, without asking whether old data survives.
-  Backward compatibility is *not* a design constraint here.
-- **Aim for the highest standard you can reach.** Do not mirror an existing
-  pattern because it is there — a substantial part of this codebase predates
-  its current standards. `README.md` records which patterns are load-bearing;
-  everything else is fair game.
+Three pillars, and every feature serves at least one:
 
-The one thing this freedom does **not** license: silently discarding the
-developer's local data mid-session. Wiping a database is fine when it is the
-point (`__seedFixture()` does exactly that); it is not fine as a side effect of
-something else.
+1. **Word-like editing** — the **Page view**: real pages, edited in place,
+   what you see is exactly the PDF.
+2. **Canva-level design** — customisation that is easy, varied and hard to
+   make ugly: themes, fonts, colours, layouts, logos, a gallery of starting
+   designs.
+3. **Spreadsheet power** — the **Sheet view**: an accounting-style grid for
+   fast keyboard entry, paste from Excel/Sheets, typed custom columns,
+   formulas, and a register of all invoices.
+
+## Priorities
+
+The owner's three priorities are **performance**, **user experience and
+interface**, and **reliability**. They are requirements, not aspirations:
+a change that regresses one is not done. When they pull against each other,
+**the user's data comes first** — never trade the safety of an invoice for
+speed or polish — then pick the option the user would notice least.
+
+**Performance** — measure on the reference machine (see `PLAN.md`), never guess.
+
+- Typing shows in the next frame (< 16 ms); no main-thread task over 50 ms
+  while editing.
+- An edit reaches the rendered page in ≤ 100 ms p95 for a 50-line invoice.
+- Sheet view scrolls at 60 fps with 1,000 rows.
+- Cold start to a usable Home ≤ 1.5 s (desktop, and web on a repeat visit,
+  offline).
+- First-screen JavaScript ≤ 200 KB gzip; heavy code (renderer, PDF, pdf.js)
+  loads lazily, off the main thread.
+- No memory growth across 100 edits. Desktop total ≤ 400 MB with one invoice
+  open.
+
+These are starting budgets; `PLAN.md` calibrates them. Report the number you
+measured, not "fast".
+
+**User experience and interface**
+
+- Every edit is undoable with Ctrl/Cmd+Z, in either view.
+- Local operations are instant: no spinners for anything that does not leave
+  the machine.
+- Reversible actions never ask for confirmation — they offer undo. Only
+  irreversible ones confirm (issuing an invoice, deleting data).
+- Everything is reachable from the keyboard; Tab follows reading order; focus
+  is always visible.
+- Selection, scroll position and zoom survive saves and re-renders.
+- Empty, loading and error states are designed, not left as defaults.
+- Words come from `CONTEXT.md`. WCAG 2.2 AA.
+- For UI work, run the `impeccable` skill's critique before calling it done.
+
+**Reliability**
+
+- No edit is ever lost: anything on screen for more than a second survives a
+  crash, a killed tab or a quit.
+- No white screens: every region renders behind an error boundary that offers
+  a way out.
+- Every write touching more than one record is atomic.
+- An issued invoice is immutable, and the PDF that was sent is stored.
+- Everything crossing a boundary (file import, IPC message, worker message)
+  is validated.
+- Pure domain functions never throw on input the schema allows.
+- Migrations are tested against databases built by older versions.
+- Errors reach the user with a next step; none is swallowed.
+
+## Stage: alpha — radical change is welcome
+
+Nothing is deployed and no user data exists yet, so:
+
+- **Change the schema freely** — rename, split, re-key, retype. No migration
+  ceremony is needed for users, because there are none.
+- **Required fields are required.** Optionality is a claim about the domain,
+  not a convenience.
+- **Enforce real rules where the data lives** — unique indexes, ranges, closed
+  unions, non-empty strings — in the schema and in storage, not in a form.
+- **Do not mirror a pattern because it exists.** Much of this code predates
+  these standards; `README.md` lists what is load-bearing today.
+
+The one thing this does not license: **silently discarding the developer's
+local data.** Wiping is fine when it is the point (`__seedFixture()`); as a
+side effect of something else, migrate it or say so first.
+
+## Working a task
+
+`PLAN.md` holds tasks sized for one agent session. For each one:
+
+1. **Investigate.** Read the task, the files it names and the docs above. Run
+   the app and look at the current behaviour before changing it. If the task
+   is wrong or under-specified, say so and propose the fix to the plan rather
+   than improvising.
+2. **Implement** on a branch named `plan/<task-id>-<slug>`. Write tests
+   first where the logic allows (`tdd` skill).
+3. **Review** your own diff against this file's standards and the task's
+   acceptance checks; run the `code-review` skill.
+4. **Verify live** (below). A task with a UI or runtime effect is not done
+   until it has been seen working.
+5. **Close it.** Update `PLAN.md` (status, what was measured, anything left
+   over), `CONTEXT.md` (new terms) and `README.md` (invariants added or
+   retired), in the same change. Keep the gate green.
+
+## Verifying
+
+- **Run it before you believe it.** Several past defects typechecked, built and
+  passed tests: autosave dying after one failure, `computeTotals` throwing on
+  a credit line, a WinAnsi crash on a Polish annex title, a page preview 33%
+  wrong because a comment claimed CSS `pt` equals `px`, a 15-item invoice
+  exporting with its table on page 2. When you doubt something, write a probe.
+- **Verify in the running app.** Web: the browser pane (`preview_start` with
+  `.claude/launch.json`), driven through the real UI, with screenshots as
+  proof. Desktop: launch the built Electron app. Check the console and logs
+  for errors as well as the screen.
+- **Report honestly.** Say what you saw, what you could not check, and what you
+  substituted. "The fixture already had annexes" is not "attached an annex".
+
+## Recording decisions
+
+There are no ADRs. Record a decision where the next reader will trip over it:
+
+- **Why this code is shaped this way** → a comment at the site, self-contained
+  (never "see doc X").
+- **A rule that is invisible in the code it constrains** → `README.md`
+  invariants.
+- **A domain term or rule** → `CONTEXT.md`.
+- **A direction-level choice** (a library, a format, an architecture) → the
+  Decisions section of `PLAN.md`, one paragraph: what, why, what was rejected.
+
+Keep docs true: a change that makes a doc wrong fixes the doc.
 
 ## Design principles
 
-Follow the principles in these two skills. They are the house style, not
-suggestions:
-
-- `~/.claude/skills/codebase-design` — designing deep modules
-- `~/.claude/skills/improve-codebase-architecture` — finding deepening
-  opportunities
-
-The essentials, so you can apply them without loading the skills:
-
-**Use this vocabulary exactly.** Do not substitute "component", "service",
-"API", or "boundary".
+House style, from the `codebase-design` and `improve-codebase-architecture`
+skills — load them for design work. Use these words exactly; do not
+substitute "component", "service", "API" or "boundary":
 
 | Term | Meaning |
 |---|---|
-| **Module** | Anything with an interface and an implementation — a function, a class, a package, a tier-spanning slice. Scale-agnostic. |
-| **Interface** | Everything a caller must know to use the module correctly: the type signature, but *also* invariants, ordering constraints, error modes, required configuration, performance characteristics. |
-| **Implementation** | What is inside the module. |
-| **Depth** | Leverage at the interface: how much behaviour a caller or a test can exercise per unit of interface it has to learn. |
-| **Seam** | A place where behaviour can be altered without editing in that place — the *location* where a module's interface lives. |
-| **Adapter** | A concrete thing satisfying an interface at a seam. A role, not a substance. |
-| **Leverage** | What callers get from depth: more capability per unit of interface learned. |
-| **Locality** | What maintainers get from depth: change, bugs and verification concentrate in one place. |
+| **Module** | Anything with an interface and an implementation, at any scale. |
+| **Interface** | Everything a caller must know: types, invariants, ordering, error modes, configuration, performance. |
+| **Depth** | Behaviour a caller gets per unit of interface learned. |
+| **Seam** | Where behaviour can change without editing in that place. |
+| **Adapter** | A concrete thing satisfying an interface at a seam. |
 
-**Design deep modules**: a lot of behaviour behind a small interface, placed at
-a clean seam, testable through that interface. When designing an interface, ask:
-can I reduce the number of methods? Can I simplify the parameters? Can I hide
-more complexity inside?
-
-**The four tests:**
-
-1. **The deletion test.** Imagine deleting the module. If complexity vanishes,
-   it was a pass-through. If complexity reappears across N callers, it earned
-   its keep.
-2. **The interface is the test surface.** Callers and tests cross the same
-   seam. If you want to test *past* the interface, the module is the wrong
-   shape.
-3. **One adapter means a hypothetical seam; two means a real one.** Do not
-   introduce a seam unless something actually varies across it.
-4. **Depth is a property of the interface, not the implementation.** A deep
-   module may be internally composed of small swappable parts — they just are
-   not part of its interface.
-
-**Design for testability**: accept dependencies rather than creating them;
-return results rather than producing side effects; keep the surface small.
-
-**Watch for these smells** (Fowler, _Refactoring_ ch. 3), as judgement calls
-rather than hard rules: Mysterious Name, Duplicated Code, Feature Envy, Data
-Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent
-Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest.
-
-## Working agreements
-
-- **Run it before you believe it.** Several defects in this codebase's history
-  were invisible to the type checker *and* to code reading, and typechecked and
-  built cleanly: autosave dying permanently after one failure, `computeTotals`
-  throwing on a credit line, a WinAnsi encoding crash on a Polish annex title,
-  rotated-page band placement, and a pagination preview that was wrong by 33%
-  because a comment claimed CSS `pt` equalled CSS `px`. When you doubt
-  something, write the probe.
-- **Report verification honestly.** If you substituted an observation for an
-  interaction, say so. "Checked the fixture already had annexes" is not
-  "attached an annex".
-- **Keep every commit green**: `pnpm test && pnpm typecheck && pnpm build`.
-  There is no linter in this repo; those three are the whole gate.
-- **Record decisions that a future reader would otherwise re-litigate** as an
-  ADR in `docs/adr/`. Update `CONTEXT.md` when you name a new domain concept.
+- Design **deep modules**: much behaviour behind a small interface, tested
+  through that interface.
+- **Deletion test**: if deleting a module makes complexity vanish, it was a
+  pass-through.
+- **One adapter is a hypothetical seam; two make a real one.** Don't add a
+  seam nothing varies across.
+- Accept dependencies, return results, keep side effects at the edges.
 
 ## Commands
 
 ```bash
 pnpm install
-pnpm dev          # Vite dev server on :5173
+pnpm dev          # web app on :5173
 pnpm test         # vitest, node-only: packages/*/src and apps/*/src **/*.test.ts
 pnpm typecheck
 pnpm build
 ```
 
-In development, `__seedFixture()` in the browser console wipes the database and
-seeds a worked example. It is excluded from production builds.
+**The gate:** `pnpm test && pnpm typecheck && pnpm build` passes on every
+commit. There is no linter. `__seedFixture()` in the browser console (dev
+only) wipes the database and seeds the worked example.

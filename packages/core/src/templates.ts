@@ -15,7 +15,7 @@ import type { Template } from "./types";
  * They deliberately have **no id**. A built-in is not a record: there is nothing
  * to delete, nothing for an imported preset to collide with, and no sentinel
  * that every consumer would have to remember to test for. Applying one copies
- * its slots onto the invoice, exactly as a saved preset does (ADR-0008).
+ * its slots onto the invoice, exactly as a saved preset does.
  */
 export const BUILT_IN_PRESETS: ReadonlyArray<Omit<Template, "id">> = [
   { name: "Classic", slots: { ...DEFAULT_SLOTS } },

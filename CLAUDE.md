@@ -11,9 +11,9 @@ detail lives in the files below. Read them before changing code.
 
 ## The product
 
-A local-first invoice app for people who work alone — freelancers, solo
-entrepreneurs, independent contractors — and bill companies, anywhere in the
-world. Desktop (Electron: macOS, Windows, Linux) and an offline-capable web
+**Inevoice**: a local-first invoice app for people who work alone —
+freelancers, solo entrepreneurs, independent contractors — and bill companies,
+anywhere in the world. Desktop (Electron: macOS, Windows, Linux) and an offline-capable web
 app, from one TypeScript codebase.
 
 Three pillars, and every feature serves at least one:

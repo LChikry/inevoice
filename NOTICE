@@ -1,0 +1,9 @@
+Inevoice
+Copyright 2026 LChikry
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party software and fonts under their own licences,
+listed with each distribution; among them the Inter typeface (SIL Open Font
+License 1.1) and, in spikes/typst, a stylesheet from typst.ts
+(Apache License 2.0).

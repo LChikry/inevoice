@@ -1,6 +1,7 @@
 {
   "name": "invoice-maker",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @invoice-maker/web dev",

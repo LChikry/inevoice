@@ -4,10 +4,13 @@ The work plan. Each task below is sized for one agent session and is written to
 be picked up cold: read `CLAUDE.md` first (priorities, standards, workflow),
 then the task. Words in **bold** are defined in `CONTEXT.md`.
 
-**Goal of this plan:** a signed, auto-updating Electron alpha for macOS, Windows
-and Linux, published on GitHub Releases, plus the same app as an offline web
-app — built on the target architecture below, meeting the budgets in
-`CLAUDE.md`. Compliance packs come after the alpha (Phase 8).
+**Goal of this plan:** a downloadable Electron alpha of Inevoice for macOS,
+Windows and Linux, plus the same app as an offline web app — built on the
+target architecture below, meeting the budgets in `CLAUDE.md`. Windows and
+Linux update themselves; macOS tells the user an update exists. Builds are
+unsigned or ad-hoc signed for now, and Windows also ships through the Microsoft
+Store, which Microsoft signs (decision 9). Compliance packs come after the
+alpha (Phase 8).
 
 ## How to use this plan
 
@@ -23,23 +26,33 @@ app — built on the target architecture below, meeting the budgets in
 4. **Owner** marks a step only the owner can do (accounts, secrets, money,
    decisions). An agent reaching one stops and asks; it does not improvise.
 
-**Reference machines** for every performance number: (1) the owner's Apple
-Silicon Mac; (2) a mid-range Windows laptop (4 cores, 8 GB) — **Owner** to
-provide. Until (2) exists, also measure with Chromium CPU throttling at 4× and
-report both. Budgets are in `CLAUDE.md` › *Performance*; task A1 calibrates
-them.
+**Reference machines.** Performance numbers come from the owner's Apple
+Silicon Mac, measured twice: as is, and with Chromium CPU throttling at 4× as a
+stand-in for a mid-range laptop. Report both. Budgets are in `CLAUDE.md` ›
+*Performance*; task A1 calibrates them.
+
+**Windows and Linux are tested in virtual machines** on that Mac (UTM,
+VMware Fusion or Parallels), for function, never for timing — a VM's numbers
+are not representative, so none is ever reported as a budget measurement. On
+Apple Silicon those VMs are ARM (Windows 11 on ARM, ARM64 Linux): build
+`arm64` targets to test natively, alongside the `x64` builds users will mostly
+download (Windows on ARM also runs `x64` builds under emulation).
+
+**No GitHub repository yet** (decision 14). Work and commit locally, running
+the gate before every commit; tasks that need GitHub say so and wait.
 
 ## Status board
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | **Phase 0 — make today's app safe** | | | |
+| Q0 | Rename the app to Inevoice | — | todo |
 | Q1 | Persistent storage and backup nudge (web) | — | todo |
 | Q2 | Offline web app (service worker, installable) | — | todo |
 | Q3 | Error boundaries and a single error sink | — | todo |
 | Q4 | Fields commit while typing | — | todo |
 | Q5 | Two tabs cannot overwrite each other | — | todo |
-| R0 | GitHub repository and CI gate | **Owner** | todo |
+| R0 | GitHub repository and CI gate | **Owner** | later (owner) |
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | todo |
 | M2 | Invoice series, issuing, credit notes | M1 | todo |
@@ -69,15 +82,17 @@ them.
 | DT1 | Electron shell, security baseline, utility process | M4 | todo |
 | DT2 | SQLite adapter, backups, issued-PDF folder | DT1, M3 | todo |
 | DT3 | Native integration | DT1 | todo |
-| DT4 | Packaging, code signing, notarization | DT1, R0, **Owner** | todo |
-| DT5 | Auto-update | DT4 | todo |
-| DT6 | Opt-in crash reports (desktop and web) | DT1, Q3, **Owner** | todo |
-| DT7 | Release pipeline | DT4, DT5 | todo |
+| DT4 | Installers for all three OSes, unsigned | DT1 | todo |
+| DT5 | Updates: automatic on Windows/Linux, a notice on macOS | DT4 | todo |
+| DT6 | Opt-in crash reports (desktop and web) | DT1, Q3, **Owner** | deferred (owner) |
+| DT7 | Release pipeline on GitHub | DT4, DT5, R0 | waits on R0 |
+| DT8 | Microsoft Store listing (free, Microsoft-signed) | DT4, **Owner** | todo |
+| DT9 | Signed builds: Apple notarization, Windows signing | DT4, **Owner** | later (owner) |
 | **Phase 7 — alpha release** | | | |
 | A1 | Performance harness, budgets calibrated | PV2, SV1, DT2 | todo |
 | A2 | First run and onboarding | PV3, SV3 | todo |
 | A3 | Accessibility and keyboard audit | PV3, SV3, DS1 | todo |
-| A4 | Publish the alpha | all of the above, **Owner** | todo |
+| A4 | Publish the alpha | A1–A3, DT2–DT5, DT8, **Owner** | todo |
 | **Phase 8 — compliance (after the alpha)** | | | |
 | C1 | Jurisdiction pack framework | A4 | todo |
 | C2 | EU: EN 16931 CII, Factur-X / ZUGFeRD | C1 | todo |
@@ -85,8 +100,8 @@ them.
 | C4 | US pack | C1 | todo |
 
 Critical path: M1 → M3 → M4 → PV1 → PV2 → PV3 → A2 → A4, with P1 → P2 joining
-at PV1 and DT1 → DT4 → DT5 → DT7 joining at A4. Phase 0 and R0 can start
-immediately and in parallel.
+at PV1 and DT1 → DT4 → DT5 joining at A4. Phase 0 can start immediately and
+in parallel; R0, DT7 and DT9 wait on the owner.
 
 ## Target architecture
 
@@ -164,22 +179,48 @@ it, write it here as an amendment.
    few devices needs an operation log, per-record last-writer-wins and
    tombstones, not a CRDT. The model carries those from M1; sync itself comes
    later.
-9. **From day one: code signing and notarization, auto-updates, opt-in crash
-   reports** (2026-10-25, owner). Phase 6.
+9. **Plan for signing, updates and crash reports from day one; ship what is
+   free now** (2026-10-25, owner; amended the same day for cost).
+   - **macOS:** ad-hoc signed, not notarized, until the owner enrols in the
+     Apple Developer Program. No free Apple tier covers Developer ID or
+     notarization (the fee waiver is for non-profits, accredited educational
+     institutions and government entities). So testers see a warning on first
+     launch and allow it once, and the app announces updates instead of
+     installing them — electron-updater requires a signed app on macOS.
+     Homebrew is not a way around this: it signs nothing, its
+     `--no-quarantine` flag is gone, and the official cask repository stopped
+     taking apps that fail Gatekeeper from September 2026.
+   - **Windows:** the Microsoft Store, where registration is free for
+     individual developers and Microsoft signs the package and delivers
+     updates; plus an unsigned direct-download installer, which updates
+     itself. Azure Artifact Signing is not open to individuals outside the US
+     and Canada. SignPath Foundation's free signing for open-source projects
+     becomes possible once the public repository exists (DT9).
+   - **Linux:** AppImage and deb need no signing; AppImage updates itself.
+   - **Crash reports:** deferred by the owner (DT6). Q3's error sink still
+     lets testers copy error details into a bug report.
 10. **No ADRs** (2026-10-25, owner). Decisions live where `CLAUDE.md` ›
     *Recording decisions* says.
+11. **The product is called Inevoice** (2026-10-25, owner). Task Q0 renames
+    the code.
+12. **App id `com.inevoice.app`** (2026-10-25, owner), from the owner's
+    `inevoice.com` domain. Signing, updates and the data folder hang off it;
+    it never changes.
+13. **License: Apache-2.0** (2026-10-25, owner). `LICENSE` and `NOTICE` at the
+    root; every package declares it. Third-party licences ship with the app
+    (A4): Inter and Noto are OFL, Electron includes Chromium's.
+14. **No GitHub repository yet** (2026-10-25, owner). Local commits, the gate
+    run locally. R0 when the owner creates the repository.
 
 ## Open decisions — Owner
 
 | Decision | Needed by | Notes |
 |---|---|---|
-| Product name and app id (`com.yourco.app`) | DT1 | Baked into signing, updates and the data folder; painful to change later. |
-| License: open source or proprietary | R0 | Decides whether the repository is public. |
-| Apple Developer Program account | DT4 | $99/year; needed for Developer ID signing and notarization. |
-| Windows signing: Azure Trusted Signing or a certificate | DT4 | Unsigned installers trigger SmartScreen warnings. |
-| Crash-report service: Sentry (hosted) or self-hosted (e.g. GlitchTip) | DT6 | Privacy and cost trade-off; reports are opt-in either way. |
-| A mid-range Windows reference machine | A1 | Or accept throttled-Chromium numbers. |
-| Publish the web app too (e.g. GitHub Pages) | A4 | Optional for the alpha. |
+| Register as a Microsoft Store developer (free) | DT8 | storedeveloper.microsoft.com, individual account, ID check, no card. Check that Morocco is among the listed markets. |
+| Create the GitHub repository (public, Apache-2.0) | R0 | Unblocks CI, GitHub Releases, and SignPath's free signing. |
+| Apple Developer Program, $99/year | DT9 | Removes the first-launch warning and enables automatic updates on macOS. |
+| Crash-report service | DT6 | Deferred. Sentry's hosted free tier is the simplest when it comes back. |
+| Publish the web app too (GitHub Pages or inevoice.com) | A4 | Optional for the alpha. |
 
 ---
 
@@ -188,6 +229,21 @@ it, write it here as an amendment.
 These fix the defects listed in the October architecture review on the code
 that exists now. They are cheap, and most of their logic carries into the new
 architecture.
+
+### Q0 — Rename the app to Inevoice
+
+**Why.** Decision 11. The code still says "Invoice Maker" and
+`@invoice-maker/*`.
+**Do.** Rename the workspace packages to `@inevoice/*` (root, `apps/*`,
+`packages/*`, `spikes/*`, every import, `pnpm-lock.yaml` via `pnpm install`),
+every user-visible "Invoice Maker" (page title, headings, export file names
+such as the backup's `invoice-maker-backup-…`), and the docs. **Keep the
+IndexedDB database name** (`"invoice-maker"` in `packages/storage/src/dexie.ts`)
+unless the same change migrates the existing database: renaming it silently
+would hide the owner's local data. The app id is not part of this task.
+**Done when.** `grep -ri "invoice-maker\|invoice maker"` finds only the kept
+database name (with a comment saying why); the gate passes; the app in the
+browser pane shows "Inevoice" and still opens the existing invoices.
 
 ### Q1 — Persistent storage and backup nudge (web)
 
@@ -270,8 +326,8 @@ behaviour.
 
 ### R0 — GitHub repository and CI gate
 
-**Owner** creates the GitHub repository (visibility per the license decision)
-and adds the remote. **Agent** then:
+**Later** (decision 14): until then, nothing here starts. **Owner** creates a
+public GitHub repository (decision 13) and adds the remote. **Agent** then:
 - adds `.github/workflows/ci.yml`: on every push and PR, `pnpm install
   --frozen-lockfile && pnpm test && pnpm typecheck && pnpm build` on
   ubuntu-latest, macos-latest and windows-latest; caches the pnpm store;
@@ -660,29 +716,48 @@ open/save dialogs, drag a PDF onto the app to attach it, open `.invoice` files
 by double-click (file associations), dark mode follows the OS.
 **Done when.** Each verified on macOS and on one of Windows/Linux; screenshots.
 
-### DT4 — Packaging, code signing, notarization
+### DT4 — Installers for all three OSes, unsigned
 
-**Owner** first: Apple Developer Program, Windows signing account, the app id,
-and the secrets in GitHub (signing certificates, notarization credentials).
-**Agent:** electron-builder configuration for macOS (dmg + zip, arm64 and x64
-or universal; hardened runtime, entitlements, Developer ID signing,
-notarization with `notarytool`, stapling), Windows (NSIS installer, signed),
-Linux (AppImage and deb; rpm if cheap).
-**Done when.** Installers from CI install on clean machines with no "unknown
-developer" / SmartScreen warnings; `spctl -a -vv` accepts the macOS app.
+**Why.** Decision 9: ship what is free now; DT9 adds signatures later without
+changing anything users install.
+**Do.** electron-builder, `appId: com.inevoice.app`, `productName: Inevoice`,
+and a `pnpm dist` script that builds what the Mac can build and writes SHA-256
+checksums.
+- **macOS:** dmg + zip, `arm64` and `x64` (or universal). Ad-hoc signed —
+  Apple Silicon refuses to run code with no signature at all — not
+  notarized. Write the tester instructions: open the app once, then System
+  Settings › Privacy & Security › *Open Anyway* (macOS asks for the
+  password); if the button does not appear (reported on macOS 15.1),
+  `xattr -dr com.apple.quarantine /Applications/Inevoice.app`.
+- **Windows:** NSIS installer, `x64` and `arm64`, unsigned. Tester
+  instructions for SmartScreen: *More info › Run anyway*. If cross-building
+  from macOS fails, build inside the Windows VM.
+- **Linux:** AppImage and deb, `x64` and `arm64`.
+**Done when.** On the Mac: a build *downloaded through a browser* (so it
+carries the quarantine flag) opens by following the written instructions —
+screenshots of each step. In the Windows and Linux VMs: each installer
+installs, launches and opens LS-001. Checksums match.
 
-### DT5 — Auto-update
+### DT5 — Updates: automatic on Windows/Linux, a notice on macOS
 
-**Do.** `electron-updater` with the GitHub Releases provider; an `alpha`
-channel; check on start and every few hours; download in the background;
-"Restart to update" never interrupts unsaved work; signature verification;
-AppImage self-update on Linux.
-**Done when.** Installing alpha.N and publishing alpha.N+1 updates the app on
-macOS and Windows (screen recording or screenshots of each step).
+**Do.** `electron-updater` for Windows (NSIS) and Linux (AppImage), on an
+`alpha` channel: check on start and every few hours, download in the
+background, "Restart to update" that never interrupts unsaved work. The feed:
+GitHub Releases once R0 exists, or electron-updater's generic provider on
+`inevoice.com` — choose in the task and record it. macOS cannot auto-update
+unsigned (electron-updater requires a signed app), so until DT9 the Mac app
+reads the same feed and shows "Inevoice X is available" with a download
+link, and never installs anything itself. Store installs update through the
+Store (DT8).
+**Done when.** Installing alpha.N and publishing alpha.N+1 to the feed updates
+the app by itself in the Windows and Linux VMs; the Mac app shows the notice
+(screenshots of each).
 
 ### DT6 — Opt-in crash reports (desktop and web)
 
-**Owner** picks the service. **Agent:** crash reports **off by default**, a
+**Deferred by the owner** (2026-10-25). Until it resumes, Q3's error sink is
+the whole story: errors are logged, and every error fallback offers "Copy
+details" for a bug report. When it resumes: **Owner** picks the service. **Agent:** crash reports **off by default**, a
 first-run choice in plain words, changeable in Settings; Electron
 `crashReporter` minidumps plus JavaScript errors from Q3's sink; scrub
 everything that could be invoice content (field values, file names, paths
@@ -691,12 +766,42 @@ under the user's home); a privacy note in the app and the README.
 the service with no user data in it (inspect the payload); without consent:
 nothing is sent (verify with a network log).
 
-### DT7 — Release pipeline
+### DT7 — Release pipeline on GitHub
 
-**Do.** A tag `v0.x.y-alpha.n` builds, signs, notarizes and publishes all
-installers and update metadata to a draft GitHub Release with checksums;
-release notes from the PRs; the gate must pass first.
+**Waits on R0.** A tag `v0.x.y-alpha.n` runs the gate, builds every installer
+on GitHub's macOS, Windows and Linux runners, and publishes them with update
+metadata and checksums to a draft GitHub Release; release notes from the PRs.
+When DT9's signing exists, the pipeline signs and notarizes too.
 **Done when.** One dry-run release end to end on a test tag.
+
+### DT8 — Microsoft Store listing (free, Microsoft-signed)
+
+**Why.** Free for individual developers, and Microsoft signs Store packages
+and delivers their updates: Windows users who install from the Store see no
+warning at all.
+**Owner** first: register at storedeveloper.microsoft.com as an individual
+developer, reserve the name "Inevoice", and give the agent the package
+identity Partner Center assigns.
+**Agent:** an MSIX build (electron-builder's `appx` target) with that
+identity; the listing — description, screenshots, icons, an age rating, and a
+privacy policy page (on `inevoice.com`); a private-audience submission first,
+public when the owner says.
+MSIX virtualises some of `AppData`: check that the SQLite library, the backup
+snapshots and the issued-PDF folder (DT2) land where the user can find them.
+**Done when.** In the Windows VM, the Store build installs from the Store with
+no warning, opens LS-001, and a second submission arrives as an update.
+
+### DT9 — Signed builds: Apple notarization, Windows signing
+
+**Later, when the owner has the accounts.** macOS: the Apple Developer
+Program; Developer ID signing, hardened runtime and entitlements,
+notarization with `notarytool`, stapling; then switch the Mac app from the
+update notice to real auto-update (DT5). Windows: SignPath Foundation's free
+open-source signing (needs the public repository, automated builds and a
+code-signing policy page; the certificate names "SignPath Foundation" as
+publisher), or a purchased certificate. Signing secrets live in CI (DT7).
+**Done when.** No Gatekeeper or SmartScreen warning on clean machines;
+`spctl -a -vv` accepts the Mac app; the Mac app updates itself.
 
 ---
 
@@ -707,10 +812,11 @@ release notes from the PRs; the gate must pass first.
 **Do.** Scripted benchmarks (Playwright for web, Playwright's Electron support
 for desktop) for every budget in `CLAUDE.md`: keystroke latency, edit → pixels
 at 26/100/300 lines, Sheet view scroll at 1,000 rows, cold start, first-screen
-JS size, memory across 100 edits. Run on both reference machines; set the
-budgets to what is achievable and still excellent; size and smoke checks in CI.
-**Done when.** `CLAUDE.md` budgets updated with measured numbers; CI fails on a
-bundle-size regression.
+JS size, memory across 100 edits. Run on the Mac, plain and 4× throttled (see
+*Reference machines*); set the budgets to what is achievable and still
+excellent. A size check runs with the gate (and in CI once R0 exists).
+**Done when.** `CLAUDE.md` budgets updated with measured numbers; the gate
+fails on a bundle-size regression.
 
 ### A2 — First run and onboarding
 
@@ -728,13 +834,15 @@ readers: VoiceOver and NVDA), and a published keyboard map.
 
 ### A4 — Publish the alpha
 
-**Owner** decides the date, the name, and whether the web app ships too.
-**Agent:** release checklist — version, changelog, known issues, privacy note,
-how to send feedback (issue templates), the README's download section; run
-DT7 for real.
-**Done when.** A stranger can download, install, create, issue and export an
-invoice on each OS from the GitHub Release page, and the app updates itself to
-the next alpha.
+**Owner** decides the date, where the downloads live (GitHub Releases needs
+R0; `inevoice.com` works without it) and whether the web app ships too.
+**Agent:** release checklist — version, changelog, known issues, `LICENSE`,
+`NOTICE` and third-party licences in the app's About box, the tester
+instructions for unsigned builds (DT4), how to send feedback, the README's
+download section; publish the installers and the Store listing (DT8).
+**Done when.** A tester with nothing but the instructions installs on the Mac,
+in the Windows VM (direct download and Store) and in the Linux VM; creates,
+issues and exports an invoice; and receives the next alpha as DT5 describes.
 
 ---
 
@@ -774,6 +882,13 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-10-25 — Owner decisions.** Name Inevoice (11), app id
+  `com.inevoice.app` (12), Apache-2.0 with `LICENSE` and `NOTICE` added (13),
+  no GitHub repository yet (14). Decision 9 amended for cost: macOS ad-hoc
+  signed with an update notice, Windows via the free Microsoft Store plus an
+  unsigned installer, crash reports deferred. Phase 6 reworked accordingly
+  (DT4, DT5, DT7 rewritten; DT8 Store and DT9 signing added); Windows and
+  Linux tested in VMs, for function only.
 - **2026-10-25 — Planning.** Docs reorganised: ADRs removed (their rules folded
   into `README.md` invariants, `CONTEXT.md` › *Rules* and code comments),
   `CLAUDE.md` rewritten around performance, UX/UI and reliability, product and

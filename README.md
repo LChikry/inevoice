@@ -1,4 +1,4 @@
-# Invoice Maker
+# Inevoice
 
 A local-first invoice app for people who work alone — freelancers, solo
 entrepreneurs, independent contractors — and bill companies. No account, no
@@ -128,3 +128,8 @@ browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
 - `packages/pdf/src/pagination.test.ts` is the slow one (most of the suite's
   time): page-break defects exist only at particular lengths, so it renders a
   series rather than one invoice.
+
+## License
+
+Apache License 2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Third-party fonts and libraries keep their own licences.

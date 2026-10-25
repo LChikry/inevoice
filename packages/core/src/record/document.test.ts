@@ -238,6 +238,22 @@ describe("what no field can check on its own", () => {
   });
 });
 
+describe("reserved keys", () => {
+  it("reports a custom cell keyed __proto__ instead of dropping it", () => {
+    // JSON.parse makes "__proto__" an own key; a parser that copies keys by
+    // assignment loses it without a word.
+    const json = JSON.stringify(draftInvoice()).replace('"custom":{}', '"custom":{"__proto__":"x"}');
+    const raw = JSON.parse(json);
+    expect(Object.keys(raw.lines[0].custom)).toEqual(["__proto__"]);
+    expect(check(raw)).toEqual([expect.stringMatching(/^lines.0.custom/)]);
+  });
+
+  it("refuses a column whose id no patch could address", () => {
+    const columns = [{ id: "constructor", name: "C", type: "text" }];
+    expect(check({ ...draftInvoice(), columns })).toEqual([expect.stringMatching(/^columns.0.id/)]);
+  });
+});
+
 describe("structure", () => {
   it("refuses keys it does not know, so v2 records are not mistaken for v3", () => {
     expect(issues(DocumentSchema, { ...draftInvoice(), slots: {} })).not.toEqual([]);

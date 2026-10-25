@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { JsonValue } from "../design/design";
-import { IdSchema, type Id } from "../record/scalars";
+import { IdSchema, RESERVED_KEYS, type Id } from "../record/scalars";
 import { compareHlc, HlcSchema, type Hlc } from "./hlc";
 
 /**
@@ -26,8 +26,6 @@ export type PatchPath = Array<string | number>;
 export type Patch =
   | { op: "add" | "replace"; path: PatchPath; value: JsonValue }
   | { op: "remove"; path: PatchPath };
-
-const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const PathSchema = z.array(
   z.union([

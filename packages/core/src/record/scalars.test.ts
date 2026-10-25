@@ -18,6 +18,14 @@ describe("IdSchema", () => {
     expect(ok(IdSchema, "line_1")).toBe(true);
   });
 
+  it("refuses the keys that reach an object's prototype", () => {
+    // An id is a key (custom cells by column id) and a patch path segment: one
+    // of these would be dropped by a parser or refused by the operation log.
+    for (const id of ["__proto__", "constructor", "prototype"]) {
+      expect(ok(IdSchema, id), id).toBe(false);
+    }
+  });
+
   it("rejects empty ids and characters that would need escaping in a key or path", () => {
     for (const id of ["", "a b", "a/b", "a.b", "é", "x".repeat(65)]) {
       expect(ok(IdSchema, id), id).toBe(false);

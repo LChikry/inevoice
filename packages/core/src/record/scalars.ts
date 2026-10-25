@@ -7,13 +7,26 @@ import { z } from "zod";
  */
 
 /**
- * A record id: 1–64 of `A–Z a–z 0–9 _ -`. Covers `crypto.randomUUID()` and
- * short tokens, and nothing that would need escaping in a storage key, a patch
- * path, a URL or a file name inside an export package.
+ * Keys that reach an object's prototype. No id may be one and no patch path
+ * may contain one: assigned as a key, `__proto__` replaces the prototype
+ * instead of adding a field (a parser that copies keys drops it silently),
+ * and applied as a patch, any of them can rewrite `Object.prototype`.
+ */
+export const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * A record id: 1–64 of `A–Z a–z 0–9 _ -`, never a reserved key. Covers
+ * `crypto.randomUUID()` and short tokens, and nothing that would need escaping
+ * in a storage key, a patch path, a URL or a file name inside an export
+ * package. Ids are used as keys (custom cells by column id), so every
+ * schema-valid document can have every edit logged as a patch.
  */
 export const IdSchema = z
   .string()
-  .regex(/^[A-Za-z0-9_-]{1,64}$/, { error: "Id must be 1–64 of A–Z, a–z, 0–9, _ and -" });
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, { error: "Id must be 1–64 of A–Z, a–z, 0–9, _ and -" })
+  .refine((id) => !RESERVED_KEYS.has(id), {
+    error: (issue) => `${String(issue.input)} cannot be an id`,
+  });
 export type Id = string;
 
 /** Text that must say something: at least one non-whitespace character. */

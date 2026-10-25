@@ -110,6 +110,24 @@ export interface Annex {
 
 export const LineTaxSchema = z.strictObject({ category: VatCategorySchema, rate: PercentSchema });
 
+/**
+ * A line's custom cells, by column id. zod skips a `__proto__` key without a
+ * word (assigning it would replace the result's prototype), and `JSON.parse`
+ * makes one an ordinary own key — so an imported cell keyed `__proto__` would
+ * vanish. It is reported here instead; `IdSchema` refuses the other reserved
+ * keys.
+ */
+const CustomCellsSchema = z.preprocess(
+  (raw, ctx) => {
+    if (typeof raw === "object" && raw !== null && Object.hasOwn(raw, "__proto__")) {
+      const message = "__proto__ cannot be a column id";
+      ctx.addIssue({ code: "custom", path: ["__proto__"], message, input: raw });
+    }
+    return raw;
+  },
+  z.record(IdSchema, z.union([z.string(), z.number()])),
+);
+
 export const LineSchema = z.strictObject({
   id: IdSchema,
   title: z.string(),
@@ -119,7 +137,7 @@ export const LineSchema = z.strictObject({
   unitPrice: AmountSchema,
   tax: LineTaxSchema,
   citations: z.array(AssetHashSchema),
-  custom: z.record(IdSchema, z.union([z.string(), z.number()])),
+  custom: CustomCellsSchema,
 });
 
 export const ColumnDefinitionSchema = z.strictObject({

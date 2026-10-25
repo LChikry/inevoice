@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BusinessSchema, sellerSnapshot, type Business } from "./business";
+import { PartySnapshotSchema } from "./party";
 
 const NOW = "2026-10-25T09:00:00.000Z";
 
@@ -120,6 +121,7 @@ describe("sellerSnapshot", () => {
       ],
       contact: { email: "hello@ateliernord.example" },
     });
+    expect(PartySnapshotSchema.safeParse(snapshot).success).toBe(true);
     b.address.lines[0] = "1 avenue Foch";
     b.taxIds.pop();
     expect(snapshot.address.lines[0]).toBe("12 rue de la Paix");

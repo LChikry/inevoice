@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buyerSnapshot, ClientSchema, type Client } from "./client";
+import { ClientSnapshotSchema } from "./party";
 
 const NOW = "2026-10-25T09:00:00.000Z";
 
@@ -73,6 +74,12 @@ describe("buyerSnapshot", () => {
       taxIds: [{ scheme: "vat", value: "GB123456789" }],
       contact: { name: "Accounts", email: "ap@acme.example" },
     });
+  });
+
+  it("is always a valid buyer for a document", () => {
+    for (const c of [client(), client({ addresses: [], contacts: [], website: "acme.example" })]) {
+      expect(ClientSnapshotSchema.safeParse(buyerSnapshot(c)).success).toBe(true);
+    }
   });
 
   it("can bill another of the client's addresses", () => {

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import {
+  AmountSchema,
+  IdSchema,
+  IsoDateSchema,
+  IsoDateTimeSchema,
+  MAX_AMOUNT,
+  NonBlankSchema,
+  UnsignedAmountSchema,
+} from "./scalars";
+
+const ok = (schema: { safeParse(v: unknown): { success: boolean } }, v: unknown) =>
+  schema.safeParse(v).success;
+
+describe("IdSchema", () => {
+  it("accepts UUIDs and short tokens", () => {
+    expect(ok(IdSchema, crypto.randomUUID())).toBe(true);
+    expect(ok(IdSchema, "line_1")).toBe(true);
+  });
+
+  it("rejects empty ids and characters that would need escaping in a key or path", () => {
+    for (const id of ["", "a b", "a/b", "a.b", "é", "x".repeat(65)]) {
+      expect(ok(IdSchema, id), id).toBe(false);
+    }
+  });
+});
+
+describe("NonBlankSchema", () => {
+  it("needs a visible character", () => {
+    expect(ok(NonBlankSchema, "Acme")).toBe(true);
+    expect(ok(NonBlankSchema, "")).toBe(false);
+    expect(ok(NonBlankSchema, "   ")).toBe(false);
+  });
+});
+
+describe("dates", () => {
+  it("accepts only real calendar dates", () => {
+    expect(ok(IsoDateSchema, "2028-02-29")).toBe(true);
+    for (const d of ["2026-02-29", "2026-13-01", "17/04/2026", "2026-4-1"]) {
+      expect(ok(IsoDateSchema, d), d).toBe(false);
+    }
+  });
+
+  it("takes timestamps as UTC ISO date-times", () => {
+    expect(ok(IsoDateTimeSchema, "2026-10-25T09:30:00.000Z")).toBe(true);
+    expect(ok(IsoDateTimeSchema, "yesterday")).toBe(false);
+  });
+});
+
+describe("amounts", () => {
+  it("are integer minor units within ±10^15", () => {
+    expect(MAX_AMOUNT).toBe(1_000_000_000_000_000);
+    expect(ok(AmountSchema, MAX_AMOUNT)).toBe(true);
+    expect(ok(AmountSchema, -MAX_AMOUNT)).toBe(true);
+    expect(ok(AmountSchema, MAX_AMOUNT + 1)).toBe(false);
+    expect(ok(AmountSchema, 12.5)).toBe(false);
+    expect(ok(AmountSchema, Number.NaN)).toBe(false);
+  });
+
+  it("are never negative where a negative would mean something else", () => {
+    expect(ok(UnsignedAmountSchema, 0)).toBe(true);
+    expect(ok(UnsignedAmountSchema, -1)).toBe(false);
+  });
+});

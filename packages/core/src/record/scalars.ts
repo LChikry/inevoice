@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+/**
+ * The small values every v3 record is made of. Each schema states a rule of
+ * the domain, enforced wherever the value is parsed — an import, a worker or
+ * IPC message, a storage read — not only in the form that edits it.
+ */
+
+/**
+ * A record id: 1–64 of `A–Z a–z 0–9 _ -`. Covers `crypto.randomUUID()` and
+ * short tokens, and nothing that would need escaping in a storage key, a patch
+ * path, a URL or a file name inside an export package.
+ */
+export const IdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, { error: "Id must be 1–64 of A–Z, a–z, 0–9, _ and -" });
+export type Id = string;
+
+/** Text that must say something: at least one non-whitespace character. */
+export const NonBlankSchema = z
+  .string()
+  .refine((s) => s.trim() !== "", { error: "Must not be blank" });
+
+/** A real calendar date, `YYYY-MM-DD` ("2026-02-29" is not one). */
+export const IsoDateSchema = z.iso.date();
+export type IsoDate = string;
+
+/** A UTC instant, `2026-10-25T09:30:00.000Z`. */
+export const IsoDateTimeSchema = z.iso.datetime();
+export type IsoDateTime = string;
+
+/**
+ * Integer minor units in the document's currency (1234 is $12.34, ¥1234 or
+ * 1.234 BHD). There are no floats in money anywhere.
+ */
+export type Money = number;
+
+/**
+ * The largest magnitude any amount may have: 10^15 minor units — ten trillion
+ * US dollars, roughly 600 million dollars' worth of Indonesian rupiah, and
+ * still millions of dollars' worth in the currencies with the smallest minor
+ * units (Lebanese pound, Iranian rial).
+ *
+ * The bound exists so that every amount stays an exact JS number: the totals
+ * compute in bigint, and the document schema checks that every amount they
+ * produce — each line, each discount share, each tax, the total, the balance —
+ * is within it. 10^15 is under `Number.MAX_SAFE_INTEGER` (≈ 9.007 × 10^15) with
+ * margin, and is a round number a user can be told.
+ */
+export const MAX_AMOUNT = 10 ** 15;
+
+/** An amount that may be negative: a unit price (a credit line), a custom money cell. */
+export const AmountSchema = z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT);
+
+/** An amount that cannot be negative: a fixed discount (a negative one would be a surcharge), a payment. */
+export const UnsignedAmountSchema = z.number().int().min(0).max(MAX_AMOUNT);
+
+/** The languages fixed labels exist in. They translate labels only, never the user's text. */
+export const LanguageSchema = z.enum(["en", "fr"]);
+export type Language = z.infer<typeof LanguageSchema>;
+
+export const PaperSizeSchema = z.enum(["a4", "letter"]);
+export type PaperSize = z.infer<typeof PaperSizeSchema>;

@@ -128,6 +128,11 @@ describe("IssuedRecordSchema", () => {
     expect(issues({ ...data(), document: { ...rest, status: "draft" } })).not.toEqual([]);
   });
 
+  it("freezes the design the document names, not another", () => {
+    const other = { ...data(), design: { designId: "columns", design: {} } };
+    expect(issues(other)).toEqual([expect.stringMatching(/^design.designId: .*columns/)]);
+  });
+
   it("names the PDF and fonts by hash, each font once", () => {
     expect(issues({ ...data(), pdf: "survey.pdf" })).toEqual([expect.stringMatching(/^pdf/)]);
     expect(issues({ ...data(), fonts: [INTER, INTER] })).toEqual([

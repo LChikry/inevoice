@@ -3,7 +3,8 @@ import { toScaled, type Decimal } from "./decimal";
 
 /**
  * VAT category codes: the subset of UNCL5305 that EN 16931 allows on a line
- * (BT-151), names as Peppol BIS Billing 3.0 publishes them (May 2026 release).
+ * (BT-151), with the names Peppol BIS Billing 3.0 gives them (May 2026
+ * release; capitalisation evened out).
  *
  * `rate` is the EN 16931 rule tying a line's rate (BT-152) to its category
  * (BR-S-05, BR-Z-05, BR-E-05, BR-AE-05, BR-IC-05, BR-G-05, BR-O-05, BR-AF-05,

@@ -160,9 +160,9 @@ export type IssuedDocument = DocumentFields & KindFields & IssuedFields;
 export type Document = DraftDocument | IssuedDocument;
 
 /**
- * An issued document's number: 1–16 of `A–Z 0–9 -`. The strictest limits any
- * target jurisdiction sets (India's GST portal upper-cases numbers and caps
- * them at 16 characters), so one number is valid everywhere.
+ * An issued document's number: 1–16 of `A–Z 0–9 -` — the strictest limits
+ * found among the target jurisdictions (India's GST rule 46(b), whose portal
+ * also upper-cases numbers), so one number is valid everywhere.
  */
 export type DocumentNumber = string;
 export const DocumentNumberSchema = z.string().regex(/^[A-Z0-9-]{1,16}$/, {

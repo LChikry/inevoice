@@ -62,6 +62,14 @@ export const IssuedRecordSchema = z
   })
   .superRefine((r, ctx) => {
     reportDuplicates(ctx, ["fonts"], r.fonts, (h) => h, (h) => `Font listed twice: ${h}`);
+    // The snapshot is of the design the document names, frozen; any other
+    // design would render a document that was never sent.
+    if (r.design.designId !== r.document.designId) {
+      const message =
+        `The design snapshot is of ${r.design.designId}; ` +
+        `the document's design is ${r.document.designId}`;
+      ctx.addIssue({ code: "custom", path: ["design", "designId"], message });
+    }
   });
 
 /**

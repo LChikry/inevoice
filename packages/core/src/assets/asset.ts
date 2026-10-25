@@ -22,8 +22,10 @@ export const AssetHashSchema = z
 
 /**
  * The kinds of file the app can do something with: PDF (annexes, issued
- * documents), the image formats a design can place, and the font formats the
- * renderer reads. Anything else has no use, so it is not stored.
+ * documents), the common image formats for logos and signatures, and
+ * TrueType/OpenType fonts. Anything else has no use, so it is not stored.
+ * Which image formats the renderer reads is confirmed when it is built
+ * (P1, P2), and this list follows it.
  */
 export const MEDIA_TYPES = [
   "application/pdf",

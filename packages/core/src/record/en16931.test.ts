@@ -37,20 +37,20 @@ const creditNote: IssuedDocument = {
   },
   buyer: {
     clientId: "cli1",
-    name: "Acme Industries GmbH",
+    name: "Acme Industries Ltd",
     displayName: "Acme",
     address: {
-      lines: ["Hauptstraße 1", "Haus 2", "Etage 3"],
-      city: "Berlin",
-      postalCode: "10115",
-      subdivision: "Berlin",
-      country: "DE",
+      lines: ["1 Park Row", "Floor 3", "Suite 2"],
+      city: "Leeds",
+      postalCode: "LS1 5HN",
+      subdivision: "West Yorkshire",
+      country: "GB",
     },
     taxIds: [
-      { scheme: "vat", value: "DE123456789" },
+      { scheme: "vat", value: "GB123456789" },
       { scheme: "gb-crn", value: "01234567" },
     ],
-    contact: { name: "Accounts", email: "ap@acme.example", phone: "+49 30 000000" },
+    contact: { name: "Accounts", email: "ap@acme.example", phone: "+44 113 000 0000" },
   },
   issueDate: "2026-10-25",
   dueDate: "2026-11-24",
@@ -73,7 +73,7 @@ const creditNote: IssuedDocument = {
     {
       id: "l2",
       title: "Travel",
-      description: "Train, Paris–Berlin",
+      description: "Train, Paris–Leeds",
       quantity: "1",
       unit: "C62",
       unitPrice: 15000,
@@ -143,7 +143,7 @@ describe("the EN 16931 mapping", () => {
     expect(value("BT-31")).toEqual(["FR40303265045"]);
     expect(value("BT-30")).toEqual(["30326504500018"]);
     expect(value("BT-32")).toEqual(["12345678"]);
-    expect(value("BT-48")).toEqual(["DE123456789"]);
+    expect(value("BT-48")).toEqual(["GB123456789"]);
     expect(value("BT-84")).toEqual(["FR1420041010050500013M02606"]);
     expect(value("BT-129")).toEqual(["1.5", "1"]);
     expect(value("BT-130")).toEqual(["DAY", "C62"]);

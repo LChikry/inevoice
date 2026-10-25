@@ -129,10 +129,14 @@ In the code since M1; nothing in the app imports it yet.
     rates and percentages are canonical decimal strings, read with `toScaled`;
     `Number(line.quantity)` compiles and brings binary floating point back.
 15. **A v3 document is trusted only once `DocumentSchema` has parsed it.**
-    Several of its rules span fields — unique ids, citations of attached
-    annexes, custom cells typed by their column, every computed amount within
+    Several of its rules span fields — unique ids, citations of annexes it
+    lists, custom cells typed by their column, every computed amount within
     ±10^15 minor units — so a document assembled in code can typecheck and
     still be invalid. Whatever writes documents (the engine, M4) parses them.
+    Payments are records of their own, so the bound on the paid amount and
+    the balance spans records: whatever records a payment checks
+    `amountBoundProblem(document, payments)` with all of the document's
+    payments.
 16. **An issued record comes only from `freezeIssuedRecord` or
     `parseIssuedRecord`.** `IssuedRecord` is a readonly *type*; an object
     literal satisfies it without being frozen.

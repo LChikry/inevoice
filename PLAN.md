@@ -235,6 +235,16 @@ it, write it here as an amendment.
     returning bigints (not JSON, and every view would convert); dinero.js,
     v2's library (its number calculator multiplies in floats, and its base-5
     MGA and MRU are wrong under decimal multipliers).
+17. **Payments are records of their own** (2026-10-25, M1 review). A payment
+    (id, document id, non-zero amount — negative is a refund — date, clock
+    stamp, tombstone) points at its document; `computeTotals(document,
+    payments)` sums the live ones, so a draft and an issued document total the
+    same way, and recording a payment never touches a document. What an issued
+    document printed as paid is frozen in its issued record's totals (BT-113).
+    Rejected: payments on the document (an issued document is immutable, and
+    payments arrive after it is issued); a mutable "payments" carve-out in the
+    issued record (one exception to "issued is immutable" that every storage
+    adapter, the engine and sync would each have to remember).
 
 ## Open decisions — Owner
 
@@ -382,10 +392,13 @@ schema-only-once-the-editor-keeps-it rule):
   if a view needs one.
 - **Document** (`kind: "invoice" | "creditNote"`): business, client snapshot
   (copied, as today), status `draft | issued`, issue/due dates, currency,
-  language, terms, lines, discount, payments (amount + date, not one "paid"
-  number), notes, footer text, annex list (asset hash + title), design
-  reference, `creditFor` for credit notes, timestamps, `deletedAt` tombstone
-  (drafts only).
+  language, terms, lines, discount, notes, footer text, annex list (id, asset
+  hash, title), design reference, `creditFor` for credit notes, timestamps,
+  `deletedAt` tombstone (drafts only).
+- **Payment** (amount + date, not one "paid" number), a record of its own
+  against a document. *Corrected 2026-10-25:* this text first put payments on
+  the document, but an issued document is immutable and payments arrive after
+  it is issued (decision 17).
 - **Line**: id, title, description, quantity as an exact decimal (scaled
   integer — decide and record it), unit (UN/ECE Rec 20 code), unit price in
   minor units, tax category + rate, cited annexes, custom column values.
@@ -410,9 +423,8 @@ discount sum exactly to it; the gate passes. No UI change yet.
 **As built** (2026-10-25). The document holds its business as `businessId`
 plus a copied `seller` snapshot, as it holds the client: EN 16931's seller
 terms must resolve on the record, and editing a business must not rewrite
-documents. Annexes have no id of their own; a line cites one by asset hash.
-Payments are on the document, which leaves where payments received after
-issue live to M2.
+documents. Annexes have ids and a line cites them by id (the same file may be
+attached twice). Payments are records of their own (decision 17).
 
 ### M2 — Invoice series, issuing, credit notes
 
@@ -439,10 +451,6 @@ reused, and numbering splits by client.
   rules; M1's schemas deliberately do not. For EN 16931: seller and buyer
   names and countries, a title on every line, at least one line, and each
   line's rate fitting its VAT category (`vatRateProblem`).
-- Decide where **payments received after issue** live. The issued record
-  freezes the document with the payments printed on it (M1); a later payment
-  is either the one mutable part of an issued document or a record of its
-  own. SV3's balance and overdue columns depend on it.
 - M1 defines an issued document's `fiscalYear` as the calendar year its
   fiscal year starts in; `{YY}` follows it unless the owner decides otherwise.
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage

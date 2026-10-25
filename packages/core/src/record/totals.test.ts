@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Discount, Line, Payment } from "./line";
+import type { Discount, Line } from "./line";
+import type { Payment } from "./payment";
 import { computeTotals, lineAmount, showsTax } from "./totals";
 
 // The v2 suite (`money.test.ts`), ported case for case with the same expected
 // numbers: v3 keeps every totals rule. What changed is the input — quantities
-// and rates are decimal strings, `paid` is a list of payments — and that the
+// and rates are decimal strings, `paid` sums payment records — and that the
 // currency no longer matters: every amount is already in minor units, so
 // rounding is to the minor unit whatever the exponent. The JPY and BHD cases
 // stay to show it.
@@ -24,9 +25,23 @@ function line(partial: Partial<Line> & { taxPct?: string }): Line {
   };
 }
 
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
+
+/** Payment records against the document, one per amount. */
+function payments(...amounts: number[]): Payment[] {
+  return amounts.map((amount, i) => ({
+    id: `pay${i}`,
+    documentId: "doc",
+    amount,
+    date: "2026-10-01",
+    lastChange: STAMP,
+  }));
+}
+
 // Typed with the record's own types, so each case is a document's real parts.
-function totals(input: { lines?: Line[]; discount?: Discount; payments?: Payment[] }) {
-  return computeTotals({ lines: [], payments: [], ...input });
+function totals(input: { lines?: Line[]; discount?: Discount; paid?: number[] }) {
+  const { paid = [], ...document } = input;
+  return computeTotals({ lines: [], ...document }, payments(...paid));
 }
 
 describe("lineAmount", () => {
@@ -111,7 +126,7 @@ describe("computeTotals (USD, 2-decimal)", () => {
   it("subtracts what was paid from the total", () => {
     const t = totals({
       lines: [line({ quantity: "1", unitPrice: 5000 })],
-      payments: [{ amount: 2000, date: "2026-10-01" }],
+      paid: [2000],
     });
     expect(t.balanceDue).toBe(3000);
   });
@@ -226,11 +241,7 @@ describe("payments", () => {
   it("are summed into paid", () => {
     const t = totals({
       lines: [line({ unitPrice: 10000 })],
-      payments: [
-        { amount: 2500, date: "2026-09-01" },
-        { amount: 1500, date: "2026-10-01" },
-        { amount: 0, date: "2026-10-02" },
-      ],
+      paid: [2500, 1500],
     });
     expect(t.paid).toBe(4000);
     expect(t.balanceDue).toBe(6000);
@@ -239,9 +250,35 @@ describe("payments", () => {
   it("can exceed the total: the balance goes negative, it is not clamped", () => {
     const t = totals({
       lines: [line({ unitPrice: 1000 })],
-      payments: [{ amount: 1500, date: "2026-10-01" }],
+      paid: [1500],
     });
     expect(t.balanceDue).toBe(-500);
+  });
+});
+
+describe("payments as records (R11)", () => {
+  const STAMP = { hlc: { ms: 1, counter: 0 }, deviceId: "d" };
+  const paid = (amount: number, deletedAt?: string) => ({
+    id: `p${amount}`,
+    documentId: "doc",
+    amount,
+    date: "2026-10-01",
+    lastChange: STAMP,
+    ...(deletedAt !== undefined ? { deletedAt } : {}),
+  });
+
+  it("are passed alongside the document; paid sums the live ones", () => {
+    const doc = { lines: [line({ unitPrice: 10000 })] };
+    const t = computeTotals(doc, [paid(3000), paid(-500), paid(9999, "2026-10-02T00:00:00.000Z")]);
+    // 3000 received, 500 refunded; the deleted payment counts for nothing.
+    expect(t.paid).toBe(2500);
+    expect(t.balanceDue).toBe(7500);
+  });
+
+  it("total the same way for a draft and an issued document", () => {
+    const lines = [line({ unitPrice: 10000 })];
+    expect(computeTotals({ lines }, [paid(4000)])).toEqual(computeTotals({ lines }, [paid(4000)]));
+    expect(computeTotals({ lines }, []).paid).toBe(0);
   });
 });
 
@@ -331,11 +368,11 @@ describe("never throws", () => {
         { quantity: "1", unitPrice: Number.POSITIVE_INFINITY, tax: { rate: "20" } },
       ],
       discount: { kind: "fixed" as const, amount: -1 },
-      payments: [{ amount: Number.NaN }],
     };
-    expect(() => computeTotals(bad)).not.toThrow();
+    const badPayments = [{ amount: Number.NaN }];
+    expect(() => computeTotals(bad, badPayments)).not.toThrow();
     expect(() =>
-      computeTotals({ ...bad, discount: { kind: "percent", rate: "nope" } }),
+      computeTotals({ ...bad, discount: { kind: "percent", rate: "nope" } }, badPayments),
     ).not.toThrow();
   });
 });

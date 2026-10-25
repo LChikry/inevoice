@@ -8,12 +8,10 @@ import {
   ColumnDefinitionSchema,
   DiscountSchema,
   LineSchema,
-  PaymentSchema,
   type Annex,
   type ColumnDefinition,
   type Discount,
   type Line,
-  type Payment,
 } from "./line";
 import {
   ClientSnapshotSchema,
@@ -92,7 +90,6 @@ interface DocumentFields {
   columns: ColumnDefinition[];
   lines: Line[];
   discount?: Discount;
-  payments: Payment[];
   /**
    * The account to pay into (BG-17), copied from the business. Checked at
    * draft strength here, like the parties: issuing applies the saved-account
@@ -205,7 +202,6 @@ const documentShape = {
   columns: z.array(ColumnDefinitionSchema),
   lines: z.array(LineSchema),
   discount: DiscountSchema.exactOptional(),
-  payments: z.array(PaymentSchema),
   paymentAccount: DraftBankAccountSchema.exactOptional(),
   notes: z.string().exactOptional(),
   thankYou: z.string().exactOptional(),
@@ -273,7 +269,10 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
     ctx.addIssue({ code: "custom", path: ["creditFor", "documentId"], message });
   }
 
-  const tooLarge = amountBoundProblem(doc);
+  // Payments are records of their own, so the paid amount and the balance are
+  // bounded where payments are written (the engine checks
+  // `amountBoundProblem(document, payments)`); here, everything else.
+  const tooLarge = amountBoundProblem(doc, []);
   if (tooLarge) ctx.addIssue({ code: "custom", ...tooLarge });
 }
 

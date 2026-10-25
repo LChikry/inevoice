@@ -84,7 +84,6 @@ const creditNote: IssuedDocument = {
     },
   ],
   discount: { kind: "fixed", amount: 5000 },
-  payments: [{ amount: 10000, date: "2026-10-26" }],
   paymentAccount: {
     id: "acc1",
     holder: "Atelier Nord SARL",
@@ -101,6 +100,11 @@ const creditNote: IssuedDocument = {
   createdAt: NOW,
   lastChange: STAMP,
 };
+
+/** A payment of 100.00 against the document, for BT-113 and BT-115. */
+const payments = [
+  { id: "pay1", documentId: "doc2", amount: 10000, date: "2026-10-26", lastChange: STAMP },
+];
 
 const { creditFor: _, ...invoiceFields } = creditNote;
 const invoice: IssuedDocument = { ...invoiceFields, kind: "invoice", number: "ACME-26-0002" };
@@ -124,7 +128,7 @@ describe("the EN 16931 mapping", () => {
   it("resolves every mapped path on a sample document", () => {
     for (const doc of [creditNote, invoice]) {
       expect(DocumentSchema.safeParse(doc).success).toBe(true);
-      const totals = computeTotals(doc);
+      const totals = computeTotals(doc, payments);
       for (const mapping of EN16931_MAPPING) {
         if (mapping.appliesTo !== undefined && mapping.appliesTo !== doc.kind) continue;
         const values = en16931Values(mapping, doc, totals);
@@ -140,7 +144,7 @@ describe("the EN 16931 mapping", () => {
   });
 
   it("gives the values an e-invoice would carry", () => {
-    const totals = computeTotals(creditNote);
+    const totals = computeTotals(creditNote, payments);
     const value = (term: string) =>
       en16931Values(EN16931_MAPPING.find((m) => m.term === term)!, creditNote, totals);
     expect(value("BT-1")).toEqual(["ACME-26CN-0001"]);
@@ -158,7 +162,8 @@ describe("the EN 16931 mapping", () => {
     expect(value("BT-131")).toEqual([90000, 15000]);
     expect(value("BT-151")).toEqual(["S", "AE"]);
     expect(value("BT-152")).toEqual(["20", "0"]);
-    expect(value("BT-115")).toEqual([totals.balanceDue]);
+    expect(value("BT-113")).toEqual([10000]);
+    expect(value("BT-115")).toEqual([totals.total - 10000]);
     expect(value("BT-123")).toEqual(["Survey", "Survey, second site"]);
     expect(value("BT-125")).toEqual([SURVEY, SURVEY]);
   });
@@ -167,10 +172,11 @@ describe("the EN 16931 mapping", () => {
     const { buyer: _b, paymentAccount: _p, ...rest } = invoice;
     const bare: IssuedDocument = { ...rest, lines: [] };
     for (const mapping of EN16931_MAPPING) {
-      expect(en16931Values(mapping, bare, computeTotals(bare)), mapping.term).toBeInstanceOf(Array);
+      const values = en16931Values(mapping, bare, computeTotals(bare, []));
+      expect(values, mapping.term).toBeInstanceOf(Array);
     }
     const noBuyerVat = { ...invoice, buyer: { ...invoice.buyer!, taxIds: [] } };
     const bt48 = EN16931_MAPPING.find((m) => m.term === "BT-48")!;
-    expect(en16931Values(bt48, noBuyerVat, computeTotals(noBuyerVat))).toEqual([]);
+    expect(en16931Values(bt48, noBuyerVat, computeTotals(noBuyerVat, []))).toEqual([]);
   });
 });

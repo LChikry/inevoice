@@ -5,9 +5,10 @@ import type { Discount as DiscountV2, LineItem } from "../types";
 import { CURRENCY_CODES, currencyExponent, type CurrencyCode } from "./currency";
 import { pow10, toScaled } from "./decimal";
 import { DocumentSchema, type DraftDocument } from "./document";
-import type { Discount, Line, Payment } from "./line";
+import type { Discount, Line } from "./line";
+import { PaymentSchema, type Payment } from "./payment";
 import { MAX_AMOUNT } from "./scalars";
-import { computeTotals, type DocumentTotals } from "./totals";
+import { amountBoundProblem, computeTotals, type DocumentTotals } from "./totals";
 
 // Property tests over **schema-valid** documents. Every generated document is
 // asserted valid — not filtered — so a generator that drifts outside the
@@ -45,13 +46,19 @@ const currency: fc.Arbitrary<CurrencyCode> = fc.oneof(
   fc.constantFrom<CurrencyCode>("JPY", "USD", "BHD"),
   fc.constantFrom(...CURRENCY_CODES),
 );
-const payments: fc.Arbitrary<Payment[]> = fc.array(
+/** Payments and refunds, some of them deleted (tombstoned), which count for nothing. */
+interface PaymentParts {
+  amount: number;
+  deleted: boolean;
+}
+const paymentParts = (max: number) =>
   fc.record({
-    amount: fc.integer({ min: 0, max: 1_000_000_000 }),
-    date: fc.constantFrom("2026-01-31", "2026-10-25"),
-  }),
-  { maxLength: 4 },
-);
+    amount: fc.integer({ min: -max, max }).filter((a) => a !== 0),
+    deleted: fc.boolean(),
+  });
+const payments: fc.Arbitrary<PaymentParts[]> = fc.array(paymentParts(1_000_000_000), {
+  maxLength: 4,
+});
 const fixed = (amount: number): Discount => ({ kind: "fixed", amount });
 const discount: fc.Arbitrary<Discount | undefined> = fc.option(
   fc.oneof(
@@ -82,10 +89,22 @@ function toLine(parts: LineParts, i: number): Line {
   };
 }
 
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
+
+function toPayment({ amount, deleted }: PaymentParts, i: number): Payment {
+  return {
+    id: `pay${i}`,
+    documentId: "doc",
+    amount,
+    date: "2026-10-25",
+    lastChange: STAMP,
+    ...(deleted ? { deletedAt: "2026-10-26T09:00:00.000Z" } : {}),
+  };
+}
+
 function toDocument(parts: {
   lines: LineParts[];
   discount: Discount | undefined;
-  payments: Payment[];
   currency: CurrencyCode;
 }): DraftDocument {
   return {
@@ -100,13 +119,27 @@ function toDocument(parts: {
     columns: [],
     lines: parts.lines.map(toLine),
     ...(parts.discount !== undefined ? { discount: parts.discount } : {}),
-    payments: parts.payments,
     annexes: [],
     designId: "classic",
     paperSize: "a4",
     createdAt: "2026-10-25T09:00:00.000Z",
-    lastChange: { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" },
+    lastChange: STAMP,
   };
+}
+
+/** What the totals are computed from: a document and the payments against it. */
+interface Case {
+  doc: DraftDocument;
+  payments: Payment[];
+}
+
+function toCase(parts: {
+  lines: LineParts[];
+  discount: Discount | undefined;
+  payments: PaymentParts[];
+  currency: CurrencyCode;
+}): Case {
+  return { doc: toDocument(parts), payments: parts.payments.map(toPayment) };
 }
 
 /** Any mix of charges and credit lines. */
@@ -117,7 +150,7 @@ const general = fc
     payments,
     currency,
   })
-  .map(toDocument);
+  .map(toCase);
 
 /** Charges cancelled exactly by credit lines: the subtotal is 0. */
 const zeroSubtotal = fc
@@ -129,7 +162,7 @@ const zeroSubtotal = fc
   })
   .map((p) => {
     const credits = p.lines.map((l) => ({ ...l, unitPrice: -l.unitPrice }));
-    return toDocument({ ...p, lines: [...p.lines, ...credits] });
+    return toCase({ ...p, lines: [...p.lines, ...credits] });
   });
 
 /** A fixed discount larger than any subtotal these lines can reach (12 × 1000 × 10^7). */
@@ -140,7 +173,7 @@ const discountOverSubtotal = fc
     payments,
     currency,
   })
-  .map(toDocument);
+  .map(toCase);
 
 /** Only credit lines. */
 const allCredit = fc
@@ -153,7 +186,7 @@ const allCredit = fc
     payments,
     currency,
   })
-  .map(toDocument);
+  .map(toCase);
 
 const anyDocument = fc.oneof(general, zeroSubtotal, discountOverSubtotal, allCredit);
 
@@ -180,9 +213,13 @@ function record(doc: DraftDocument, t: DocumentTotals): void {
   if (e === 3) seen.exponent3++;
 }
 
-function assertValid(doc: unknown): void {
+function assertValid({ doc, payments }: Case): void {
   const r = DocumentSchema.safeParse(doc);
   if (!r.success) throw new Error(`Generated an invalid document: ${r.error.message}`);
+  for (const payment of payments) {
+    const p = PaymentSchema.safeParse(payment);
+    if (!p.success) throw new Error(`Generated an invalid payment: ${p.error.message}`);
+  }
 }
 
 const big = (n: number) => BigInt(n);
@@ -199,9 +236,9 @@ describe("computeTotals, for every schema-valid document", () => {
 
   it("never throws, and every amount is an exact integer within the bound", () => {
     fc.assert(
-      fc.property(anyDocument, (doc) => {
-        assertValid(doc);
-        const t = computeTotals(doc);
+      fc.property(anyDocument, ({ doc, payments }) => {
+        assertValid({ doc, payments });
+        const t = computeTotals(doc, payments);
         record(doc, t);
         const amounts = [
           ...t.lines.flatMap((l) => [l.amount, l.discountShare, l.taxBase, l.tax]),
@@ -223,9 +260,9 @@ describe("computeTotals, for every schema-valid document", () => {
 
   it("splits the discount so the lines' shares sum to it exactly", () => {
     fc.assert(
-      fc.property(anyDocument, (doc) => {
-        assertValid(doc);
-        const t = computeTotals(doc);
+      fc.property(anyDocument, ({ doc, payments }) => {
+        assertValid({ doc, payments });
+        const t = computeTotals(doc, payments);
         const shares = t.lines.map((l) => l.discountShare);
         const anyPositive = t.lines.some((l) => l.amount > 0);
         if (t.subtotal > 0 && t.discountAmount !== 0 && anyPositive) {
@@ -245,14 +282,15 @@ describe("computeTotals, for every schema-valid document", () => {
 
   it("adds up: subtotal, tax, total and balance follow from the lines", () => {
     fc.assert(
-      fc.property(anyDocument, (doc) => {
-        assertValid(doc);
-        const t = computeTotals(doc);
+      fc.property(anyDocument, ({ doc, payments }) => {
+        assertValid({ doc, payments });
+        const t = computeTotals(doc, payments);
         expect(big(t.subtotal)).toBe(sumBig(t.lines.map((l) => l.amount)));
         expect(big(t.taxAmount)).toBe(sumBig(t.lines.map((l) => l.tax)));
         t.lines.forEach((l) => expect(big(l.taxBase)).toBe(big(l.amount) - big(l.discountShare)));
         expect(big(t.total)).toBe(big(t.subtotal) - big(t.discountAmount) + big(t.taxAmount));
-        expect(big(t.paid)).toBe(sumBig(doc.payments.map((p) => p.amount)));
+        const live = payments.filter((p) => p.deletedAt === undefined);
+        expect(big(t.paid)).toBe(sumBig(live.map((p) => p.amount)));
         expect(big(t.balanceDue)).toBe(big(t.total) - big(t.paid));
         expect(t.hasTax).toBe(doc.lines.some((l) => toScaled(l.tax.rate).units !== 0n));
       }),
@@ -268,9 +306,9 @@ describe("computeTotals, for every schema-valid document", () => {
       return -d < twice && twice <= d;
     };
     fc.assert(
-      fc.property(anyDocument, (doc) => {
-        assertValid(doc);
-        const t = computeTotals(doc);
+      fc.property(anyDocument, ({ doc, payments }) => {
+        assertValid({ doc, payments });
+        const t = computeTotals(doc, payments);
         doc.lines.forEach((line, i) => {
           const q = toScaled(line.quantity);
           const l = t.lines[i]!;
@@ -308,26 +346,24 @@ describe("at the bounds", () => {
         ),
         { nil: undefined },
       ),
-      payments: fc.array(
-        fc.record({
-          amount: fc.integer({ min: 0, max: MAX_AMOUNT }),
-          date: fc.constant("2026-10-25"),
-        }),
-        { maxLength: 1 },
-      ),
+      payments: fc.array(paymentParts(MAX_AMOUNT), { maxLength: 2 }),
       currency,
     })
-    .map(toDocument);
+    .map(toCase);
 
   it("every number is still exact for each document the schema lets through", () => {
     let accepted = 0;
     fc.assert(
-      fc.property(huge, (doc) => {
-        // Here the generator does reach past the bound on purpose; the schema
-        // decides which documents count.
+      fc.property(huge, ({ doc, payments }) => {
+        // Here the generator does reach past the bound on purpose; the rules
+        // decide which cases count: the document schema, each payment's
+        // schema, and the bound on paid and balance that recording a payment
+        // checks.
         if (!DocumentSchema.safeParse(doc).success) return;
+        if (!payments.every((p) => PaymentSchema.safeParse(p).success)) return;
+        if (amountBoundProblem(doc, payments) !== undefined) return;
         accepted++;
-        const t = computeTotals(doc);
+        const t = computeTotals(doc, payments);
         expect(big(t.subtotal)).toBe(sumBig(t.lines.map((l) => l.amount)));
         expect(big(t.total)).toBe(big(t.subtotal) - big(t.discountAmount) + big(t.taxAmount));
         expect(big(t.balanceDue)).toBe(big(t.total) - big(t.paid));
@@ -355,11 +391,10 @@ describe("at the bounds", () => {
         { quantity: "1", unitPrice: 333_333_333_333_334, rate: "0" },
       ],
       discount: { kind: "fixed", amount: MAX_AMOUNT - 1 },
-      payments: [],
       currency: "USD",
     });
-    assertValid(doc);
-    const t = computeTotals(doc);
+    assertValid({ doc, payments: [] });
+    const t = computeTotals(doc, []);
     expect(t.lines.map((l) => l.discountShare)).toEqual([
       333_333_333_333_333, 333_333_333_333_332, 333_333_333_333_334,
     ]);
@@ -395,13 +430,13 @@ describe("against v2", () => {
       payments,
       currency: v2Currency,
     })
-    .map(toDocument);
+    .map(toCase);
 
   it("gives the same totals as v2's computeTotals", () => {
     fc.assert(
-      fc.property(comparable, (doc) => {
-        assertValid(doc);
-        const v3 = computeTotals(doc);
+      fc.property(comparable, ({ doc, payments }) => {
+        assertValid({ doc, payments });
+        const v3 = computeTotals(doc, payments);
         const items: LineItem[] = doc.lines.map((l) => ({
           id: l.id,
           title: l.title,

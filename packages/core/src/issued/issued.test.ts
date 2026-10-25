@@ -40,7 +40,6 @@ function issuedDocument(): IssuedDocument {
         custom: {},
       },
     ],
-    payments: [],
     annexes: [],
     designId: "classic",
     paperSize: "a4",

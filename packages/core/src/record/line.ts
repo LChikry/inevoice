@@ -7,7 +7,6 @@ import {
   IsoDateSchema,
   UnsignedAmountSchema,
   type Id,
-  type IsoDate,
   type Money,
 } from "./scalars";
 import { VatCategorySchema, type VatCategory } from "./tax";
@@ -94,12 +93,6 @@ export function cellValueProblem(type: ColumnType, value: CellValue): string | u
  */
 export type Discount = { kind: "percent"; rate: Decimal } | { kind: "fixed"; amount: Money };
 
-/** Money received against the document. */
-export interface Payment {
-  amount: Money;
-  date: IsoDate;
-}
-
 /**
  * A PDF attached to a document. Its letter (A, B, …) is its position in the
  * document's list and is never stored; its bytes are an asset, named by hash.
@@ -156,8 +149,6 @@ export const DiscountSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("percent"), rate: PercentSchema }),
   z.strictObject({ kind: z.literal("fixed"), amount: UnsignedAmountSchema }),
 ]);
-
-export const PaymentSchema = z.strictObject({ amount: UnsignedAmountSchema, date: IsoDateSchema });
 
 export const AnnexSchema = z.strictObject({
   id: IdSchema,

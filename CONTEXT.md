@@ -138,8 +138,12 @@ that require it, never in a draft.
 **Custom column** — a typed column defined on the document (number, money,
 percent, text, date, duration); each line's cell for it must hold that type.
 
-**Payment** — money received against a document: `{ amount, date }`. A
-document's paid amount is the sum of its payments.
+**Payment** — money received against a document, or refunded: a record of its
+own (id, document id, a non-zero amount — negative is a refund — date, clock
+stamp, tombstone), not part of the document, because payments arrive after a
+document is issued and an issued document is frozen. A document's paid amount
+is the sum of its live payments; what it printed as paid when issued is
+frozen in its issued record.
 
 **Annex** (v3) — `{ id, assetHash, title }`, in order; the letter is still
 the position. A line cites an annex by its id, and only an annex the document

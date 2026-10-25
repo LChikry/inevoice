@@ -47,7 +47,6 @@ const base: DraftDocument = {
       custom: {},
     },
   ],
-  payments: [],
   annexes: [],
   designId: "classic",
   paperSize: "a4",

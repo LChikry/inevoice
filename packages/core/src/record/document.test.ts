@@ -50,7 +50,6 @@ function draftInvoice(overrides: Partial<DraftInvoice> = {}): DraftInvoice {
     language: "fr",
     columns: [],
     lines: [line()],
-    payments: [],
     annexes: [],
     designId: "classic",
     paperSize: "a4",
@@ -279,6 +278,13 @@ describe("what no field can check on its own", () => {
   });
 });
 
+describe("payments (R11)", () => {
+  it("are not part of the document: an issued one is frozen, and payments arrive after", () => {
+    expect(check(draftInvoice())).toEqual([]);
+    expect(check({ ...draftInvoice(), payments: [] })).toEqual([expect.stringMatching(/payments/)]);
+  });
+});
+
 describe("clock stamps (R10)", () => {
   it("every document carries the stamp of its last change, and no second updatedAt", () => {
     for (const doc of [draftInvoice(), issuedInvoice()]) {
@@ -333,7 +339,6 @@ describe("structure", () => {
       dueDate: "2026-11-24",
       terms: { kind: "preset", preset: "net30" },
       discount: { kind: "percent", rate: "5.5" },
-      payments: [{ amount: 5000, date: "2026-11-01" }],
       annexes: [{ id: "a1", assetHash: SURVEY, title: "Survey" }],
       lines: [line({ quantity: "1.25", citations: ["a1"] })],
       showTax: true,

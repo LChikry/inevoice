@@ -13,9 +13,9 @@ import { MAX_AMOUNT, type Money } from "./scalars";
  *   (largest remainders first, ties in line order). Nothing is prorated when
  *   the subtotal is not positive or no line is.
  * - `tax = Σ round((lineAmount − share) × rate / 100)`, rounded per line.
- * - `total = subtotal − discount + tax`; `paid = Σ payments`;
- *   `balanceDue = total − paid`. A discount larger than the subtotal yields a
- *   negative total: that is a credit, not a clamp.
+ * - `total = subtotal − discount + tax`; `paid = Σ` the live (not deleted)
+ *   payments passed alongside; `balanceDue = total − paid`. A discount larger
+ *   than the subtotal yields a negative total, not a clamp.
  *
  * "Half-up" is toward +∞, as in v2: 2.5 → 3, −2.5 → −2.
  *
@@ -33,8 +33,14 @@ import { MAX_AMOUNT, type Money } from "./scalars";
 export interface TotalsInput {
   lines: ReadonlyArray<{ quantity: Decimal; unitPrice: Money; tax: { rate: Decimal } }>;
   discount?: Discount | undefined;
-  payments: ReadonlyArray<{ amount: Money }>;
 }
+
+/**
+ * The payments against the document, as `Payment` records (only the amount
+ * and the tombstone are read). Payments are not part of the document: they
+ * arrive after it is issued, when it is frozen.
+ */
+export type PaymentsInput = ReadonlyArray<{ amount: Money; deletedAt?: string | undefined }>;
 
 export interface LineTotals {
   /** quantity × unit price, rounded: the Amount column, EN 16931 BT-131. */
@@ -59,8 +65,9 @@ export interface DocumentTotals {
   balanceDue: Money;
 }
 
-export function computeTotals(input: TotalsInput): DocumentTotals {
-  const t = exactTotals(input);
+/** The document's totals, with `paid` summed from `payments`. */
+export function computeTotals(input: TotalsInput, payments: PaymentsInput): DocumentTotals {
+  const t = exactTotals(input, payments);
   return {
     lines: t.lines.map((l) => ({
       amount: Number(l.amount),
@@ -96,14 +103,16 @@ export function lineAmount(line: { quantity: Decimal; unitPrice: Money }): Money
 }
 
 /**
- * Where an amount computed for this document passes `MAX_AMOUNT`, or
- * `undefined` when none does. The document schema refuses such a document:
- * within the bound, every number `computeTotals` returns is exact.
+ * Where an amount computed for this document and these payments passes
+ * `MAX_AMOUNT`, or `undefined` when none does: within the bound, every number
+ * `computeTotals` returns is exact. The document schema checks the document
+ * with no payments; whatever records a payment checks it with all of them.
  */
 export function amountBoundProblem(
   input: TotalsInput,
+  payments: PaymentsInput,
 ): { path: Array<string | number>; message: string } | undefined {
-  const t = exactTotals(input);
+  const t = exactTotals(input, payments);
   const max = BigInt(MAX_AMOUNT);
   const over = (v: bigint) => v > max || v < -max;
   const tooLarge = (what: string) => `${what} is beyond ±${MAX_AMOUNT} minor units`;
@@ -134,7 +143,7 @@ interface ExactLine {
   tax: bigint;
 }
 
-function exactTotals({ lines, discount, payments }: TotalsInput) {
+function exactTotals({ lines, discount }: TotalsInput, payments: PaymentsInput) {
   const amounts = lines.map(exactLineAmount);
   const subtotal = sum(amounts);
 
@@ -158,7 +167,7 @@ function exactTotals({ lines, discount, payments }: TotalsInput) {
 
   const taxAmount = sum(exactLines.map((l) => l.tax));
   const total = subtotal - discountAmount + taxAmount;
-  const paid = sum(payments.map((p) => integer(p.amount)));
+  const paid = sum(payments.filter((p) => p.deletedAt === undefined).map((p) => integer(p.amount)));
   return {
     lines: exactLines,
     subtotal,

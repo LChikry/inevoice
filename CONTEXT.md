@@ -7,6 +7,13 @@ messages. Add a term the moment you name a new concept; move a term from
 
 ## In the code
 
+Two models exist side by side. **The running app uses the v2 model**
+(`@invoice-maker/core`), whose terms come first. The **v3 model**
+(`@invoice-maker/core/v3`, task M1) is in the code and tested, but nothing in
+the app uses it until the storage port and the engine move over (M3, M4); its
+terms follow under *The v3 model*. Where the two use one word differently, the
+v3 entry says so.
+
 **Invoice** — the document, and the unit of storage. Everything an invoice
 needs to render is on the record — parties, line items, discount, footer, its
 list of annexes and its slot choices — except the annex PDFs (see **Annex
@@ -75,6 +82,98 @@ so; a database written by an older build is converted when opened.
 **Draft / final** — an invoice's status. Final is a soft lock today (one click
 unlocks it). **Being replaced** by issuing (see Planned).
 
+### The v3 model
+
+Not yet used by the running app (see above).
+
+**Document** — an invoice or a credit note (`kind`), a draft or issued
+(`status`): the unit of storage that replaces **Invoice**. It holds the
+**record** and names its **design**. A draft has no number; an issued document
+always has one, with the series, fiscal year and sequence it was allocated
+from. The type and the schema both refuse a numbered draft, an unnumbered
+issued document, a credit note without `creditFor` and an invoice with one.
+
+**Record** — the business facts of a document: seller, buyer, dates, currency,
+lines, taxes, discount, payments. Shaped after EN 16931, the EU's semantic
+invoice model: `EN16931_MAPPING` gives the path of each business term an
+export needs, and `EN16931_UNMAPPED` the terms with no home yet and why.
+
+**Business** — the issuer: the user's own legal entity (legal name, optional
+display name, address, tax identifiers, bank accounts), the defaults a new
+document starts with (currency, language, terms, design, paper size, bank
+account), its fiscal-year start and its numbering configuration. Replaces
+the profile. A user may have more than one.
+
+**Seller** / **buyer** — the business and the client **as a document holds
+them**: copied when the document is made, so editing either never rewrites a
+document. The buyer may also carry `clientId`, which only groups documents by
+client; without it the document is Unregistered. Either may be incomplete — a
+buyer being typed by hand has no name yet; what a document must contain to
+be issued is the active jurisdiction's rule, checked at issue.
+
+**Client** (v3) — a saved billing counterparty, as in v2, with no **acronym**:
+it left with the acronym sequence. Holds lists of addresses and contacts (the
+first of each is what a new document copies), tax identifiers, and a default
+currency and language.
+
+**Tax identifier** — `{ scheme, value }` over a closed list of schemes (VAT
+number, SIREN, SIRET, ICE, IF, EIN…). Each scheme fills a known EN 16931 term:
+VAT identifier, legal registration, tax registration, or additional legal
+information. `other` carries its own label, for countries with no scheme yet.
+
+**Line** (v3) — title, description, **quantity** (an exact decimal, never
+negative), **unit** (a UN/ECE Rec 20 code from a curated list: `HUR`, `DAY`,
+`C62`…), unit price in minor units (negative is a credit line), **VAT
+category** and rate, citations, and custom cells.
+
+**Exact decimal** — a quantity, rate or percentage written as a canonical
+decimal string, `"1.5"`: one spelling per number, so equal values are equal
+strings. Arithmetic reads it as a scaled integer, never as a float.
+
+**VAT category** — EN 16931's UNCL5305 codes (`S` standard, `Z` zero, `E`
+exempt, `AE` reverse charge…). EN 16931 ties the rate to the category (`S`
+above 0, `AE` at 0…); that is checked when a document is issued under rules
+that require it, never in a draft.
+
+**Custom column** — a typed column defined on the document (number, money,
+percent, text, date, duration); each line's cell for it must hold that type.
+
+**Payment** — money received against a document: `{ amount, date }`. A
+document's paid amount is the sum of its payments.
+
+**Annex** (v3) — `{ assetHash, title }`. The asset hash also identifies the
+annex within its document: the same file is not attached twice, and a line
+cites an annex by its hash. The letter is still the position.
+
+**Asset** — a binary the user brought in or the app produced: a logo, a font,
+an annex PDF, an issued PDF. Named by the SHA-256 of its bytes (lower-case
+hex), stored once, never modified. Records hold the hash, never the bytes.
+
+**Design reference** / **design snapshot** — a document names its design by
+id, so changing the design restyles every draft that uses it. Issuing freezes
+a snapshot of it, which is opaque to core until the design model exists (P1).
+
+**Issued record** — what issuing writes: the frozen document, the design
+snapshot, the font hashes, the PDF's asset hash, the app version and the
+issue time. Deeply readonly, frozen at runtime, never changed or deleted.
+
+**Operation** — one entry in a document's operation log: the patches that
+make a change and the patches that undo it (in immer's shape), the command
+that made it, its device, and its **hybrid logical clock** timestamp.
+
+**Hybrid logical clock** — time in milliseconds plus a counter, close to the
+wall clock but never repeating or going backwards, and always later than
+anything seen from another device. Ties between devices are broken by device
+id, then operation id, so every device orders operations the same way.
+
+**Tombstone** — `deletedAt` on a deleted draft or client. The record stays, so
+that a device syncing later learns of the deletion instead of restoring it.
+Issued documents have none: they are never deleted.
+
+**Amount bound** — every amount a document computes (each line, share and
+tax, the totals, the balance) stays within ±10^15 minor units, checked by the
+document schema, so every amount is an exact JS number.
+
 ## Rules the code keeps
 
 These are behaviour, not implementation. Any rewrite — the new data model, the
@@ -83,10 +182,14 @@ new renderer, the Sheet view — must keep them or change them here first.
 - **Totals.** `lineAmount = qty × unitPrice` (tax-exclusive). `subtotal = Σ
   lineAmount`. A discount (percent or fixed) is prorated across **positive**
   lines only — a credit line keeps its own amount as its tax base — using
-  rounding-exact allocation. `tax = Σ (line − its discount share) × taxPct`.
-  `total = subtotal − discount + tax`; `balanceDue = total − paid`. A discount
-  larger than the subtotal yields a negative total: that is a credit note, not
-  a clamp. **`computeTotals` never throws, for any input** — it runs on render.
+  rounding-exact allocation: shares are truncated, then the units left over go
+  to the largest lines, ties in line order, so they sum to the discount. Nothing
+  is prorated when the subtotal is not positive. `tax = Σ (line − its discount
+  share) × taxPct`, rounded per line. `total = subtotal − discount + tax`;
+  `balanceDue = total − paid` (v3: `paid = Σ payments`). Every rounding is
+  half-up, toward +∞ (2.5 → 3, −2.5 → −2). A discount larger than the subtotal
+  yields a negative total: that is a credit note, not a clamp. **`computeTotals`
+  never throws, for any input** — it runs on render.
 - **What prints only when set.** Discount and Paid lines appear only when set.
   The Tax column and Tax line are hidden while every row is 0%, unless the
   user forces them on (persisted as `showTax`).
@@ -111,12 +214,8 @@ new renderer, the Sheet view — must keep them or change them here first.
 
 ## Planned — terms the plan introduces
 
-Defined now so the work in `PLAN.md` uses one vocabulary. None of these exist
-in the code yet.
-
-**Business** — the issuer: the user's own legal entity (name, address, tax
-identifiers, bank details, default design). Today's "profile". A user may have
-more than one.
+Defined now so the work in `PLAN.md` uses one vocabulary. Where the v3 model
+already has a term's shape, the entry says which part.
 
 **Invoice series** — the numbering a business owns. One continuous sequence per
 business, per series, per fiscal year: `ACME-26-0001`, `ACME-26-0002`. Unique
@@ -124,29 +223,31 @@ by (business, series, fiscal year, sequence). A business has one series unless
 it has a reason for another (a second device issuing offline, a separate
 activity), shown as a letter: `ACME-26B-0001`. Numbers are uppercase, use only
 `A–Z 0–9 -`, and fit in 16 characters. The client is never part of the number.
+*In v3:* the configuration's shape (`Business.numbering`: a code and its
+series) and the number's format on an issued document; templates and
+allocation are M2's.
 
 **Fiscal year** — the period a series restarts on. Calendar year by default;
 configurable, because many countries' tax year is not January–December.
+*In v3:* `Business.fiscalYearStart`, a month and day every year has (never
+29 February); an issued document's `fiscalYear` is the calendar year its
+fiscal year starts in.
 
 **Issue** — the act that turns a draft into a legal document: it assigns the
 next number in the series, freezes the record, the design and the fonts, and
 stores the rendered PDF. **Drafts have no number.** An issued invoice is never
-edited and never deleted; it is corrected by a credit note.
+edited and never deleted; it is corrected by a credit note. *In v3:* the
+issued document and the **issued record** it produces; the act itself is M2's.
 
 **Credit note** — an issued document that reverses all or part of an issued
 invoice, numbered in its own series, referencing the invoice it corrects.
-
-**Record** — the business facts of an invoice: parties, lines, taxes, dates,
-payment. Shaped after EN 16931, the EU's semantic invoice model, so that a
-jurisdiction's structured format can be produced from it.
+*In v3:* a document of kind `creditNote`, which must name the invoice it
+corrects (`creditFor`: its id, number and issue date).
 
 **Design** — how an invoice looks: a **theme** (fonts, colours, spacing) and a
 tree of **blocks** (text, field, table, image, shape, group, columns) bound to
 record fields. Replaces slots and variants. Starter designs ship as data, not
-code.
-
-**Asset** — a binary the user brought in: a logo, a font, an annex PDF. Stored
-once, named by the SHA-256 of its bytes, never modified.
+code. *In v3:* only the design reference and snapshot; the model is P1's.
 
 **Page view** — the word-processor view: the invoice as real A4/Letter pages,
 edited in place, with the design fully visible.

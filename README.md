@@ -44,6 +44,10 @@ annexes, a credit line). It is excluded from production builds.
 
 ```
 packages/core        domain model, money, numbering, schemas, import policy
+  src/v3.ts          the v3 model, as `@invoice-maker/core/v3` — not yet used
+                     by the app: record/ (business, client, document, lines,
+                     totals, EN 16931 map), design/, assets/, issued/,
+                     operations/ (op log shape, hybrid logical clock)
 packages/storage     StorageAdapter port + Dexie / in-memory adapters,
                      autosave and annex staging
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
@@ -64,8 +68,9 @@ one usually still compiles and passes tests. They hold until `PLAN.md` replaces
 the part they protect — when a task removes one, it removes it here too.
 
 1. **`packages/core` imports nothing from React or the DOM.** It runs in a
-   worker today and in a Node utility process later. (`Blob` is tolerated —
-   it is global in Node ≥ 18.)
+   worker today and in a Node utility process later. (`Blob`, `crypto` and
+   `structuredClone` are tolerated — they are global in Node ≥ 19 and in
+   workers.)
 2. **Only `apps/web/src/data/` touches storage.** Views never import Dexie or
    `StorageAdapter`; domain assembly ("deleting a client moves its invoices")
    lives above the port, in `data/commands.ts`, so every backend gets it free.
@@ -112,6 +117,32 @@ the part they protect — when a task removes one, it removes it here too.
     `&acronym`, the in-memory adapter enforces the same, `putClient` rejects
     with `AcronymTakenError`.
 
+### The v3 model (`@invoice-maker/core/v3`)
+
+In the code since M1; nothing in the app imports it yet.
+
+13. **v3 stays behind its own entry.** The root export never re-exports it,
+    and v3's own modules import nothing from v2 (only its tests do, to compare
+    with it). The first task that imports v3 into the app checks
+    `dist/assets/index-*.js`: today it is not in the bundle at all.
+14. **Decimals never pass through `Number`** on a money path. Quantities,
+    rates and percentages are canonical decimal strings, read with `toScaled`;
+    `Number(line.quantity)` compiles and brings binary floating point back.
+15. **A v3 document is trusted only once `DocumentSchema` has parsed it.**
+    Several of its rules span fields — unique ids, citations of attached
+    annexes, custom cells typed by their column, every computed amount within
+    ±10^15 minor units — so a document assembled in code can typecheck and
+    still be invalid. Whatever writes documents (the engine, M4) parses them.
+16. **An issued record comes only from `freezeIssuedRecord` or
+    `parseIssuedRecord`.** `IssuedRecord` is a readonly *type*; an object
+    literal satisfies it without being frozen.
+17. **MGA and MRU minor units differ between the models.** v2 counts fifths
+    (dinero.js models them as base 5, exponent 1), v3 hundredths (ISO 4217's
+    exponent 2), so converting a v2 amount in either multiplies it by 20.
+    v2's arithmetic in those two currencies is also wrong whenever a
+    quantity is fractional or a percentage applies (10% tax on 100 gives 40);
+    v3's is not.
+
 ## Testing
 
 `pnpm test` runs vitest over `packages/*/src/**/*.test.ts` and
@@ -128,6 +159,15 @@ browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
 - `packages/pdf/src/pagination.test.ts` is the slow one (most of the suite's
   time): page-break defects exist only at particular lengths, so it renders a
   series rather than one invoice.
+- The v3 totals have property tests (fast-check) in
+  `packages/core/src/record/totals.property.test.ts`. Every generated document
+  is asserted schema-valid rather than filtered, and coverage counters fail the
+  run if a case (credit lines, zero subtotal, discount above the subtotal,
+  exponents 0/2/3) never came up. One property compares v3 with v2's
+  `computeTotals` wherever v2's float arithmetic is still exact.
+- Some v3 tests are **type-level** — `@ts-expect-error` for documents that must
+  not compile, `expectTypeOf` in `v3.types.test.ts` to hold each hand-written
+  type to its schema. Vitest does not check them; `pnpm typecheck` does.
 
 ## License
 

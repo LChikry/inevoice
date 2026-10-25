@@ -54,7 +54,7 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | Q5 | Two tabs cannot overwrite each other | — | todo |
 | R0 | GitHub repository and CI gate | **Owner** | later (owner) |
 | **Phase 1 — foundations** | | | |
-| M1 | Data model v3: record, design, assets, issued | — | todo |
+| M1 | Data model v3: record, design, assets, issued | — | done |
 | M2 | Invoice series, issuing, credit notes | M1 | todo |
 | M3 | Storage port v3, IndexedDB + memory adapters | M1 | todo |
 | M4 | The engine: off the UI thread, op log, undo | M3 | todo |
@@ -211,6 +211,30 @@ it, write it here as an amendment.
     (A4): Inter and Noto are OFL, Electron includes Chromium's.
 14. **No GitHub repository yet** (2026-10-25, owner). Local commits, the gate
     run locally. R0 when the owner creates the repository.
+15. **Exact decimals are canonical decimal strings** (2026-10-25, M1).
+    Quantities, tax rates and percentages are stored as `"1.5"`, `"8.875"`:
+    digits and a point, no leading or trailing zeros, no exponent, so each
+    number has exactly one spelling. Arithmetic reads them as scaled bigints
+    (`toScaled`), never as floats. A string crosses JSON, IndexedDB and SQLite
+    unchanged, and one spelling per value means equal quantities are equal
+    strings to a patch, a sort or a sync merge; how many decimals the user
+    typed is a display choice. Rejected: `{ value, scale }` objects (two
+    fields a patch can change one at a time, and several spellings of 1.5); a
+    fixed-scale integer (`1500000` for 1.5 reads wrong in an export, and a v2
+    `qty: 2` imported by mistake would pass as two millionths instead of
+    failing); JS numbers (0.1 has no exact binary form).
+16. **Totals compute in bigint, and a document's amounts are bounded at
+    ±10^15 minor units** (2026-10-25, M1). bigint keeps every intermediate
+    exact — allocation multiplies an amount by an amount, about 10^30 near the
+    bound — without per-field limits. The document schema then checks that
+    every amount `computeTotals` returns (each line, share and tax, the
+    totals, the balance) is within ±10^15, so each is an exact JS number
+    (2^53 ≈ 9.007 × 10^15) and a plain JSON number. Rejected: bounding each
+    field so the worst case fits in a float (with 1,000 lines that caps a
+    line near 10^12 minor units, under a million dollars' worth of rupiah);
+    returning bigints (not JSON, and every view would convert); dinero.js,
+    v2's library (its number calculator multiplies in floats, and its base-5
+    MGA and MRU are wrong under decimal multipliers).
 
 ## Open decisions — Owner
 
@@ -377,11 +401,18 @@ EN 16931 shapes the record: check each business term the CII mapping needs
 (BT-1 number, BT-2 issue date, BT-31 seller VAT id, BT-48 buyer VAT id, BT-129
 quantity, BT-130 unit, BT-151 VAT category…) has a home, even when the UI
 does not show it yet.
-**Files.** `packages/core/src/` (new `record/`, `design/`, `assets/` folders),
-`CONTEXT.md` (move the terms to *In the code*).
+**Files.** `packages/core/src/` (new `record/`, `design/`, `assets/`,
+`issued/` and `operations/` folders, behind the `src/v3.ts` entry,
+`@invoice-maker/core/v3`), `CONTEXT.md` (move the terms to *In the code*).
 **Done when.** Types, schemas and pure operations exist with tests; property
 tests (fast-check) show `computeTotals` never throws and that line shares of a
 discount sum exactly to it; the gate passes. No UI change yet.
+**As built** (2026-10-25). The document holds its business as `businessId`
+plus a copied `seller` snapshot, as it holds the client: EN 16931's seller
+terms must resolve on the record, and editing a business must not rewrite
+documents. Annexes have no id of their own; a line cites one by asset hash.
+Payments are on the document, which leaves where payments received after
+issue live to M2.
 
 ### M2 — Invoice series, issuing, credit notes
 
@@ -404,6 +435,16 @@ reused, and numbering splits by client.
 - A gap report: per series and fiscal year, the numbers issued, and any gap
   (there should be none) or out-of-order date.
 - Issue confirms once (it is irreversible): show the number it will get.
+- What a document must contain to be issued is checked here, under the active
+  rules; M1's schemas deliberately do not. For EN 16931: seller and buyer
+  names and countries, a title on every line, at least one line, and each
+  line's rate fitting its VAT category (`vatRateProblem`).
+- Decide where **payments received after issue** live. The issued record
+  freezes the document with the payments printed on it (M1); a later payment
+  is either the one mutable part of an issued document or a record of its
+  own. SV3's balance and overdue columns depend on it.
+- M1 defines an issued document's `fiscalYear` as the calendar year its
+  fiscal year starts in; `{YY}` follows it unless the owner decides otherwise.
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage
 rejects the second, the engine retries with the next number), fiscal-year
 rollover, the 16-character limit, credit notes. In the running app (after PV3,
@@ -469,6 +510,8 @@ string in memory — large backups can crash on V8's string size limit.
   and deduplicates assets by hash.
 - An importer for today's v2 `.json`/`.jsonl` exports, so the owner's current
   data comes across. Old variant ids map to the matching starter design (P1).
+  v2 amounts in MGA and MRU are in fifths and multiply by 20 (`README.md`
+  invariant 17); v2's single `paid` has no date, and a v3 payment needs one.
 **Done when.** A 200 MB backup exports and re-imports with flat memory (measure
 heap before/after); round-trip tests pass; the owner's current backup imports
 with a report. Verified through the UI in the browser pane.
@@ -881,6 +924,52 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-10-25 — M1, data model v3.** The v3 model is in
+  `packages/core/src/` behind its own entry, `@invoice-maker/core/v3`:
+  business, client, document (draft/issued × invoice/credit note), lines,
+  payments, annexes, custom columns, assets, design reference and snapshot,
+  the issued record, the operation and its hybrid logical clock, and an
+  EN 16931 term map. Each is a zod schema, a hand-written type (held to its
+  schema by `v3.types.test.ts`) and tests. `computeTotals` is ported to exact
+  bigint arithmetic (decisions 15, 16), with v2's cases ported at the same
+  expected totals. Nothing in the app changed: v2 files are untouched, and
+  `fast-check` and `immer` are dev dependencies of core only.
+  *Measured.* Gate green: 35 test files, 429 tests (main: 20, 274), about
+  16 s. Main bundle unchanged at 496.96 kB / 151.17 kB gzip; no v3 string is
+  in `dist`. In Node (vitest), unthrottled, on this Apple M1 Pro:
+  `computeTotals` 0.024 ms median (p95 0.045) for 50 lines, 0.40 ms for
+  1,000; a full `DocumentSchema` parse 0.11 ms for 50 lines, 1.35 ms for
+  1,000. Property tests: 400 runs each over
+  schema-valid documents, every required case generated (credit lines, zero
+  subtotal, discount above the subtotal, exponents 0/2/3); 1,000 near-bound
+  documents, about half accepted by the schema, all exact; v3 equals v2 on
+  1,000 documents v2 computes exactly.
+  *Found.* v2's arithmetic is wrong in MGA and MRU whenever a quantity is
+  fractional or a percentage applies (10% tax on 100 gives 40; dinero.js
+  scales them in base 5). v2 can return −0 for a 0% discount on a negative
+  subtotal (harmless: its formatter prints no sign). v2's test comment gives
+  the fixed-discount shares as [167, 333, 500]; dinero.js returns
+  [166, 333, 501], and so does v3 (v2 never asserted them; the tax is the
+  same). Left in v2 as found: M1 changes no v2 behaviour.
+  *Not verified.* No UI or runtime effect to see in the app; nothing renders
+  or exports v3 yet, so the EN 16931 map is checked as paths, not as XML; no
+  4× throttled timing; immer compatibility proved against immer 11.1.15 only.
+  The `code-review` skill was not run — it works through sub-agents, which
+  this session was told not to use; the diff was reviewed by hand and a
+  separate review follows.
+  *Follow-ups.* Fix or retire v2's MGA/MRU arithmetic (it goes with M3/M4).
+  M2: issue-time completeness, `vatRateProblem`, payments after issue (task
+  text amended). C2: BR-CO-17 rounds VAT once per category where the totals
+  round per line, so the breakdown can differ by a minor unit per line; BR-27
+  forbids the credit line's negative price (export −quantity at +price);
+  EN 16931 amounts have at most 2 decimals (3-decimal currencies); terms with
+  no home yet (buyer reference, invoicing period, payment means, exemption
+  reason) are listed in `EN16931_UNMAPPED`. M4: operations are per document,
+  so last-writer-wins for business and client records needs a clock stamp of
+  their own or operations with a wider target; `receiveHlc` has no guard
+  against a remote clock far in the future. C1: per-scheme tax-id formats.
+  P1: French labels for the curated units.
 
 - **2026-10-25 — Owner decisions.** Name Inevoice (11), app id
   `com.inevoice.app` (12), Apache-2.0 with `LICENSE` and `NOTICE` added (13),

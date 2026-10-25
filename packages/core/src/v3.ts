@@ -20,3 +20,6 @@ export * from "./record/party";
 export * from "./record/business";
 export * from "./record/client";
 export * from "./design/design";
+export * from "./record/line";
+export * from "./record/totals";
+export * from "./assets/asset";

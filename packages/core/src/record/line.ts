@@ -1,0 +1,138 @@
+import { z } from "zod";
+import { AssetHashSchema, type AssetHash } from "../assets/asset";
+import { PercentSchema, QuantitySchema, SignedDecimalSchema, type Decimal } from "./decimal";
+import {
+  AmountSchema,
+  IdSchema,
+  IsoDateSchema,
+  UnsignedAmountSchema,
+  type Id,
+  type IsoDate,
+  type Money,
+} from "./scalars";
+import { VatCategorySchema, type VatCategory } from "./tax";
+import { UnitCodeSchema, type UnitCode } from "./units";
+
+/**
+ * One row of a document's items: what was sold, how much of it, at what price,
+ * under which tax. Its amount is derived (`computeTotals`), never stored.
+ */
+export interface Line {
+  id: Id;
+  /** Item name (EN 16931 BT-153). May be empty while the document is a draft. */
+  title: string;
+  /** Item description (BT-154). */
+  description?: string;
+  /** Invoiced quantity (BT-129): an exact decimal, never negative. */
+  quantity: Decimal;
+  /** Unit of measure (BT-130). */
+  unit: UnitCode;
+  /**
+   * Net price of one unit (BT-146), in minor units. Negative is a **credit
+   * line**, which is supported: the totals keep its own amount as its tax
+   * base.
+   */
+  unitPrice: Money;
+  tax: LineTax;
+  /** The annexes this line cites (by asset hash), rendered as `[A]`. Many-to-many. */
+  citations: AssetHash[];
+  /** Values of the document's custom columns, by column id. A missing key is an empty cell. */
+  custom: Record<Id, CellValue>;
+}
+
+/** VAT category (BT-151) and rate in percent (BT-152), e.g. `{ category: "S", rate: "20" }`. */
+export interface LineTax {
+  category: VatCategory;
+  rate: Decimal;
+}
+
+/**
+ * The type of a custom column (a Sheet view feature), which decides what its
+ * cells hold:
+ * - `number`, `percent` — a signed exact decimal (`"-5"`, `"12.5"`);
+ * - `money` — integer minor units in the document's currency;
+ * - `text` — any string;
+ * - `date` — an ISO date;
+ * - `duration` — whole seconds, never negative (displayed as hours and minutes).
+ */
+export const COLUMN_TYPES = ["number", "money", "percent", "text", "date", "duration"] as const;
+export type ColumnType = (typeof COLUMN_TYPES)[number];
+
+/** A custom column, defined on the document so every line types its cell the same way. */
+export interface ColumnDefinition {
+  id: Id;
+  /** The header. May be empty while the column is being named. */
+  name: string;
+  type: ColumnType;
+}
+
+export type CellValue = string | number;
+
+const CELL_SCHEMAS: Record<ColumnType, z.ZodType<CellValue>> = {
+  number: SignedDecimalSchema,
+  percent: SignedDecimalSchema,
+  money: AmountSchema,
+  text: z.string(),
+  date: IsoDateSchema,
+  // 10^12 seconds is some 30,000 years: far past any real duration, and exact.
+  duration: z.int().min(0).max(10 ** 12),
+};
+
+/** Why `value` cannot be a cell of a `type` column, or `undefined` when it can. */
+export function cellValueProblem(type: ColumnType, value: CellValue): string | undefined {
+  const r = CELL_SCHEMAS[type].safeParse(value);
+  return r.success ? undefined : `Not a ${type} value: ${JSON.stringify(value)}`;
+}
+
+/**
+ * A discount on the whole document: a percentage of the subtotal, or a fixed
+ * amount. Never negative — a negative discount would be a surcharge.
+ */
+export type Discount = { kind: "percent"; rate: Decimal } | { kind: "fixed"; amount: Money };
+
+/** Money received against the document. */
+export interface Payment {
+  amount: Money;
+  date: IsoDate;
+}
+
+/**
+ * A PDF attached to a document. Its letter (A, B, …) is its position in the
+ * document's list and is never stored; its bytes are an asset, named by hash.
+ * The hash also identifies the annex within the document: the same file is not
+ * attached twice, and a line cites an annex by it.
+ */
+export interface Annex {
+  assetHash: AssetHash;
+  /** May be empty, while being typed or when the file name says enough. */
+  title: string;
+}
+
+export const LineTaxSchema = z.strictObject({ category: VatCategorySchema, rate: PercentSchema });
+
+export const LineSchema = z.strictObject({
+  id: IdSchema,
+  title: z.string(),
+  description: z.string().exactOptional(),
+  quantity: QuantitySchema,
+  unit: UnitCodeSchema,
+  unitPrice: AmountSchema,
+  tax: LineTaxSchema,
+  citations: z.array(AssetHashSchema),
+  custom: z.record(IdSchema, z.union([z.string(), z.number()])),
+});
+
+export const ColumnDefinitionSchema = z.strictObject({
+  id: IdSchema,
+  name: z.string(),
+  type: z.enum(COLUMN_TYPES),
+});
+
+export const DiscountSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("percent"), rate: PercentSchema }),
+  z.strictObject({ kind: z.literal("fixed"), amount: UnsignedAmountSchema }),
+]);
+
+export const PaymentSchema = z.strictObject({ amount: UnsignedAmountSchema, date: IsoDateSchema });
+
+export const AnnexSchema = z.strictObject({ assetHash: AssetHashSchema, title: z.string() });

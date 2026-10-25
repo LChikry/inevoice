@@ -4,6 +4,7 @@ import { EN16931_MAPPING, EN16931_UNMAPPED, en16931Values } from "./en16931";
 import { computeTotals } from "./totals";
 
 const NOW = "2026-10-25T09:00:00.000Z";
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
 const SURVEY = "a".repeat(64);
 
 /** A credit note with every field the mapping reads filled in. */
@@ -98,7 +99,7 @@ const creditNote: IssuedDocument = {
   designId: "classic",
   paperSize: "a4",
   createdAt: NOW,
-  updatedAt: NOW,
+  lastChange: STAMP,
 };
 
 const { creditFor: _, ...invoiceFields } = creditNote;

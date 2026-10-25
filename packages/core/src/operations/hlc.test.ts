@@ -1,7 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  ClockStampSchema,
   compareHlc,
+  compareStamps,
   HlcSchema,
   MAX_COUNTER,
   MAX_DRIFT_MS,
@@ -75,6 +77,20 @@ describe("compareHlc", () => {
     expect(compareHlc({ ms: T, counter: 9 }, { ms: T + 1, counter: 0 })).toBe(-1);
     expect(compareHlc({ ms: T, counter: 2 }, { ms: T, counter: 1 })).toBe(1);
     expect(compareHlc({ ms: T, counter: 2 }, { ms: T, counter: 2 })).toBe(0);
+  });
+});
+
+describe("compareStamps (R10)", () => {
+  it("orders clock stamps by clock, then device: last writer wins the same everywhere", () => {
+    const at = (ms: number, counter: number, deviceId: string) => ({
+      hlc: { ms, counter },
+      deviceId,
+    });
+    expect(compareStamps(at(T, 0, "b"), at(T, 1, "a"))).toBe(-1);
+    expect(compareStamps(at(T, 1, "a"), at(T, 1, "b"))).toBe(-1);
+    expect(compareStamps(at(T, 1, "b"), at(T, 1, "b"))).toBe(0);
+    expect(ClockStampSchema.safeParse(at(T, 1, "dev-a")).success).toBe(true);
+    expect(ClockStampSchema.safeParse(at(T, 1, "__proto__")).success).toBe(false);
   });
 });
 

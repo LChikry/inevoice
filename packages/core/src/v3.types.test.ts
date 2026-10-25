@@ -57,6 +57,8 @@ describe("v3 types and schemas agree", () => {
     expectTypeOf<Out<typeof v3.PatchSchema>>().toExtend<v3.Patch>();
     expectTypeOf<v3.Patch>().toExtend<In<typeof v3.PatchSchema>>();
     expectTypeOf<Out<typeof v3.HlcSchema>>().toExtend<v3.Hlc>();
+    expectTypeOf<Out<typeof v3.ClockStampSchema>>().toExtend<v3.ClockStamp>();
+    expectTypeOf<v3.ClockStamp>().toExtend<In<typeof v3.ClockStampSchema>>();
     expectTypeOf<Out<typeof v3.MonthDaySchema>>().toExtend<v3.MonthDay>();
   });
 });

@@ -13,6 +13,7 @@ import type { Line } from "./line";
 import { MAX_AMOUNT } from "./scalars";
 
 const NOW = "2026-10-25T09:00:00.000Z";
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
 const SURVEY = "a".repeat(64);
 const PLAN = "b".repeat(64);
 
@@ -54,7 +55,7 @@ function draftInvoice(overrides: Partial<DraftInvoice> = {}): DraftInvoice {
     designId: "classic",
     paperSize: "a4",
     createdAt: NOW,
-    updatedAt: NOW,
+    lastChange: STAMP,
     ...overrides,
   };
 }
@@ -275,6 +276,17 @@ describe("what no field can check on its own", () => {
     expect(issues(DocumentSchema, draftInvoice({ lines: [big] }))).toEqual([
       expect.stringMatching(/^lines.0: The line's amount is beyond/),
     ]);
+  });
+});
+
+describe("clock stamps (R10)", () => {
+  it("every document carries the stamp of its last change, and no second updatedAt", () => {
+    for (const doc of [draftInvoice(), issuedInvoice()]) {
+      const { lastChange: _, ...unstamped } = doc;
+      expect(check(doc), doc.status).toEqual([]);
+      expect(check(unstamped), doc.status).toEqual([expect.stringMatching(/lastChange/)]);
+      expect(check({ ...doc, updatedAt: NOW }), doc.status).not.toEqual([]);
+    }
   });
 });
 

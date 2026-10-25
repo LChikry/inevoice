@@ -105,7 +105,7 @@ function toDocument(parts: {
     designId: "classic",
     paperSize: "a4",
     createdAt: "2026-10-25T09:00:00.000Z",
-    updatedAt: "2026-10-25T09:00:00.000Z",
+    lastChange: { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" },
   };
 }
 

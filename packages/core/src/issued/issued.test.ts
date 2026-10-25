@@ -11,6 +11,7 @@ const PDF = "c".repeat(64);
 const INTER = "d".repeat(64);
 const NOTO = "e".repeat(64);
 const NOW = "2026-10-25T09:00:00.000Z";
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
 
 function issuedDocument(): IssuedDocument {
   return {
@@ -44,7 +45,7 @@ function issuedDocument(): IssuedDocument {
     designId: "classic",
     paperSize: "a4",
     createdAt: NOW,
-    updatedAt: NOW,
+    lastChange: STAMP,
   };
 }
 

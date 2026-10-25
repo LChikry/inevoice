@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IdSchema, type Id } from "../record/scalars";
 
 /**
  * Hybrid logical clock timestamps (Kulkarni et al., 2014) for the operation
@@ -65,6 +66,41 @@ export function compareHlc(a: Hlc, b: Hlc): -1 | 0 | 1 {
   if (x.ms !== y.ms) return x.ms < y.ms ? -1 : 1;
   if (x.counter !== y.counter) return x.counter < y.counter ? -1 : 1;
   return 0;
+}
+
+/**
+ * A **clock stamp**: the clock of a change and the device that made it. Every
+ * record that can change carries the stamp of its last change (`lastChange`),
+ * which is what per-record last-writer-wins compares when two devices changed
+ * the same record: the later stamp wins, and equal clocks fall to the device
+ * id, so every device picks the same winner.
+ */
+export interface ClockStamp {
+  hlc: Hlc;
+  deviceId: Id;
+}
+
+export const ClockStampSchema = z.strictObject({ hlc: HlcSchema, deviceId: IdSchema });
+
+/** −1, 0 or 1 as `a` is earlier than, the same as, or later than `b`: by clock, then device. */
+export function compareStamps(a: ClockStamp, b: ClockStamp): -1 | 0 | 1 {
+  const byClock = compareHlc(part(a, "hlc") as Hlc, part(b, "hlc") as Hlc);
+  return byClock || compareText(part(a, "deviceId"), part(b, "deviceId"));
+}
+
+/**
+ * By UTF-16 code unit, the same on every device (unlike `localeCompare`).
+ * Anything that is not a string sorts first.
+ */
+export function compareText(a: unknown, b: unknown): -1 | 0 | 1 {
+  const x = typeof a === "string" ? a : "";
+  const y = typeof b === "string" ? b : "";
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function part(value: unknown, key: string): unknown {
+  if (typeof value !== "object" || value === null) return undefined;
+  return (value as Record<string, unknown>)[key];
 }
 
 /** The clock after a local event (an edit made on this device) at wall time `nowMs`. */

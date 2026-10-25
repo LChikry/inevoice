@@ -3,6 +3,7 @@ import { buyerSnapshot, ClientSchema, type Client } from "./client";
 import { ClientSnapshotSchema } from "./party";
 
 const NOW = "2026-10-25T09:00:00.000Z";
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
 
 function client(overrides: Partial<Client> = {}): Client {
   return {
@@ -20,7 +21,7 @@ function client(overrides: Partial<Client> = {}): Client {
     defaultCurrency: "GBP",
     defaultLanguage: "en",
     createdAt: NOW,
-    updatedAt: NOW,
+    lastChange: STAMP,
     ...overrides,
   };
 }
@@ -35,7 +36,7 @@ describe("ClientSchema", () => {
     expect(issues(client())).toEqual([]);
     const bare = {
       ...{ id: "c", name: "Acme", addresses: [], contacts: [], taxIds: [] },
-      ...{ createdAt: NOW, updatedAt: NOW },
+      ...{ createdAt: NOW, lastChange: STAMP },
     };
     expect(issues(bare)).toEqual([]);
   });
@@ -46,6 +47,12 @@ describe("ClientSchema", () => {
 
   it("has no acronym: numbering no longer depends on the client", () => {
     expect(issues({ ...client(), acronym: "AI" })).not.toEqual([]);
+  });
+
+  it("carries the clock stamp of its last change, and no second updatedAt (R10)", () => {
+    const { lastChange: _, ...unstamped } = client();
+    expect(issues(unstamped)).toEqual([expect.stringMatching(/^lastChange/)]);
+    expect(issues({ ...client(), updatedAt: NOW })).not.toEqual([]);
   });
 
   it("keeps a deleted client as a tombstone, so another device learns of the deletion", () => {

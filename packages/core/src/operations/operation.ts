@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { JsonValue } from "../design/design";
 import { IdSchema, RESERVED_KEYS, type Id } from "../record/scalars";
-import { compareHlc, HlcSchema, type Hlc } from "./hlc";
+import { compareStamps, compareText, HlcSchema, type Hlc } from "./hlc";
 
 /**
  * An **operation**: one entry in a document's operation log, the shape the
@@ -84,10 +84,5 @@ export function compareOperations(
   a: Pick<Operation, "hlc" | "deviceId" | "id">,
   b: Pick<Operation, "hlc" | "deviceId" | "id">,
 ): number {
-  return compareHlc(a.hlc, b.hlc) || compareText(a.deviceId, b.deviceId) || compareText(a.id, b.id);
-}
-
-/** By UTF-16 code unit, the same on every device (unlike `localeCompare`). */
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  return compareStamps(a, b) || compareText(a.id, b.id);
 }

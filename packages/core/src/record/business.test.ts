@@ -3,6 +3,7 @@ import { BusinessSchema, sellerSnapshot, type Business } from "./business";
 import { PartySnapshotSchema } from "./party";
 
 const NOW = "2026-10-25T09:00:00.000Z";
+const STAMP = { hlc: { ms: 1_761_382_800_000, counter: 0 }, deviceId: "dev-a" };
 
 function business(overrides: Partial<Business> = {}): Business {
   return {
@@ -36,7 +37,7 @@ function business(overrides: Partial<Business> = {}): Business {
       ],
     },
     createdAt: NOW,
-    updatedAt: NOW,
+    lastChange: STAMP,
     ...overrides,
   };
 }
@@ -100,6 +101,18 @@ describe("BusinessSchema", () => {
     }
     const lowerLetter = { id: "s", kind: "invoice", letter: "b", template: "x" };
     expect(issues({ ...b, numbering: { ...b.numbering, series: [lowerLetter] } })).not.toEqual([]);
+  });
+
+  it("carries the clock stamp of its last change, and no second updatedAt (R10)", () => {
+    const { lastChange: _, ...unstamped } = business();
+    expect(issues(business())).toEqual([]);
+    expect(issues(unstamped)).toEqual([expect.stringMatching(/^lastChange/)]);
+    expect(issues({ ...business(), updatedAt: NOW })).not.toEqual([]);
+  });
+
+  it("keeps a deleted business as a tombstone (R10)", () => {
+    expect(issues(business({ deletedAt: NOW }))).toEqual([]);
+    expect(issues(business({ deletedAt: "yesterday" }))).not.toEqual([]);
   });
 
   it("refuses keys it does not know", () => {

@@ -167,9 +167,15 @@ wall clock but never repeating or going backwards, and always later than
 anything seen from another device. Ties between devices are broken by device
 id, then operation id, so every device orders operations the same way.
 
-**Tombstone** — `deletedAt` on a deleted draft or client. The record stays, so
-that a device syncing later learns of the deletion instead of restoring it.
-Issued documents have none: they are never deleted.
+**Clock stamp** — `lastChange`: the hybrid-logical-clock time of a record's
+last change and the device that made it, on every business, client and
+document. Per-record last-writer-wins compares stamps; equal clocks fall to
+the device id, so every device picks the same winner. There is no separate
+`updatedAt`: the stamp's time is the time of the last change.
+
+**Tombstone** — `deletedAt` on a deleted business, client or draft. The record
+stays, so that a device syncing later learns of the deletion instead of
+restoring it. Issued documents have none: they are never deleted.
 
 **Amount bound** — every amount a document computes (each line, share and
 tax, the totals, the balance) stays within ±10^15 minor units, checked by the

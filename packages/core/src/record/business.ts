@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DesignIdSchema, type DesignId } from "../design/design";
+import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
 import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
 import {
   AddressSchema,
@@ -52,7 +53,21 @@ export interface Business {
   fiscalYearStart: MonthDay;
   numbering: NumberingConfig;
   createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
+  /**
+   * The clock stamp of its last change, which last-writer-wins compares. There
+   * is no separate `updatedAt`: the stamp's `hlc.ms` is the time of the last
+   * change (the wall clock of the device that made it, to within the
+   * clock-drift bound), and a second field would be a second truth to keep in
+   * step.
+   */
+  lastChange: ClockStamp;
+  /**
+   * Set when the business is deleted. The record stays, as a tombstone, so
+   * that a device syncing later learns of the deletion instead of bringing it
+   * back. (Whether a business that issued documents can be deleted is
+   * issuing's rule; its issued documents never are.)
+   */
+  deletedAt?: IsoDateTime;
 }
 
 /** What a new document starts with. */
@@ -165,7 +180,8 @@ export const BusinessSchema = z
     fiscalYearStart: MonthDaySchema,
     numbering: NumberingConfigSchema,
     createdAt: IsoDateTimeSchema,
-    updatedAt: IsoDateTimeSchema,
+    lastChange: ClockStampSchema,
+    deletedAt: IsoDateTimeSchema.exactOptional(),
   })
   .superRefine((b, ctx) => {
     reportDuplicates(

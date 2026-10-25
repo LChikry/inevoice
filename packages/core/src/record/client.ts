@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
 import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
 import {
   AddressSchema,
@@ -43,7 +44,8 @@ export interface Client {
   defaultCurrency?: CurrencyCode;
   defaultLanguage?: Language;
   createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
+  /** The clock stamp of its last change (see `Business.lastChange`). */
+  lastChange: ClockStamp;
   /**
    * Set when the client is deleted. The record stays, as a tombstone, so that
    * a device syncing later learns of the deletion instead of bringing the
@@ -80,7 +82,7 @@ export const ClientSchema = z
     defaultCurrency: CurrencyCodeSchema.exactOptional(),
     defaultLanguage: LanguageSchema.exactOptional(),
     createdAt: IsoDateTimeSchema,
-    updatedAt: IsoDateTimeSchema,
+    lastChange: ClockStampSchema,
     deletedAt: IsoDateTimeSchema.exactOptional(),
   })
   .superRefine((c, ctx) => {

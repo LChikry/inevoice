@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DesignIdSchema, type DesignId } from "../design/design";
+import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
 import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
 import {
   AnnexSchema,
@@ -119,7 +120,11 @@ interface DocumentFields {
   designId: DesignId;
   paperSize: PaperSize;
   createdAt: IsoDateTime;
-  updatedAt: IsoDateTime;
+  /**
+   * The clock stamp of its last change (see `Business.lastChange`); for an
+   * issued document, the change that issued it.
+   */
+  lastChange: ClockStamp;
 }
 
 /** The issued invoice a credit note corrects (EN 16931 BG-3: BT-25, BT-26). */
@@ -210,7 +215,7 @@ const documentShape = {
   designId: DesignIdSchema,
   paperSize: PaperSizeSchema,
   createdAt: IsoDateTimeSchema,
-  updatedAt: IsoDateTimeSchema,
+  lastChange: ClockStampSchema,
 };
 
 const invoiceShape = { kind: z.literal("invoice") };

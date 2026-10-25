@@ -46,7 +46,7 @@ annexes, a credit line). It is excluded from production builds.
 packages/core        domain model, money, numbering, schemas, import policy
   src/v3.ts          the v3 model, as `@invoice-maker/core/v3` — not yet used
                      by the app: record/ (business, client, document, lines,
-                     totals, EN 16931 map), design/, assets/, issued/,
+                     payments, totals, EN 16931 map), design/, assets/, issued/,
                      operations/ (op log shape, hybrid logical clock)
 packages/storage     StorageAdapter port + Dexie / in-memory adapters,
                      autosave and annex staging
@@ -148,6 +148,12 @@ In the code since M1; nothing in the app imports it yet.
     v2's arithmetic in those two currencies is also wrong whenever a
     quantity is fractional or a percentage applies (10% tax on 100 gives 40);
     v3's is not.
+18. **v3's code lists are append-only**: currencies, countries, units, VAT
+    categories, tax-id schemes and media types. Stored documents and issued
+    records hold these codes, and an issued record is parsed back against
+    today's schema — so removing or renaming a code makes them unparseable,
+    unless the same change migrates every record that uses it. A code that
+    leaves its standard (a withdrawn currency, as BGN was) stays in the list.
 
 ## Testing
 

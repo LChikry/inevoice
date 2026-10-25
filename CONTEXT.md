@@ -94,7 +94,8 @@ from. The type and the schema both refuse a numbered draft, an unnumbered
 issued document, a credit note without `creditFor` and an invoice with one.
 
 **Record** — the business facts of a document: seller, buyer, dates, currency,
-lines, taxes, discount, payments. Shaped after EN 16931, the EU's semantic
+lines, taxes, discount (and, as records of their own, the payments against
+it). Shaped after EN 16931, the EU's semantic
 invoice model: `EN16931_MAPPING` gives the path of each business term an
 export needs, and `EN16931_UNMAPPED` the terms with no home yet and why.
 
@@ -171,8 +172,10 @@ that made it, its device, and its **hybrid logical clock** timestamp.
 
 **Hybrid logical clock** — time in milliseconds plus a counter, close to the
 wall clock but never repeating or going backwards, and always later than
-anything seen from another device. Ties between devices are broken by device
-id, then operation id, so every device orders operations the same way.
+anything accepted from another device. A clock more than an hour ahead of
+this device's is refused, not accepted: it would stamp every later local
+edit in the future. Ties between devices are broken by device id, then
+operation id, so every device orders operations the same way.
 
 **Clock stamp** — `lastChange`: the hybrid-logical-clock time of a record's
 last change and the device that made it, on every business, client and
@@ -185,8 +188,10 @@ stays, so that a device syncing later learns of the deletion instead of
 restoring it. Issued documents have none: they are never deleted.
 
 **Amount bound** — every amount a document computes (each line, share and
-tax, the totals, the balance) stays within ±10^15 minor units, checked by the
-document schema, so every amount is an exact JS number.
+tax, the totals, the balance) stays within ±10^15 minor units, so every
+amount is an exact JS number. The document schema checks all but the paid
+amount and the balance, which depend on the payments; recording a payment
+checks those.
 
 ## Rules the code keeps
 
@@ -202,8 +207,11 @@ new renderer, the Sheet view — must keep them or change them here first.
   share) × taxPct`, rounded per line. `total = subtotal − discount + tax`;
   `balanceDue = total − paid` (v3: `paid = Σ payments`). Every rounding is
   half-up, toward +∞ (2.5 → 3, −2.5 → −2). A discount larger than the subtotal
-  yields a negative total: that is a credit note, not a clamp. **`computeTotals`
-  never throws, for any input** — it runs on render.
+  yields a negative total, not a clamp. (In v2 such an invoice is how a credit
+  is issued; v3 has credit notes of their own, `kind: "creditNote"`, whose
+  sign convention is M2's to decide — a negative-total invoice is still an
+  invoice.) **`computeTotals` never throws, for any input** — it runs on
+  render.
 - **What prints only when set.** Discount and Paid lines appear only when set.
   The Tax column and Tax line are hidden while every row is 0%, unless the
   user forces them on (persisted as `showTax`).

@@ -228,7 +228,8 @@ it, write it here as an amendment.
     exact — allocation multiplies an amount by an amount, about 10^30 near the
     bound — without per-field limits. The document schema then checks that
     every amount `computeTotals` returns (each line, share and tax, the
-    totals, the balance) is within ±10^15, so each is an exact JS number
+    totals) is within ±10^15, and recording a payment checks the paid amount
+    and the balance (decision 17), so each is an exact JS number
     (2^53 ≈ 9.007 × 10^15) and a plain JSON number. Rejected: bounding each
     field so the worst case fits in a float (with 1,000 lines that caps a
     line near 10^12 minor units, under a million dollars' worth of rupiah);
@@ -453,6 +454,16 @@ reused, and numbering splits by client.
   line's rate fitting its VAT category (`vatRateProblem`).
 - M1 defines an issued document's `fiscalYear` as the calendar year its
   fiscal year starts in; `{YY}` follows it unless the owner decides otherwise.
+- Issue applies the saved-account rules (`BankAccountSchema`) to the
+  document's payment account, which a draft holds at draft strength, and
+  makes the issued record with `freezeIssuedRecord`, totals as printed.
+- **Must decide: the sign rule for credit-note lines.** Whether a credit
+  note's lines carry negative amounts (the v2 habit: a credit is a negative
+  invoice) or positive ones under `kind: "creditNote"`. EN 16931's convention
+  is the second: type code 381 (BT-3), amounts as positive values of what is
+  credited. Partial credits must also be checked against the rounding of a
+  negative half (toward +∞: 0.5 × −5 → −2, where +5 gives +3), which the
+  totals keep from v2.
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage
 rejects the second, the engine retries with the next number), fiscal-year
 rollover, the 16-character limit, credit notes. In the running app (after PV3,
@@ -913,6 +924,11 @@ Factur-X/ZUGFeRD (EN 16931 profile) with the Factur-X XMP extension schema;
 validate with veraPDF and a Factur-X validator (e.g. Mustang). On the web this
 needs the typst.ts `pdfStandard` option (P3). Verify France's and Germany's
 current requirements from official sources before starting.
+**Open question from M1:** BR-CO-17 rounds each VAT category's tax once, from
+its taxable amount, while the totals (`CONTEXT.md` › *Totals*, kept from v2)
+round each line's tax; the VAT breakdown can differ from the line taxes by a
+minor unit per line. Decide before generating BG-23. Issued records freeze
+their totals, so a change here never moves an issued invoice's amounts.
 
 ### C3 — EU: Peppol BIS Billing 3.0 (UBL) export
 
@@ -978,6 +994,42 @@ measured, what could not be verified, follow-ups.
   their own or operations with a wider target; `receiveHlc` has no guard
   against a remote clock far in the future. C1: per-scheme tax-id formats.
   P1: French labels for the curated units.
+  *Review round 1 (same day).* An independent review's fixes, each with a
+  regression test that failed first (two pin unchanged behaviour and pass
+  either way, as said in their commits). R1: `freezeIssuedRecord` validates
+  and returns a result like `parseIssuedRecord`, the record is the parsed
+  copy deep-frozen (an immer draft is accepted), and `IssuedRecord` is
+  branded. R2: the issued record freezes its totals as printed, checked
+  against `computeTotals` of its document. R3: no exported pure function
+  throws for any input (an `fc.anything()` property over all 20). R4: a
+  document's payment account is checked at draft strength. R5: ids refuse
+  `__proto__`, `constructor`, `prototype`, and a `__proto__` cell is
+  reported. R6: clocks end at the year 9999; `receiveHlc` refuses a remote
+  more than an hour ahead; a fractional wall clock is floored. R7: code
+  lists are append-only (README invariant 18). R8: the allocation comment
+  says "largest lines", which is the rule. R9: coverage counters count the
+  computed conditions, per property; a weak-generator copy now fails. R10:
+  clock stamps (`lastChange`) on business, client, document and payment,
+  `updatedAt` dropped, a tombstone for businesses. R11: payments are records
+  of their own (decision 17; the task text corrected). R12: annexes have ids
+  and are cited by id. R13: stricter document numbers, invisible text as
+  blank, total `pow10`, labelled `other` tax ids, `showsTax`. R14: these
+  docs. *Measured:* gate green, 37 test files, 489 tests; main bundle
+  unchanged (496.96 kB / 151.17 kB gzip); `computeTotals` 0.025 ms median
+  for 50 lines, 0.45 ms for 1,000; `DocumentSchema` parse 0.12 ms for 50,
+  1.61 ms for 1,000 (Node, unthrottled, the same machine). *Closed:* the M4
+  follow-ups above (clock stamps on records, the drift guard) and M2's
+  "payments after issue". *Found:* zod skips a `__proto__` key silently in
+  strict objects too, not only in records; only the custom cells report it
+  (R5's case). An import (M5) should scan raw JSON for `__proto__` keys
+  before parsing. *Follow-ups:* refresh the code tables from their sources
+  before each release, adding codes only (invariant 18): ISO 4217 from the
+  maintenance agency's list one (SIX, published 2026-09-17; BGN kept after
+  its withdrawal); ISO 3166-1 alpha-2, UN/ECE Rec 20 and the UNCL5305 VAT
+  categories (D.16B) from Peppol BIS Billing 3.0's code lists, May 2026
+  release (minus `1A` and `XI`, plus `XK`). M2: the credit-note sign rule
+  and partial credits against negative-half rounding (task text amended).
+  C2: BR-CO-17, now an open question in its task text.
 
 - **2026-10-25 — Owner decisions.** Name Inevoice (11), app id
   `com.inevoice.app` (12), Apache-2.0 with `LICENSE` and `NOTICE` added (13),

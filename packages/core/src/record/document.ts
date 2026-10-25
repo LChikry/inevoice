@@ -15,8 +15,8 @@ import {
   type Payment,
 } from "./line";
 import {
-  BankAccountSchema,
   ClientSnapshotSchema,
+  DraftBankAccountSchema,
   PartySnapshotSchema,
   type BankAccount,
   type ClientSnapshot,
@@ -92,7 +92,11 @@ interface DocumentFields {
   lines: Line[];
   discount?: Discount;
   payments: Payment[];
-  /** The account to pay into, copied from the business (BG-17). Absent: none printed. */
+  /**
+   * The account to pay into (BG-17), copied from the business. Checked at
+   * draft strength here, like the parties: issuing applies the saved-account
+   * rules. Absent: none printed.
+   */
   paymentAccount?: BankAccount;
   /** A note to the buyer (BT-22). */
   notes?: string;
@@ -197,7 +201,7 @@ const documentShape = {
   lines: z.array(LineSchema),
   discount: DiscountSchema.exactOptional(),
   payments: z.array(PaymentSchema),
-  paymentAccount: BankAccountSchema.exactOptional(),
+  paymentAccount: DraftBankAccountSchema.exactOptional(),
   notes: z.string().exactOptional(),
   thankYou: z.string().exactOptional(),
   footerText: z.string().exactOptional(),

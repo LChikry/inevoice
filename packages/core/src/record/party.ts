@@ -10,9 +10,10 @@ import { NAMED_TAX_ID_SCHEMES, type TaxIdScheme } from "./tax";
  * - **Saved** (on a business or a client record): every rule that holds for a
  *   real counterparty is enforced — an address has its country, text is not
  *   blank, an IBAN's check digits are right.
- * - **Draft** (a party snapshot on a document): whatever the page can hold
- *   while someone is typing — a buyer with no name yet, an address with no
- *   country, a tax identifier whose value is still empty. A schema constraint
+ * - **Draft** (a party snapshot or a payment account on a document): whatever
+ *   the page can hold while someone is typing — a buyer with no name yet, an
+ *   address with no country, a tax identifier whose value is still empty, an
+ *   IBAN half typed or pasted with spaces (the editor normalises it on blur). A schema constraint
  *   is added only once the editor can no longer produce data that breaks it;
  *   otherwise a user could not re-import their own export. Whether a document
  *   may be *issued* with an incomplete party is a jurisdiction's rule (EN 16931
@@ -179,6 +180,22 @@ export const BankAccountSchema = z
   .refine((a) => a.iban !== undefined || a.rib !== undefined || a.accountNumber !== undefined, {
     error: "A bank account needs an IBAN, a RIB or an account number",
   });
+
+/**
+ * A bank account as a document holds it: copied from the business, then shown
+ * on the page, where it can be edited like any other text. Draft strength, as
+ * above; `BankAccountSchema` is what issuing applies to it (task M2).
+ */
+export const DraftBankAccountSchema = z.strictObject({
+  id: IdSchema,
+  holder: z.string(),
+  bankName: z.string().exactOptional(),
+  iban: z.string().exactOptional(),
+  bic: z.string().exactOptional(),
+  rib: z.string().exactOptional(),
+  accountNumber: z.string().exactOptional(),
+  routingCode: z.string().exactOptional(),
+});
 
 /**
  * A party as a document holds it: **copied** from the business (the seller) or

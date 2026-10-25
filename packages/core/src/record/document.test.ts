@@ -109,6 +109,27 @@ describe("a draft", () => {
   });
 });
 
+describe("the payment account on a document", () => {
+  it("holds what the page can hold while it is typed or pasted", () => {
+    const accounts = {
+      "an IBAN being typed": { id: "a", holder: "Sam", iban: "FR76300060000112345678" },
+      "no holder yet": { id: "a", holder: "", iban: "FR1420041010050500013M02606" },
+      "a bank name and SWIFT only": { id: "a", holder: "Sam", bankName: "BMCE", bic: "BMCEMAMC" },
+      "an IBAN with spaces": { id: "a", holder: "Sam", iban: "FR14 2004 1010 0505 0001 3M02 606" },
+      "a RIB with spaces": { id: "a", holder: "Sam", rib: "011 519 0000012050005349 21" },
+    };
+    for (const [what, paymentAccount] of Object.entries(accounts)) {
+      expect(check({ ...draftInvoice(), paymentAccount }), what).toEqual([]);
+    }
+  });
+
+  it("still refuses what no editor produces", () => {
+    const unknownKey = { id: "a", holder: "Sam", swift: "X" };
+    expect(check({ ...draftInvoice(), paymentAccount: unknownKey })).not.toEqual([]);
+    expect(check({ ...draftInvoice(), paymentAccount: { holder: "Sam" } })).not.toEqual([]);
+  });
+});
+
 describe("an issued document", () => {
   it("carries its number, series, fiscal year and sequence", () => {
     expect(issues(IssuedDocumentSchema, issuedInvoice())).toEqual([]);

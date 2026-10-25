@@ -37,6 +37,8 @@ describe("v3 types and schemas agree", () => {
     expectTypeOf<v3.TaxId>().toExtend<In<typeof v3.TaxIdSchema>>();
     expectTypeOf<Out<typeof v3.BankAccountSchema>>().toExtend<v3.BankAccount>();
     expectTypeOf<v3.BankAccount>().toExtend<In<typeof v3.BankAccountSchema>>();
+    expectTypeOf<Out<typeof v3.DraftBankAccountSchema>>().toExtend<v3.BankAccount>();
+    expectTypeOf<v3.BankAccount>().toExtend<In<typeof v3.DraftBankAccountSchema>>();
     expectTypeOf<Out<typeof v3.PartySnapshotSchema>>().toExtend<v3.PartySnapshot>();
     expectTypeOf<v3.PartySnapshot>().toExtend<In<typeof v3.PartySnapshotSchema>>();
     expectTypeOf<Out<typeof v3.ClientSnapshotSchema>>().toExtend<v3.ClientSnapshot>();

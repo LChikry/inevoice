@@ -67,7 +67,7 @@ const creditNote: IssuedDocument = {
       unit: "DAY",
       unitPrice: 60000,
       tax: { category: "S", rate: "20" },
-      citations: [SURVEY],
+      citations: ["a1"],
       custom: {},
     },
     {
@@ -91,7 +91,10 @@ const creditNote: IssuedDocument = {
     bic: "BNPAFRPP",
   },
   notes: "Correction of ACME-26-0001",
-  annexes: [{ assetHash: SURVEY, title: "Survey" }],
+  annexes: [
+    { id: "a1", assetHash: SURVEY, title: "Survey" },
+    { id: "a2", assetHash: SURVEY, title: "Survey, second site" },
+  ],
   designId: "classic",
   paperSize: "a4",
   createdAt: NOW,
@@ -125,7 +128,11 @@ describe("the EN 16931 mapping", () => {
         if (mapping.appliesTo !== undefined && mapping.appliesTo !== doc.kind) continue;
         const values = en16931Values(mapping, doc, totals);
         const where = `${mapping.term} on ${doc.kind}`;
-        expect(values.length, where).toBe(mapping.path.includes("*") ? doc.lines.length : 1);
+        // A per-element term has one value per element of the array it walks.
+        const each = mapping.path.indexOf("*");
+        const walked = each < 0 ? undefined : (mapping.path[each - 1] as "lines" | "annexes");
+        const expected = walked === undefined ? 1 : doc[walked].length;
+        expect(values.length, where).toBe(expected);
         for (const v of values) expect(v, where).not.toBeUndefined();
       }
     }
@@ -151,6 +158,8 @@ describe("the EN 16931 mapping", () => {
     expect(value("BT-151")).toEqual(["S", "AE"]);
     expect(value("BT-152")).toEqual(["20", "0"]);
     expect(value("BT-115")).toEqual([totals.balanceDue]);
+    expect(value("BT-123")).toEqual(["Survey", "Survey, second site"]);
+    expect(value("BT-125")).toEqual([SURVEY, SURVEY]);
   });
 
   it("finds nothing, rather than throwing, where a document has no value", () => {

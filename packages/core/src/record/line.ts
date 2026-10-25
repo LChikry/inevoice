@@ -34,8 +34,8 @@ export interface Line {
    */
   unitPrice: Money;
   tax: LineTax;
-  /** The annexes this line cites (by asset hash), rendered as `[A]`. Many-to-many. */
-  citations: AssetHash[];
+  /** The ids of the annexes this line cites, rendered as `[A]`. Many-to-many. */
+  citations: Id[];
   /** Values of the document's custom columns, by column id. A missing key is an empty cell. */
   custom: Record<Id, CellValue>;
 }
@@ -103,10 +103,12 @@ export interface Payment {
 /**
  * A PDF attached to a document. Its letter (A, B, …) is its position in the
  * document's list and is never stored; its bytes are an asset, named by hash.
- * The hash also identifies the annex within the document: the same file is not
- * attached twice, and a line cites an annex by it.
+ * It has an id of its own because the same file may be attached twice, under
+ * two titles, and each is cited separately; v2 allows that, so importing v2
+ * loses nothing.
  */
 export interface Annex {
+  id: Id;
   assetHash: AssetHash;
   /** May be empty, while being typed or when the file name says enough. */
   title: string;
@@ -140,7 +142,7 @@ export const LineSchema = z.strictObject({
   unit: UnitCodeSchema,
   unitPrice: AmountSchema,
   tax: LineTaxSchema,
-  citations: z.array(AssetHashSchema),
+  citations: z.array(IdSchema),
   custom: CustomCellsSchema,
 });
 
@@ -157,4 +159,8 @@ export const DiscountSchema = z.discriminatedUnion("kind", [
 
 export const PaymentSchema = z.strictObject({ amount: UnsignedAmountSchema, date: IsoDateSchema });
 
-export const AnnexSchema = z.strictObject({ assetHash: AssetHashSchema, title: z.string() });
+export const AnnexSchema = z.strictObject({
+  id: IdSchema,
+  assetHash: AssetHashSchema,
+  title: z.string(),
+});

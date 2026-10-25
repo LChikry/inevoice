@@ -180,6 +180,12 @@ export const EN16931_MAPPING: readonly TermMapping[] = [
   }),
   doc("BT-153", "Item name", ["lines", "*", "title"]),
   doc("BT-154", "Item description", ["lines", "*", "description"]),
+
+  doc("BG-24", "ADDITIONAL SUPPORTING DOCUMENTS", ["annexes", "*"]),
+  doc("BT-123", "Supporting document description", ["annexes", "*", "title"]),
+  doc("BT-125", "Attached document", ["annexes", "*", "assetHash"], {
+    note: "The export embeds the asset's bytes, with its media type and file name.",
+  }),
 ];
 
 export const EN16931_UNMAPPED: readonly UnmappedTerm[] = [
@@ -267,6 +273,11 @@ export const EN16931_UNMAPPED: readonly UnmappedTerm[] = [
       "Open question for C2: BR-CO-17 rounds each category's tax once, from its taxable " +
       "amount, while the totals round each line's tax; the two can differ by a minor unit " +
       "per line in a category.",
+  },
+  {
+    term: "BT-122",
+    name: "Supporting document reference",
+    reason: "Derived: the annex's letter (A, B…), which is its position in the list.",
   },
   {
     term: "BT-120",

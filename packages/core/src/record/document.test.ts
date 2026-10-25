@@ -214,19 +214,29 @@ describe("what no field can check on its own", () => {
     expect(issues(DocumentSchema, draftInvoice({ columns: [col, col] }))).toEqual([
       expect.stringMatching(/^columns.1: .*hours/),
     ]);
-    const annex = { assetHash: SURVEY, title: "Survey" };
-    expect(check(draftInvoice({ annexes: [annex, { ...annex, title: "Again" }] }))).toEqual([
-      expect.stringMatching(/^annexes.1: .*attached twice/),
+    const annex = { id: "a1", assetHash: SURVEY, title: "Survey" };
+    expect(check(draftInvoice({ annexes: [annex, { ...annex, assetHash: PLAN }] }))).toEqual([
+      expect.stringMatching(/^annexes.1: .*a1/),
     ]);
   });
 
-  it("a line cites only annexes the document has, each once", () => {
-    const annexes = [{ assetHash: SURVEY, title: "Survey" }];
-    expect(check(draftInvoice({ annexes, lines: [line({ citations: [SURVEY] })] }))).toEqual([]);
-    expect(check(draftInvoice({ annexes, lines: [line({ citations: [PLAN] })] }))).toEqual([
-      expect.stringMatching(/^lines.0.citations.0: .*not attached/),
+  it("can attach the same file twice, under two titles", () => {
+    // Two annexes are two citations' targets, even when the PDF is the same
+    // bytes; v2 allows it, so an import from v2 must too.
+    const annexes = [
+      { id: "a1", assetHash: SURVEY, title: "Survey — site A" },
+      { id: "a2", assetHash: SURVEY, title: "Survey — site B" },
+    ];
+    expect(check(draftInvoice({ annexes, lines: [line({ citations: ["a2"] })] }))).toEqual([]);
+  });
+
+  it("a line cites only annexes the document has, by id, each once", () => {
+    const annexes = [{ id: "a1", assetHash: SURVEY, title: "Survey" }];
+    expect(check(draftInvoice({ annexes, lines: [line({ citations: ["a1"] })] }))).toEqual([]);
+    expect(check(draftInvoice({ annexes, lines: [line({ citations: ["a9"] })] }))).toEqual([
+      expect.stringMatching(/^lines.0.citations.0: .*a9/),
     ]);
-    const twice = line({ citations: [SURVEY, SURVEY] });
+    const twice = line({ citations: ["a1", "a1"] });
     expect(issues(DocumentSchema, draftInvoice({ annexes, lines: [twice] }))).toEqual([
       expect.stringMatching(/^lines.0.citations.1/),
     ]);
@@ -312,8 +322,8 @@ describe("structure", () => {
       terms: { kind: "preset", preset: "net30" },
       discount: { kind: "percent", rate: "5.5" },
       payments: [{ amount: 5000, date: "2026-11-01" }],
-      annexes: [{ assetHash: SURVEY, title: "Survey" }],
-      lines: [line({ quantity: "1.25", citations: [SURVEY] })],
+      annexes: [{ id: "a1", assetHash: SURVEY, title: "Survey" }],
+      lines: [line({ quantity: "1.25", citations: ["a1"] })],
       showTax: true,
     });
     const roundTripped = DocumentSchema.parse(JSON.parse(JSON.stringify(doc)));

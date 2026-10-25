@@ -233,20 +233,14 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
   const dup = (what: string) => (id: string) => `Duplicate ${what} id: ${id}`;
   reportDuplicates(ctx, ["lines"], doc.lines, (l) => l.id, dup("line"));
   reportDuplicates(ctx, ["columns"], doc.columns, (c) => c.id, dup("column"));
-  reportDuplicates(
-    ctx,
-    ["annexes"],
-    doc.annexes,
-    (a) => a.assetHash,
-    (hash) => `The same file is attached twice: ${hash}`,
-  );
+  reportDuplicates(ctx, ["annexes"], doc.annexes, (a) => a.id, dup("annex"));
 
-  const attached = new Set(doc.annexes.map((a) => a.assetHash));
+  const attached = new Set(doc.annexes.map((a) => a.id));
   const columns = new Map(doc.columns.map((c) => [c.id, c]));
   doc.lines.forEach((line, i) => {
-    line.citations.forEach((hash, j) => {
-      if (!attached.has(hash)) {
-        const message = `Cites an annex that is not attached: ${hash}`;
+    line.citations.forEach((annexId, j) => {
+      if (!attached.has(annexId)) {
+        const message = `Cites an annex the document does not list: ${annexId}`;
         ctx.addIssue({ code: "custom", path: ["lines", i, "citations", j], message });
       }
     });
@@ -254,8 +248,8 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
       ctx,
       ["lines", i, "citations"],
       line.citations,
-      (hash) => hash,
-      (hash) => `Cites the same annex twice: ${hash}`,
+      (annexId) => annexId,
+      (annexId) => `Cites the same annex twice: ${annexId}`,
     );
     for (const [columnId, value] of Object.entries(line.custom)) {
       const column = columns.get(columnId);

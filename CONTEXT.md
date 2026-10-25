@@ -141,9 +141,10 @@ percent, text, date, duration); each line's cell for it must hold that type.
 **Payment** — money received against a document: `{ amount, date }`. A
 document's paid amount is the sum of its payments.
 
-**Annex** (v3) — `{ assetHash, title }`. The asset hash also identifies the
-annex within its document: the same file is not attached twice, and a line
-cites an annex by its hash. The letter is still the position.
+**Annex** (v3) — `{ id, assetHash, title }`, in order; the letter is still
+the position. A line cites an annex by its id, and only an annex the document
+lists. The same file may be attached twice, under two titles: each is its own
+annex, cited separately, sharing one stored asset.
 
 **Asset** — a binary the user brought in or the app produced: a logo, a font,
 an annex PDF, an issued PDF. Named by the SHA-256 of its bytes (lower-case

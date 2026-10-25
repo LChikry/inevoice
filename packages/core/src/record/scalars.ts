@@ -12,7 +12,11 @@ import { z } from "zod";
  * instead of adding a field (a parser that copies keys drops it silently),
  * and applied as a patch, any of them can rewrite `Object.prototype`.
  */
-export const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+export const RESERVED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 /**
  * A record id: 1–64 of `A–Z a–z 0–9 _ -`, never a reserved key. Covers
@@ -29,10 +33,15 @@ export const IdSchema = z
   });
 export type Id = string;
 
-/** Text that must say something: at least one non-whitespace character. */
+// Whitespace (including no-break and ideographic spaces), characters that
+// render as nothing (zero-width space and joiners, word joiner, BOM, the
+// other default-ignorables) and control characters.
+const INVISIBLE = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}]/gu;
+
+/** Text that must say something: at least one character that prints. */
 export const NonBlankSchema = z
   .string()
-  .refine((s) => s.trim() !== "", { error: "Must not be blank" });
+  .refine((s) => s.replace(INVISIBLE, "") !== "", { error: "Must not be blank" });
 
 /** A real calendar date, `YYYY-MM-DD` ("2026-02-29" is not one). */
 export const IsoDateSchema = z.iso.date();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Discount, Line, Payment } from "./line";
-import { computeTotals, lineAmount } from "./totals";
+import { computeTotals, lineAmount, showsTax } from "./totals";
 
 // The v2 suite (`money.test.ts`), ported case for case with the same expected
 // numbers: v3 keeps every totals rule. What changed is the input — quantities
@@ -270,6 +270,29 @@ describe("exact decimals", () => {
     // −250 × 10% = −25 exactly; −15 × 10% = −1.5 → −1 (half-up is toward +∞).
     expect(totals({ lines: [line({ unitPrice: -15, taxPct: "10" })] }).taxAmount).toBe(-1);
     expect(totals({ lines: [line({ unitPrice: -16, taxPct: "10" })] }).taxAmount).toBe(-2);
+  });
+});
+
+describe("a percentage discount on a negative subtotal", () => {
+  it("is a negative amount, applied to the total but prorated to no line", () => {
+    // 10% off a −10.00 credit moves 10% less money: −1.00 discount, −9.00 total.
+    // Nothing is prorated (the subtotal is not positive), so the tax base of
+    // each line stays its own amount.
+    const t = totals({
+      lines: [line({ unitPrice: -1000, taxPct: "10" })],
+      discount: { kind: "percent", rate: "10" },
+    });
+    const amounts = [t.subtotal, t.discountAmount, t.taxAmount, t.total];
+    expect(amounts).toEqual([-1000, -100, -100, -1000]);
+    expect(t.lines[0]!.discountShare).toBe(0);
+  });
+});
+
+describe("showsTax", () => {
+  it("shows the Tax column and line when a rate is set, or when forced on", () => {
+    expect(showsTax({}, { hasTax: false })).toBe(false);
+    expect(showsTax({}, { hasTax: true })).toBe(true);
+    expect(showsTax({ showTax: true }, { hasTax: false })).toBe(true);
   });
 });
 

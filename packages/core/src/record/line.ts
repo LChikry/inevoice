@@ -86,7 +86,11 @@ export function cellValueProblem(type: ColumnType, value: CellValue): string | u
 
 /**
  * A discount on the whole document: a percentage of the subtotal, or a fixed
- * amount. Never negative — a negative discount would be a surcharge.
+ * amount. Neither is entered negative — that would be a surcharge. A
+ * percentage of a *negative* subtotal (a document of credit lines) is itself
+ * negative: 10% off a −10.00 credit is −1.00, so 10% less money moves. It is
+ * prorated to no line then, since nothing is prorated unless the subtotal is
+ * positive; each line keeps its own amount as its tax base.
  */
 export type Discount = { kind: "percent"; rate: Decimal } | { kind: "fixed"; amount: Money };
 

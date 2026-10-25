@@ -163,11 +163,19 @@ export type Document = DraftDocument | IssuedDocument;
  * An issued document's number: 1–16 of `A–Z 0–9 -` — the strictest limits
  * found among the target jurisdictions (India's GST rule 46(b), whose portal
  * also upper-cases numbers), so one number is valid everywhere.
+ *
+ * Read strictly: `-` only separates. A number starts and ends with a letter or
+ * digit and never has two hyphens in a row, so `-`, `ACME-` and `ACME--1` are
+ * refused. Decision 4 limits only the alphabet; the stricter reading costs no
+ * real number and keeps every number readable aloud.
  */
 export type DocumentNumber = string;
-export const DocumentNumberSchema = z.string().regex(/^[A-Z0-9-]{1,16}$/, {
-  error: "A document number is 1–16 of A–Z, 0–9 and -",
-});
+export const DocumentNumberSchema = z
+  .string()
+  .max(16, { error: "A document number is at most 16 characters" })
+  .regex(/^[A-Z0-9]+(-[A-Z0-9]+)*$/, {
+    error: "A document number is A–Z and 0–9, with single hyphens between them",
+  });
 
 const CreditReferenceSchema = z.strictObject({
   documentId: IdSchema,

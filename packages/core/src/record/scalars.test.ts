@@ -39,6 +39,15 @@ describe("NonBlankSchema", () => {
     expect(ok(NonBlankSchema, "")).toBe(false);
     expect(ok(NonBlankSchema, "   ")).toBe(false);
   });
+
+  it("counts invisible characters as blank", () => {
+    // Zero-width space, BOM, word joiner, zero-width joiner, no-break space,
+    // ideographic space: a name made of these prints as nothing.
+    for (const s of ["\u200B", "\uFEFF", "\u2060", "\u200D", "\u00A0", "\u3000", " \u200B\t"]) {
+      expect(ok(NonBlankSchema, s), JSON.stringify(s)).toBe(false);
+    }
+    expect(ok(NonBlankSchema, "Zoë\u200D")).toBe(true);
+  });
 });
 
 describe("dates", () => {

@@ -200,9 +200,9 @@ new renderer, the Sheet view — must keep them or change them here first.
   stays English-style.
 - **Language.** Per invoice, EN or FR; it translates fixed labels only, never
   the user's text. The app's own UI is English.
-- **Thank-you line.** `footer.note` has three states: `undefined` → the
-  localised default prints, `""` → the user removed the line, any other string
-  → that text. `""` is not "empty"; normalising it to `undefined` would
+- **Thank-you line.** `footer.note` (v3: `thankYou`) has three states:
+  `undefined` → the localised default prints, `""` → the user removed the
+  line, any other string → that text. `""` is not "empty"; normalising it to `undefined` would
   silently restore the line for everyone who removed it.
 - **Import.** Every record is validated; invalid ones are reported, never
   fatal, and every valid one lands. An incoming invoice whose id exists is

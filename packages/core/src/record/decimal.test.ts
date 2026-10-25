@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PercentSchema, QuantitySchema, SignedDecimalSchema, toScaled } from "./decimal";
+import { PercentSchema, pow10, QuantitySchema, SignedDecimalSchema, toScaled } from "./decimal";
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, v: unknown) =>
   schema.safeParse(v).success;
@@ -46,6 +46,16 @@ describe("SignedDecimalSchema", () => {
     expect(ok(SignedDecimalSchema, "-2.5")).toBe(true);
     expect(ok(SignedDecimalSchema, "-0")).toBe(false);
     expect(ok(SignedDecimalSchema, "-0.5")).toBe(true);
+  });
+});
+
+describe("pow10", () => {
+  it("never throws, whatever the exponent", () => {
+    expect(pow10(0)).toBe(1n);
+    expect(pow10(3)).toBe(1000n);
+    for (const n of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1e9]) {
+      expect(() => pow10(n), String(n)).not.toThrow();
+    }
   });
 });
 

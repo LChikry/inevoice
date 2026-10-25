@@ -78,6 +78,18 @@ export function computeTotals(input: TotalsInput): DocumentTotals {
   };
 }
 
+/**
+ * Whether the Tax column and the Tax line are shown: when some line has a
+ * rate, or when the document forces them on. One function for every render
+ * path, so the page and the PDF cannot disagree about it.
+ */
+export function showsTax(
+  document: { showTax?: true },
+  totals: Pick<DocumentTotals, "hasTax">,
+): boolean {
+  return document.showTax === true || totals.hasTax;
+}
+
 /** One line's amount: quantity × unit price, rounded half-up to the minor unit. */
 export function lineAmount(line: { quantity: Decimal; unitPrice: Money }): Money {
   return Number(exactLineAmount(line));

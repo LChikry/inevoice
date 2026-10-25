@@ -57,6 +57,12 @@ describe("tax identifiers", () => {
     expect(ok(TaxIdListSchema, [vat, { scheme: "fr-siren", value: "303265045" }])).toBe(true);
     expect(ok(TaxIdListSchema, [vat, { ...vat }])).toBe(false);
   });
+
+  it("tell two 'other' identifiers apart by their label", () => {
+    const capital = { scheme: "other", label: "Capital", value: "1" };
+    expect(ok(TaxIdListSchema, [capital, { ...capital, label: "RCS" }])).toBe(true);
+    expect(ok(TaxIdListSchema, [capital, { ...capital }])).toBe(false);
+  });
 });
 
 describe("contacts", () => {

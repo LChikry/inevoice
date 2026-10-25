@@ -131,6 +131,15 @@ describe("an issued document", () => {
     }
   });
 
+  it("is a number, not punctuation: a letter or digit at each end and no double hyphen", () => {
+    for (const number of ["-", "----", "-ACME-0001", "ACME-0001-", "ACME--0001"]) {
+      expect(issues(DocumentSchema, issuedInvoice({ number })), number).toEqual([
+        expect.stringMatching(/^number/),
+      ]);
+    }
+    expect(issues(DocumentSchema, issuedInvoice({ number: "0" }))).toEqual([]);
+  });
+
   it("has a real fiscal year and a sequence that starts at 1", () => {
     expect(issues(DocumentSchema, issuedInvoice({ sequence: 0 }))).not.toEqual([]);
     expect(issues(DocumentSchema, issuedInvoice({ sequence: 1.5 }))).not.toEqual([]);
@@ -242,7 +251,8 @@ describe("reserved keys", () => {
   it("reports a custom cell keyed __proto__ instead of dropping it", () => {
     // JSON.parse makes "__proto__" an own key; a parser that copies keys by
     // assignment loses it without a word.
-    const json = JSON.stringify(draftInvoice()).replace('"custom":{}', '"custom":{"__proto__":"x"}');
+    const cell = '"custom":{"__proto__":"x"}';
+    const json = JSON.stringify(draftInvoice()).replace('"custom":{}', cell);
     const raw = JSON.parse(json);
     expect(Object.keys(raw.lines[0].custom)).toEqual(["__proto__"]);
     expect(check(raw)).toEqual([expect.stringMatching(/^lines.0.custom/)]);

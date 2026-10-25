@@ -109,7 +109,9 @@ export const DraftTaxIdSchema = taxIdSchema(z.string());
 export const TaxIdListSchema = z.array(TaxIdSchema).superRefine((ids, ctx) => {
   const seen = new Set<string>();
   ids.forEach((id, i) => {
-    const key = `${id.scheme}\u0000${id.value}`;
+    // An `other` identifier is named by its label: "Capital 1" and "RCS 1" differ.
+    const label = id.scheme === "other" ? id.label : "";
+    const key = `${id.scheme}\u0000${label}\u0000${id.value}`;
     if (seen.has(key)) {
       const message = `Listed twice: ${id.scheme} ${id.value}`;
       ctx.addIssue({ code: "custom", path: [i], message });

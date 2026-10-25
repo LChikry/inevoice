@@ -106,9 +106,18 @@ export function toScaled(s: Decimal): Scaled {
   return { units: BigInt(s.slice(0, point) + s.slice(point + 1)), scale: s.length - point - 1 };
 }
 
-/** 10^n as a bigint. */
+// No decimal a record can hold has more than 64 fractional digits (the most
+// `toScaled` reads), so a larger exponent is not one this code is asked for.
+const MAX_EXPONENT = 128;
+
+/**
+ * 10^n as a bigint, for a scale `n` from 0 up. Never throws: an exponent that
+ * is not a whole number from 0 to 128 — negative, fractional, NaN, huge —
+ * is clamped into that range (negative and NaN read as 0).
+ */
 export function pow10(n: number): bigint {
-  return 10n ** BigInt(n);
+  const e = Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 0), MAX_EXPONENT) : 0;
+  return 10n ** BigInt(e);
 }
 
 function scaledAtMost(x: Scaled, bound: bigint): boolean {

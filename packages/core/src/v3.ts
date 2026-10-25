@@ -24,3 +24,6 @@ export * from "./record/line";
 export * from "./record/totals";
 export * from "./assets/asset";
 export * from "./record/document";
+export * from "./issued/issued";
+export * from "./operations/hlc";
+export * from "./operations/operation";

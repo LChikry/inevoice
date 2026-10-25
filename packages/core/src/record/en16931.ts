@@ -303,37 +303,49 @@ export function en16931Values(
   document: Document,
   documentTotals: DocumentTotals,
 ): unknown[] {
+  if (!isObject(mapping) || !Array.isArray(mapping.path)) return [];
   let current: unknown[] = [mapping.source === "totals" ? documentTotals : document];
-  for (const step of mapping.path) current = current.flatMap((value) => walk(value, step));
-  const { codes } = mapping;
-  return codes === undefined ? current : current.map((v) => codes[String(v)]);
+  for (const step of mapping.path as unknown[]) current = current.flatMap((v) => walk(v, step));
+  const codes: unknown = mapping.codes;
+  if (codes === undefined) return current;
+  // A code is looked up only for a string value, as an own key: converting
+  // anything else to a key could throw.
+  return current.map((v) =>
+    isObject(codes) && typeof v === "string" && Object.hasOwn(codes, v) ? codes[v] : undefined,
+  );
 }
 
-function walk(value: unknown, step: PathStep): unknown[] {
-  if (typeof value !== "object" || value === null) return [];
-  if (step === "*") return Array.isArray(value) ? value : [];
+function walk(value: unknown, step: unknown): unknown[] {
+  if (!isObject(value)) return [];
+  if (step === "*") return Array.isArray(value) ? Array.from(value, (v): unknown => v) : [];
   if (typeof step === "string" || typeof step === "number") return own(value, step);
-  if ("firstOf" in step) {
-    for (const key of step.firstOf) {
+  if (!isObject(step)) return [];
+  const firstOf = step["firstOf"];
+  if (Array.isArray(firstOf)) {
+    for (const key of firstOf) {
+      if (typeof key !== "string") continue;
       const found = own(value, key);
       if (found.length > 0) return found;
     }
     return [];
   }
+  const role = step["taxIdRole"];
   if (!Array.isArray(value)) return [];
-  const hit = value.find(
-    (id: unknown) =>
-      typeof id === "object" &&
-      id !== null &&
-      "scheme" in id &&
-      (TAX_ID_SCHEMES as Record<string, { role: TaxIdRole }>)[String(id.scheme)]?.role ===
-        step.taxIdRole,
-  );
+  const roles = TAX_ID_SCHEMES as Record<string, { role: TaxIdRole }>;
+  const hit = value.find((id: unknown) => {
+    const scheme = isObject(id) ? id["scheme"] : undefined;
+    if (typeof scheme !== "string" || !Object.hasOwn(roles, scheme)) return false;
+    return roles[scheme]!.role === role;
+  });
   return hit === undefined ? [] : [hit];
 }
 
-function own(value: object, key: string | number): unknown[] {
+function own(value: Record<string, unknown>, key: string | number): unknown[] {
   if (!Object.hasOwn(value, key)) return [];
-  const v = (value as Record<string | number, unknown>)[key];
+  const v = value[key];
   return v === undefined ? [] : [v];
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }

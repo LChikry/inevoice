@@ -79,8 +79,18 @@ const CELL_SCHEMAS: Record<ColumnType, z.ZodType<CellValue>> = {
 
 /** Why `value` cannot be a cell of a `type` column, or `undefined` when it can. */
 export function cellValueProblem(type: ColumnType, value: CellValue): string | undefined {
+  if (typeof type !== "string" || !Object.hasOwn(CELL_SCHEMAS, type)) return "Not a column type";
   const r = CELL_SCHEMAS[type].safeParse(value);
-  return r.success ? undefined : `Not a ${type} value: ${JSON.stringify(value)}`;
+  return r.success ? undefined : `Not a ${type} value: ${shown(value)}`;
+}
+
+/** A value as a message can show it, whatever it is: no conversion that can throw. */
+function shown(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  return value === null ? "null" : typeof value;
 }
 
 /**

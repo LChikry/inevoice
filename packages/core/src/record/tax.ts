@@ -40,6 +40,11 @@ export const VatCategorySchema = z.enum(VAT_CATEGORY_CODES, {
  * e-invoice; on the record its rate is held at 0, so 0 is what fits it.
  */
 export function vatRateProblem(category: VatCategory, rate: Decimal): string | undefined {
+  // Checked before any lookup: `Object.hasOwn` converts its key, and an
+  // object with no prototype cannot be converted.
+  if (typeof category !== "string" || !Object.hasOwn(VAT_CATEGORIES, category)) {
+    return "Not a VAT category code";
+  }
   const isZero = toScaled(rate).units === 0n;
   switch (VAT_CATEGORIES[category].rate) {
     case "positive":

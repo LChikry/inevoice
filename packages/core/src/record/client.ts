@@ -94,19 +94,24 @@ export const ClientSchema = z
 /**
  * The client as a document's buyer: a detached copy, linked by `clientId`.
  * Bills the address with `addressId` when the client has it, else the first;
- * copies the first contact.
+ * copies the first contact. The client is parsed first (a fresh copy, so
+ * nothing is shared with the record); one the schema refuses gives an empty
+ * buyer, rather than a throw.
  */
 export function buyerSnapshot(client: Client, addressId?: Id): ClientSnapshot {
-  const billed = client.addresses.find((a) => a.id === addressId) ?? client.addresses[0];
-  const contact = client.contacts[0];
-  return structuredClone({
-    clientId: client.id,
-    name: client.name,
+  const parsed = ClientSchema.safeParse(client);
+  if (!parsed.success) return { name: "", address: { lines: [] }, taxIds: [] };
+  const c = parsed.data;
+  const billed = c.addresses.find((a) => a.id === addressId) ?? c.addresses[0];
+  const contact = c.contacts[0];
+  return {
+    clientId: c.id,
+    name: c.name,
     address: billed?.address ?? { lines: [] },
-    taxIds: client.taxIds,
+    taxIds: c.taxIds,
     ...(contact !== undefined ? { contact: contactOnly(contact) } : {}),
-    ...(client.website !== undefined ? { website: client.website } : {}),
-  });
+    ...(c.website !== undefined ? { website: c.website } : {}),
+  };
 }
 
 function contactOnly({ id: _, ...contact }: ClientContact): Contact {

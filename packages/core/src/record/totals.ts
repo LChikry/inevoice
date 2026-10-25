@@ -118,7 +118,7 @@ export function showsTax(
   document: { showTax?: true },
   totals: Pick<DocumentTotals, "hasTax">,
 ): boolean {
-  return document.showTax === true || totals.hasTax;
+  return field(document, "showTax") === true || field(totals, "hasTax") === true;
 }
 
 /** One line's amount: quantity × unit price, rounded half-up to the minor unit. */
@@ -167,13 +167,20 @@ interface ExactLine {
   tax: bigint;
 }
 
-function exactTotals({ lines, discount }: TotalsInput, payments: PaymentsInput) {
+function exactTotals(input: TotalsInput, payments: PaymentsInput) {
+  // Read defensively: whatever the caller passes, a missing or mistyped part
+  // reads as nothing. `Array.from` visits the holes of a sparse array, which
+  // `map` would leave as holes.
+  const given = field(input, "lines");
+  const lines = Array.isArray(given) ? Array.from(given, (l): unknown => l) : [];
+  const discount = field(input, "discount");
   const amounts = lines.map(exactLineAmount);
   const subtotal = sum(amounts);
 
   let discountAmount = 0n;
-  if (discount?.kind === "percent") discountAmount = percentOf(subtotal, discount.rate);
-  else if (discount?.kind === "fixed") discountAmount = integer(discount.amount);
+  const kind = field(discount, "kind");
+  if (kind === "percent") discountAmount = percentOf(subtotal, field(discount, "rate"));
+  else if (kind === "fixed") discountAmount = integer(field(discount, "amount"));
 
   // Prorate over positive lines only. A credit line gets no share and keeps
   // its own amount as its tax base; with no positive subtotal, or no positive
@@ -186,32 +193,38 @@ function exactTotals({ lines, discount }: TotalsInput, payments: PaymentsInput) 
     const amount = amounts[i]!;
     const discountShare = shares[i]!;
     const taxBase = amount - discountShare;
-    return { amount, discountShare, taxBase, tax: percentOf(taxBase, line.tax.rate) };
+    return { amount, discountShare, taxBase, tax: percentOf(taxBase, rateOf(line)) };
   });
 
   const taxAmount = sum(exactLines.map((l) => l.tax));
   const total = subtotal - discountAmount + taxAmount;
-  const paid = sum(payments.filter((p) => p.deletedAt === undefined).map((p) => integer(p.amount)));
+  const paymentList = Array.isArray(payments) ? Array.from(payments, (p): unknown => p) : [];
+  const live = paymentList.filter((p) => isObject(p) && p["deletedAt"] === undefined);
+  const paid = sum(live.map((p) => integer(field(p, "amount"))));
   return {
     lines: exactLines,
     subtotal,
     discountAmount,
     taxAmount,
-    hasTax: lines.some((l) => toScaled(l.tax.rate).units !== 0n),
+    hasTax: lines.some((l) => toScaled(rateOf(l)).units !== 0n),
     total,
     paid,
     balanceDue: total - paid,
   };
 }
 
-function exactLineAmount({ quantity, unitPrice }: { quantity: Decimal; unitPrice: Money }): bigint {
-  const q = toScaled(quantity);
-  return roundHalfUp(integer(unitPrice) * q.units, pow10(q.scale));
+function exactLineAmount(line: unknown): bigint {
+  const q = toScaled(field(line, "quantity") as Decimal);
+  return roundHalfUp(integer(field(line, "unitPrice")) * q.units, pow10(q.scale));
+}
+
+function rateOf(line: unknown): Decimal {
+  return field(field(line, "tax"), "rate") as Decimal;
 }
 
 /** amount × rate / 100, rounded half-up to the minor unit. */
-function percentOf(amount: bigint, rate: Decimal): bigint {
-  const r = toScaled(rate);
+function percentOf(amount: bigint, rate: unknown): bigint {
+  const r = toScaled(rate as Decimal);
   if (r.units === 0n) return 0n;
   return roundHalfUp(amount * r.units, pow10(r.scale + 2));
 }
@@ -263,6 +276,15 @@ function sum(values: readonly bigint[]): bigint {
  * else (a fraction, NaN, Infinity that slipped past) is truncated or read as 0
  * rather than thrown on.
  */
-function integer(n: number): bigint {
-  return Number.isFinite(n) ? BigInt(Math.trunc(n)) : 0n;
+function integer(n: unknown): bigint {
+  return typeof n === "number" && Number.isFinite(n) ? BigInt(Math.trunc(n)) : 0n;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** `value[key]` when `value` is an object, else `undefined`. */
+function field(value: unknown, key: string): unknown {
+  return isObject(value) ? value[key] : undefined;
 }

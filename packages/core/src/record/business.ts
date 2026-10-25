@@ -201,14 +201,23 @@ export const BusinessSchema = z
     }
   });
 
-/** The business as a new document's seller: a detached copy of its party details. */
+/**
+ * The business as a new document's seller: a detached copy of its party
+ * details. The business is parsed first — the parsed value is a fresh copy, so
+ * nothing in the snapshot is shared with the record — and one the schema
+ * refuses (which storage never holds) gives an empty seller, visible on the
+ * page and refused at issue, rather than a throw.
+ */
 export function sellerSnapshot(business: Business): PartySnapshot {
-  return structuredClone({
-    name: business.legalName,
-    ...(business.displayName !== undefined ? { displayName: business.displayName } : {}),
-    address: business.address,
-    taxIds: business.taxIds,
-    ...(business.contact !== undefined ? { contact: business.contact } : {}),
-    ...(business.website !== undefined ? { website: business.website } : {}),
-  });
+  const parsed = BusinessSchema.safeParse(business);
+  if (!parsed.success) return { name: "", address: { lines: [] }, taxIds: [] };
+  const b = parsed.data;
+  return {
+    name: b.legalName,
+    ...(b.displayName !== undefined ? { displayName: b.displayName } : {}),
+    address: b.address,
+    taxIds: b.taxIds,
+    ...(b.contact !== undefined ? { contact: b.contact } : {}),
+    ...(b.website !== undefined ? { website: b.website } : {}),
+  };
 }

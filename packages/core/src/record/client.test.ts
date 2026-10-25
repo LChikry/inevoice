@@ -72,6 +72,14 @@ describe("ClientSchema", () => {
 });
 
 describe("buyerSnapshot", () => {
+  it("gives an empty buyer, not a throw, for a client the schema refuses", () => {
+    expect(buyerSnapshot({ ...client(), name: "" })).toEqual({
+      name: "",
+      address: { lines: [] },
+      taxIds: [],
+    });
+  });
+
   it("copies the client and links it, using its first address and contact by default", () => {
     const c = client();
     expect(buyerSnapshot(c)).toEqual({

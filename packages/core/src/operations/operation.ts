@@ -84,5 +84,11 @@ export function compareOperations(
   a: Pick<Operation, "hlc" | "deviceId" | "id">,
   b: Pick<Operation, "hlc" | "deviceId" | "id">,
 ): number {
-  return compareStamps(a, b) || compareText(a.id, b.id);
+  return compareStamps(a, b) || compareText(idOf(a), idOf(b));
+}
+
+function idOf(operation: unknown): unknown {
+  return typeof operation === "object" && operation !== null
+    ? (operation as { id?: unknown }).id
+    : undefined;
 }

@@ -94,13 +94,14 @@ const ZERO: Scaled = { units: 0n, scale: 0 };
  * Read a decimal string as an exact scaled integer: `"-2.25"` → `{ units: -225n,
  * scale: 2 }`.
  *
- * Anything that is not a canonical decimal reads as zero instead of throwing.
+ * Anything that is not a canonical decimal — a number, `null`, `"1e3"` — reads
+ * as zero instead of throwing.
  * The schemas never let one through; this is for the caller holding a
  * mistyped value outside them, on a path — the totals, on every render — that
  * must not throw.
  */
 export function toScaled(s: Decimal): Scaled {
-  if (!ANY_CANONICAL.test(s)) return ZERO;
+  if (typeof s !== "string" || !ANY_CANONICAL.test(s)) return ZERO;
   const point = s.indexOf(".");
   if (point < 0) return { units: BigInt(s), scale: 0 };
   return { units: BigInt(s.slice(0, point) + s.slice(point + 1)), scale: s.length - point - 1 };

@@ -121,6 +121,12 @@ describe("BusinessSchema", () => {
 });
 
 describe("sellerSnapshot", () => {
+  it("gives an empty seller, not a throw, for a business the schema refuses", () => {
+    const empty = { name: "", address: { lines: [] }, taxIds: [] };
+    expect(sellerSnapshot({ ...business(), legalName: "" })).toEqual(empty);
+    expect(sellerSnapshot(null as never)).toEqual(empty);
+  });
+
   it("copies the business onto a document, detached from it", () => {
     const b = business();
     const snapshot = sellerSnapshot(b);

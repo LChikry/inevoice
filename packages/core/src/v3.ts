@@ -27,3 +27,4 @@ export * from "./record/document";
 export * from "./issued/issued";
 export * from "./operations/hlc";
 export * from "./operations/operation";
+export * from "./record/en16931";

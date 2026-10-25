@@ -52,7 +52,10 @@ export const MAX_AMOUNT = 10 ** 15;
 /** An amount that may be negative: a unit price (a credit line), a custom money cell. */
 export const AmountSchema = z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT);
 
-/** An amount that cannot be negative: a fixed discount (a negative one would be a surcharge), a payment. */
+/**
+ * An amount that cannot be negative: a fixed discount (a negative one would be a
+ * surcharge), a payment.
+ */
 export const UnsignedAmountSchema = z.number().int().min(0).max(MAX_AMOUNT);
 
 /** The languages fixed labels exist in. They translate labels only, never the user's text. */
@@ -61,3 +64,7 @@ export type Language = z.infer<typeof LanguageSchema>;
 
 export const PaperSizeSchema = z.enum(["a4", "letter"]);
 export type PaperSize = z.infer<typeof PaperSizeSchema>;
+
+/** What a document is. A credit note reverses all or part of an issued invoice. */
+export const DocumentKindSchema = z.enum(["invoice", "creditNote"]);
+export type DocumentKind = z.infer<typeof DocumentKindSchema>;

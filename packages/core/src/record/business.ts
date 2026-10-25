@@ -1,0 +1,198 @@
+import { z } from "zod";
+import { DesignIdSchema, type DesignId } from "../design/design";
+import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
+import {
+  AddressSchema,
+  BankAccountSchema,
+  ContactSchema,
+  TaxIdListSchema,
+  type Address,
+  type BankAccount,
+  type Contact,
+  type PartySnapshot,
+  type TaxId,
+} from "./party";
+import { reportDuplicates } from "./refine";
+import {
+  DocumentKindSchema,
+  IdSchema,
+  IsoDateTimeSchema,
+  LanguageSchema,
+  NonBlankSchema,
+  PaperSizeSchema,
+  type DocumentKind,
+  type Id,
+  type IsoDateTime,
+  type Language,
+  type PaperSize,
+} from "./scalars";
+import { TermsSchema, type Terms } from "./terms";
+
+/**
+ * A **business**: the user's own legal entity, the issuer of documents. A user
+ * may have more than one. Every document belongs to one business, which owns
+ * the numbering it is issued under.
+ *
+ * Its details are the source a document's seller is copied from
+ * (`sellerSnapshot`); editing them later changes new documents only.
+ */
+export interface Business {
+  id: Id;
+  /** The registered name (EN 16931 BT-27). */
+  legalName: string;
+  /** The name it trades under, when that differs (BT-28). Absent: the legal name is used. */
+  displayName?: string;
+  address: Address;
+  taxIds: TaxId[];
+  contact?: Contact;
+  website?: string;
+  bankAccounts: BankAccount[];
+  defaults: BusinessDefaults;
+  /** The day each fiscal year starts on. Series restart on it. */
+  fiscalYearStart: MonthDay;
+  numbering: NumberingConfig;
+  createdAt: IsoDateTime;
+  updatedAt: IsoDateTime;
+}
+
+/** What a new document starts with. */
+export interface BusinessDefaults {
+  currency: CurrencyCode;
+  language: Language;
+  /** Absent: new documents start with no terms. */
+  terms?: Terms;
+  designId: DesignId;
+  paperSize: PaperSize;
+  /** The account new documents print, one of `bankAccounts`. Absent: none is printed. */
+  bankAccountId?: Id;
+}
+
+/** A day of the year with no year: `{ month: 4, day: 1 }` is 1 April. */
+export interface MonthDay {
+  month: number;
+  day: number;
+}
+
+/**
+ * Where numbering is configured. Only the shape lives here: validating a
+ * template against the number limits and allocating numbers is issuing's job
+ * (task M2).
+ */
+export interface NumberingConfig {
+  /** The business's prefix in every number: `ACME` in `ACME-26-0001`. */
+  code: string;
+  series: Series[];
+}
+
+/**
+ * One continuous sequence of numbers, per fiscal year. A business has one
+ * series per kind of document unless it has a reason for another (a second
+ * device issuing offline, a separate activity), told apart by a letter:
+ * `ACME-26B-0001`; credit notes' default is `CN`.
+ */
+export interface Series {
+  id: Id;
+  kind: DocumentKind;
+  letter?: string;
+  /** e.g. `{CODE}-{YY}{SERIES}-{SEQ:4}`. Its syntax and limits are checked at issue. */
+  template: string;
+}
+
+// Last day of each month in a year that is not a leap year. A fiscal year
+// cannot start on 29 February: most years have no such day.
+const LAST_DAY = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+export const MonthDaySchema = z
+  .strictObject({ month: z.int().min(1).max(12), day: z.int().min(1).max(31) })
+  .refine((d) => d.day <= LAST_DAY[d.month - 1]!, {
+    error: "Not a day every year has (29 February, 31 April…)",
+    path: ["day"],
+  });
+
+// An invoice number uses only A–Z, 0–9 and "-" (decision 4); the hyphens are
+// the template's separators, so the parts it is built from have none.
+const NumberPartSchema = (max: number, what: string) =>
+  z.string().regex(new RegExp(`^[A-Z0-9]{1,${max}}$`), {
+    error: `${what} must be 1–${max} of A–Z and 0–9`,
+  });
+
+const SeriesSchema = z.strictObject({
+  id: IdSchema,
+  kind: DocumentKindSchema,
+  letter: z
+    .string()
+    .regex(/^[A-Z]{1,2}$/, { error: "A series letter is one or two of A–Z" })
+    .exactOptional(),
+  template: NonBlankSchema,
+});
+
+const NumberingConfigSchema = z
+  .strictObject({
+    code: NumberPartSchema(16, "The numbering code"),
+    series: z.array(SeriesSchema),
+  })
+  .superRefine((n, ctx) => {
+    reportDuplicates(ctx, ["series"], n.series, (s) => s.id, (id) => `Duplicate series id: ${id}`);
+    reportDuplicates(
+      ctx,
+      ["series"],
+      n.series,
+      (s) => `${s.kind} ${s.letter ?? ""}`,
+      (k) => `Two series for the same kind and letter: ${k.trim()}`,
+    );
+  });
+
+const BusinessDefaultsSchema = z.strictObject({
+  currency: CurrencyCodeSchema,
+  language: LanguageSchema,
+  terms: TermsSchema.exactOptional(),
+  designId: DesignIdSchema,
+  paperSize: PaperSizeSchema,
+  bankAccountId: IdSchema.exactOptional(),
+});
+
+export const BusinessSchema = z
+  .strictObject({
+    id: IdSchema,
+    legalName: NonBlankSchema,
+    displayName: NonBlankSchema.exactOptional(),
+    address: AddressSchema,
+    taxIds: TaxIdListSchema,
+    contact: ContactSchema.exactOptional(),
+    website: NonBlankSchema.exactOptional(),
+    bankAccounts: z.array(BankAccountSchema),
+    defaults: BusinessDefaultsSchema,
+    fiscalYearStart: MonthDaySchema,
+    numbering: NumberingConfigSchema,
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .superRefine((b, ctx) => {
+    reportDuplicates(
+      ctx,
+      ["bankAccounts"],
+      b.bankAccounts,
+      (a) => a.id,
+      (id) => `Duplicate bank account id: ${id}`,
+    );
+    const accountId = b.defaults.bankAccountId;
+    if (accountId !== undefined && !b.bankAccounts.some((a) => a.id === accountId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["defaults", "bankAccountId"],
+        message: `No bank account with id ${accountId}`,
+      });
+    }
+  });
+
+/** The business as a new document's seller: a detached copy of its party details. */
+export function sellerSnapshot(business: Business): PartySnapshot {
+  return structuredClone({
+    name: business.legalName,
+    ...(business.displayName !== undefined ? { displayName: business.displayName } : {}),
+    address: business.address,
+    taxIds: business.taxIds,
+    ...(business.contact !== undefined ? { contact: business.contact } : {}),
+    ...(business.website !== undefined ? { website: business.website } : {}),
+  });
+}

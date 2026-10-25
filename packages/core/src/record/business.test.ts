@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { BusinessSchema, sellerSnapshot, type Business } from "./business";
+
+const NOW = "2026-10-25T09:00:00.000Z";
+
+function business(overrides: Partial<Business> = {}): Business {
+  return {
+    id: "biz1",
+    legalName: "Atelier Nord SARL",
+    displayName: "Atelier Nord",
+    address: { lines: ["12 rue de la Paix"], city: "Paris", postalCode: "75002", country: "FR" },
+    taxIds: [
+      { scheme: "vat", value: "FR40303265045" },
+      { scheme: "fr-siren", value: "303265045" },
+    ],
+    contact: { email: "hello@ateliernord.example" },
+    bankAccounts: [
+      { id: "acc1", holder: "Atelier Nord SARL", iban: "FR1420041010050500013M02606" },
+    ],
+    defaults: {
+      currency: "EUR",
+      language: "fr",
+      terms: { kind: "preset", preset: "net30" },
+      designId: "classic",
+      paperSize: "a4",
+      bankAccountId: "acc1",
+    },
+    fiscalYearStart: { month: 1, day: 1 },
+    numbering: {
+      code: "ACME",
+      series: [
+        { id: "s-inv", kind: "invoice", template: "{CODE}-{YY}{SERIES}-{SEQ:4}" },
+        { id: "s-inv-b", kind: "invoice", letter: "B", template: "{CODE}-{YY}{SERIES}-{SEQ:4}" },
+        { id: "s-cn", kind: "creditNote", letter: "CN", template: "{CODE}-{YY}{SERIES}-{SEQ:4}" },
+      ],
+    },
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+const issues = (raw: unknown) => {
+  const r = BusinessSchema.safeParse(raw);
+  return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+};
+
+describe("BusinessSchema", () => {
+  it("accepts a complete business", () => {
+    expect(issues(business())).toEqual([]);
+  });
+
+  it("requires a legal name and a country — a business is a real legal entity", () => {
+    expect(issues(business({ legalName: " " }))).toEqual([expect.stringMatching(/^legalName/)]);
+    const noCountry = { ...business(), address: { lines: [], city: "Paris" } };
+    expect(issues(noCountry)).toEqual([expect.stringMatching(/^address.country/)]);
+  });
+
+  it("starts its fiscal year on a day every year has", () => {
+    for (const ok of [{ month: 4, day: 1 }, { month: 2, day: 28 }, { month: 12, day: 31 }]) {
+      expect(issues(business({ fiscalYearStart: ok })), JSON.stringify(ok)).toEqual([]);
+    }
+    // 29 February is not a day every year has, so a year starting on it is undefined.
+    for (const bad of [
+      { month: 2, day: 29 },
+      { month: 4, day: 31 },
+      { month: 13, day: 1 },
+      { month: 0, day: 1 },
+      { month: 1, day: 0 },
+      { month: 1.5, day: 1 },
+    ]) {
+      expect(issues(business({ fiscalYearStart: bad })), JSON.stringify(bad)).not.toEqual([]);
+    }
+  });
+
+  it("prints only an account it has", () => {
+    const b = business();
+    expect(issues({ ...b, defaults: { ...b.defaults, bankAccountId: "acc9" } })).toEqual([
+      expect.stringMatching(/^defaults.bankAccountId: .*acc9/),
+    ]);
+  });
+
+  it("keeps series apart: unique ids, one series per kind and letter", () => {
+    const b = business();
+    const [first] = b.numbering.series;
+    const withSeries = (series: unknown[]) => ({ ...b, numbering: { ...b.numbering, series } });
+    expect(issues(withSeries([first, { ...first!, id: "s-2" }]))).toEqual([
+      expect.stringMatching(/^numbering.series.1: .*invoice/),
+    ]);
+    expect(issues(withSeries([first, { ...first!, letter: "C" }]))).toEqual([
+      expect.stringMatching(/^numbering.series.1: .*s-inv/),
+    ]);
+  });
+
+  it("uses only characters an invoice number may contain", () => {
+    const b = business();
+    for (const code of ["acme", "AC ME", "", "ACME-"]) {
+      expect(issues({ ...b, numbering: { ...b.numbering, code } }), code).not.toEqual([]);
+    }
+    const lowerLetter = { id: "s", kind: "invoice", letter: "b", template: "x" };
+    expect(issues({ ...b, numbering: { ...b.numbering, series: [lowerLetter] } })).not.toEqual([]);
+  });
+
+  it("refuses keys it does not know", () => {
+    expect(issues({ ...business(), acronym: "AN" })).not.toEqual([]);
+  });
+});
+
+describe("sellerSnapshot", () => {
+  it("copies the business onto a document, detached from it", () => {
+    const b = business();
+    const snapshot = sellerSnapshot(b);
+    expect(snapshot).toEqual({
+      name: "Atelier Nord SARL",
+      displayName: "Atelier Nord",
+      address: { lines: ["12 rue de la Paix"], city: "Paris", postalCode: "75002", country: "FR" },
+      taxIds: [
+        { scheme: "vat", value: "FR40303265045" },
+        { scheme: "fr-siren", value: "303265045" },
+      ],
+      contact: { email: "hello@ateliernord.example" },
+    });
+    b.address.lines[0] = "1 avenue Foch";
+    b.taxIds.pop();
+    expect(snapshot.address.lines[0]).toBe("12 rue de la Paix");
+    expect(snapshot.taxIds).toHaveLength(2);
+  });
+});

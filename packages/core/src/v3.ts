@@ -23,3 +23,4 @@ export * from "./design/design";
 export * from "./record/line";
 export * from "./record/totals";
 export * from "./assets/asset";
+export * from "./record/document";

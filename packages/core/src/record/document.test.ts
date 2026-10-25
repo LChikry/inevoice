@@ -1,0 +1,301 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { z } from "zod";
+import {
+  DocumentSchema,
+  DraftDocumentSchema,
+  IssuedDocumentSchema,
+  type CreditReference,
+  type Document,
+  type DraftDocument,
+  type IssuedDocument,
+} from "./document";
+import type { Line } from "./line";
+import { MAX_AMOUNT } from "./scalars";
+
+const NOW = "2026-10-25T09:00:00.000Z";
+const SURVEY = "a".repeat(64);
+const PLAN = "b".repeat(64);
+
+function line(partial: Partial<Line> = {}): Line {
+  return {
+    id: "l1",
+    title: "Site survey",
+    quantity: "1",
+    unit: "HUR",
+    unitPrice: 10000,
+    tax: { category: "S", rate: "20" },
+    citations: [],
+    custom: {},
+    ...partial,
+  };
+}
+
+type DraftInvoice = Extract<DraftDocument, { kind: "invoice" }>;
+type IssuedInvoice = Extract<IssuedDocument, { kind: "invoice" }>;
+
+function draftInvoice(overrides: Partial<DraftInvoice> = {}): DraftInvoice {
+  return {
+    id: "doc1",
+    kind: "invoice",
+    status: "draft",
+    businessId: "biz1",
+    seller: {
+      name: "Atelier Nord SARL",
+      address: { lines: ["12 rue de la Paix"], city: "Paris", postalCode: "75002", country: "FR" },
+      taxIds: [{ scheme: "vat", value: "FR40303265045" }],
+    },
+    issueDate: "2026-10-25",
+    currency: "EUR",
+    language: "fr",
+    columns: [],
+    lines: [line()],
+    payments: [],
+    annexes: [],
+    designId: "classic",
+    paperSize: "a4",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function issuedInvoice(overrides: Partial<IssuedInvoice> = {}): IssuedInvoice {
+  const { deletedAt: _, ...draft } = draftInvoice();
+  return {
+    ...draft,
+    status: "issued",
+    number: "ACME-26-0001",
+    series: "s-inv",
+    fiscalYear: 2026,
+    sequence: 1,
+    ...overrides,
+  };
+}
+
+const credit: CreditReference = {
+  documentId: "doc0",
+  number: "ACME-26-0007",
+  issueDate: "2026-09-30",
+};
+
+const issues = (schema: z.ZodType, raw: unknown) => {
+  const r = schema.safeParse(raw);
+  return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+};
+/** Issues `DocumentSchema` reports for `raw`. */
+const check = (raw: unknown) => issues(DocumentSchema, raw);
+
+describe("a draft", () => {
+  it("is what a fresh document is: no client, no due date, an untitled line", () => {
+    expect(issues(DraftDocumentSchema, draftInvoice({ lines: [line({ title: "" })] }))).toEqual([]);
+  });
+
+  it("holds a buyer being typed by hand, and one copied from a client", () => {
+    const typed = { name: "", address: { lines: [] }, taxIds: [] };
+    expect(issues(DocumentSchema, draftInvoice({ buyer: typed }))).toEqual([]);
+    const linked = { ...typed, name: "Acme", clientId: "cli1" };
+    expect(issues(DocumentSchema, draftInvoice({ buyer: linked }))).toEqual([]);
+  });
+
+  it("has no number: numbers are assigned when a document is issued", () => {
+    for (const key of ["number", "series", "fiscalYear", "sequence"]) {
+      const withIt = { ...draftInvoice(), [key]: issuedInvoice()[key as keyof IssuedInvoice] };
+      expect(issues(DocumentSchema, withIt), key).not.toEqual([]);
+    }
+  });
+
+  it("can be deleted, leaving a tombstone", () => {
+    expect(issues(DocumentSchema, draftInvoice({ deletedAt: NOW }))).toEqual([]);
+  });
+});
+
+describe("an issued document", () => {
+  it("carries its number, series, fiscal year and sequence", () => {
+    expect(issues(IssuedDocumentSchema, issuedInvoice())).toEqual([]);
+    expect(issues(DocumentSchema, issuedInvoice())).toEqual([]);
+    for (const key of ["number", "series", "fiscalYear", "sequence"] as const) {
+      const { [key]: _, ...without } = issuedInvoice();
+      expect(check(without), key).toEqual([expect.stringMatching(new RegExp(key))]);
+    }
+  });
+
+  it("is numbered within the limits every jurisdiction accepts: A–Z 0–9 -, 16 at most", () => {
+    for (const number of ["ACME-26-0001", "ACME-26B-0001", "ACME-26CN-0001", "X1"]) {
+      expect(issues(DocumentSchema, issuedInvoice({ number })), number).toEqual([]);
+    }
+    const refused = ["acme-26-0001", "ACME_26_0001", "ACME 26 0001", "ACME-2026-0000001", ""];
+    for (const number of refused) {
+      expect(issues(DocumentSchema, issuedInvoice({ number })), number).toEqual([
+        expect.stringMatching(/^number/),
+      ]);
+    }
+  });
+
+  it("has a real fiscal year and a sequence that starts at 1", () => {
+    expect(issues(DocumentSchema, issuedInvoice({ sequence: 0 }))).not.toEqual([]);
+    expect(issues(DocumentSchema, issuedInvoice({ sequence: 1.5 }))).not.toEqual([]);
+    expect(issues(DocumentSchema, issuedInvoice({ fiscalYear: 26 }))).not.toEqual([]);
+  });
+
+  it("is never deleted: it has no tombstone", () => {
+    const deleted = { ...issuedInvoice(), deletedAt: NOW };
+    expect(issues(DocumentSchema, deleted)).toEqual([expect.stringMatching(/deletedAt/)]);
+  });
+
+  it("can still hold what only a jurisdiction requires, which issuing checks", () => {
+    // No buyer and an untitled line: EN 16931 refuses both (BR-07, BR-25); a
+    // US invoice may have either. The rules of the active jurisdiction decide
+    // at issue; the schema does not pretend to know them.
+    expect(issues(DocumentSchema, issuedInvoice({ lines: [line({ title: "" })] }))).toEqual([]);
+  });
+});
+
+describe("credit notes", () => {
+  it("say which issued invoice they correct", () => {
+    const note = { ...draftInvoice(), kind: "creditNote", creditFor: credit };
+    expect(issues(DocumentSchema, note)).toEqual([]);
+    expect(check({ ...issuedInvoice(), kind: "creditNote", creditFor: credit })).toEqual([]);
+  });
+
+  it("cannot lack the reference, and an invoice cannot have one", () => {
+    expect(issues(DocumentSchema, { ...draftInvoice(), kind: "creditNote" })).toEqual([
+      expect.stringMatching(/^creditFor/),
+    ]);
+    expect(issues(DocumentSchema, { ...draftInvoice(), creditFor: credit })).toEqual([
+      expect.stringMatching(/creditFor/),
+    ]);
+  });
+
+  it("do not credit themselves", () => {
+    const self = {
+      ...draftInvoice(),
+      kind: "creditNote",
+      creditFor: { ...credit, documentId: "doc1" },
+    };
+    expect(issues(DocumentSchema, self)).toEqual([expect.stringMatching(/^creditFor.documentId/)]);
+  });
+});
+
+describe("what no field can check on its own", () => {
+  it("line ids, column ids and annexes are unique within the document", () => {
+    const twoLines = draftInvoice({ lines: [line(), line()] });
+    expect(issues(DocumentSchema, twoLines)).toEqual([expect.stringMatching(/^lines.1: .*l1/)]);
+    const col = { id: "hours", name: "Hours", type: "duration" } as const;
+    expect(issues(DocumentSchema, draftInvoice({ columns: [col, col] }))).toEqual([
+      expect.stringMatching(/^columns.1: .*hours/),
+    ]);
+    const annex = { assetHash: SURVEY, title: "Survey" };
+    expect(check(draftInvoice({ annexes: [annex, { ...annex, title: "Again" }] }))).toEqual([
+      expect.stringMatching(/^annexes.1: .*attached twice/),
+    ]);
+  });
+
+  it("a line cites only annexes the document has, each once", () => {
+    const annexes = [{ assetHash: SURVEY, title: "Survey" }];
+    expect(check(draftInvoice({ annexes, lines: [line({ citations: [SURVEY] })] }))).toEqual([]);
+    expect(check(draftInvoice({ annexes, lines: [line({ citations: [PLAN] })] }))).toEqual([
+      expect.stringMatching(/^lines.0.citations.0: .*not attached/),
+    ]);
+    const twice = line({ citations: [SURVEY, SURVEY] });
+    expect(issues(DocumentSchema, draftInvoice({ annexes, lines: [twice] }))).toEqual([
+      expect.stringMatching(/^lines.0.citations.1/),
+    ]);
+  });
+
+  it("custom cells belong to a column and hold that column's type", () => {
+    const columns = [
+      { id: "hours", name: "Hours", type: "duration" },
+      { id: "rate", name: "Rate", type: "money" },
+      { id: "done", name: "Done on", type: "date" },
+    ] as const;
+    const good = line({ custom: { hours: 5400, rate: 9000, done: "2026-10-20" } });
+    expect(check(draftInvoice({ columns: [...columns], lines: [good] }))).toEqual([]);
+    const bad = line({ custom: { hours: "1:30", rate: 12.5, done: "2026-02-30", gone: "x" } });
+    expect(issues(DocumentSchema, draftInvoice({ columns: [...columns], lines: [bad] }))).toEqual([
+      expect.stringMatching(/^lines.0.custom.hours: Not a duration/),
+      expect.stringMatching(/^lines.0.custom.rate: Not a money/),
+      expect.stringMatching(/^lines.0.custom.done: Not a date/),
+      expect.stringMatching(/^lines.0.custom.gone: No column/),
+    ]);
+  });
+
+  it("every amount the document computes stays within ±10^15 minor units", () => {
+    // Exactly at the bound: 10 lines of 10^14 make a subtotal of 10^15.
+    const atBound = Array.from({ length: 10 }, (_, i) =>
+      line({ id: `l${i}`, unitPrice: MAX_AMOUNT / 10, tax: { category: "Z", rate: "0" } }),
+    );
+    expect(issues(DocumentSchema, draftInvoice({ lines: atBound }))).toEqual([]);
+    // One minor unit over.
+    const over = [...atBound, line({ id: "l10", unitPrice: 1, tax: { category: "Z", rate: "0" } })];
+    expect(issues(DocumentSchema, draftInvoice({ lines: over }))).toEqual([
+      expect.stringMatching(/^lines: The subtotal is beyond/),
+    ]);
+    // A single line whose amount passes it, though each field is within its own bound.
+    const big = line({ unitPrice: MAX_AMOUNT, quantity: "2", tax: { category: "Z", rate: "0" } });
+    expect(issues(DocumentSchema, draftInvoice({ lines: [big] }))).toEqual([
+      expect.stringMatching(/^lines.0: The line's amount is beyond/),
+    ]);
+  });
+});
+
+describe("structure", () => {
+  it("refuses keys it does not know, so v2 records are not mistaken for v3", () => {
+    expect(issues(DocumentSchema, { ...draftInvoice(), slots: {} })).not.toEqual([]);
+    expect(issues(DocumentSchema, { ...draftInvoice(), schemaVersion: 2 })).not.toEqual([]);
+  });
+
+  it("keeps the thank-you line's three states apart", () => {
+    // Absent: the localised default prints. "": the user removed it. Text: that text.
+    for (const thankYou of ["", "Merci !"]) {
+      const parsed = DocumentSchema.parse(draftInvoice({ thankYou }));
+      expect(parsed.thankYou).toBe(thankYou);
+    }
+    expect("thankYou" in DocumentSchema.parse(draftInvoice())).toBe(false);
+  });
+
+  it("survives JSON unchanged", () => {
+    const doc: Document = issuedInvoice({
+      buyer: {
+        clientId: "cli1",
+        name: "Acme Ltd",
+        address: { lines: ["1 Main St"], country: "GB" },
+        taxIds: [{ scheme: "vat", value: "GB123456789" }],
+      },
+      dueDate: "2026-11-24",
+      terms: { kind: "preset", preset: "net30" },
+      discount: { kind: "percent", rate: "5.5" },
+      payments: [{ amount: 5000, date: "2026-11-01" }],
+      annexes: [{ assetHash: SURVEY, title: "Survey" }],
+      lines: [line({ quantity: "1.25", citations: [SURVEY] })],
+      showTax: true,
+    });
+    const roundTripped = DocumentSchema.parse(JSON.parse(JSON.stringify(doc)));
+    expect(roundTripped).toEqual(doc);
+  });
+});
+
+describe("the types say what the schema says", () => {
+  it("parse to the hand-written types, and accept them", () => {
+    expectTypeOf<z.output<typeof DocumentSchema>>().toExtend<Document>();
+    expectTypeOf<Document>().toExtend<z.input<typeof DocumentSchema>>();
+    expectTypeOf<z.output<typeof DraftDocumentSchema>>().toExtend<DraftDocument>();
+    expectTypeOf<z.output<typeof IssuedDocumentSchema>>().toExtend<IssuedDocument>();
+  });
+
+  it("make the impossible documents unwritable", () => {
+    // Each line below fails to compile; `pnpm typecheck` checks that it still does.
+    // @ts-expect-error a draft has no number
+    const numberedDraft: DraftDocument = { ...draftInvoice(), number: "ACME-26-0001" };
+    const { number: _, ...unnumbered } = issuedInvoice();
+    // @ts-expect-error an issued document has a number
+    const unnumberedIssued: IssuedDocument = unnumbered;
+    // @ts-expect-error an issued document is never deleted
+    const deletedIssued: IssuedDocument = { ...issuedInvoice(), deletedAt: NOW };
+    // @ts-expect-error an invoice does not credit anything
+    const creditingInvoice: Document = { ...draftInvoice(), creditFor: credit };
+    // @ts-expect-error a credit note says what it credits
+    const unanchoredNote: Document = { ...draftInvoice(), kind: "creditNote" };
+    const all = [numberedDraft, unnumberedIssued, deletedIssued, creditingInvoice, unanchoredNote];
+    expect(all).toHaveLength(5);
+  });
+});

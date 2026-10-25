@@ -1,6 +1,15 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { compareHlc, HlcSchema, MAX_COUNTER, receiveHlc, tickHlc, type Hlc } from "./hlc";
+import {
+  compareHlc,
+  HlcSchema,
+  MAX_COUNTER,
+  MAX_DRIFT_MS,
+  MAX_HLC_MS,
+  receiveHlc,
+  tickHlc,
+  type Hlc,
+} from "./hlc";
 
 const T = 1_761_382_800_000; // 2025-10-25T09:00:00Z, in ms
 
@@ -34,29 +43,29 @@ describe("tickHlc — a local event", () => {
 describe("receiveHlc — an event from another device", () => {
   it("jumps ahead of a remote clock that is ahead", () => {
     expect(receiveHlc({ ms: T, counter: 3 }, { ms: T + 10, counter: 4 }, T)).toEqual({
-      ms: T + 10,
-      counter: 5,
+      ok: true,
+      clock: { ms: T + 10, counter: 5 },
     });
   });
 
   it("stays ahead of a remote clock that is behind", () => {
     expect(receiveHlc({ ms: T + 10, counter: 3 }, { ms: T, counter: 9 }, T)).toEqual({
-      ms: T + 10,
-      counter: 4,
+      ok: true,
+      clock: { ms: T + 10, counter: 4 },
     });
   });
 
   it("passes both counters when all three clocks agree", () => {
     expect(receiveHlc({ ms: T, counter: 3 }, { ms: T, counter: 9 }, T)).toEqual({
-      ms: T,
-      counter: 10,
+      ok: true,
+      clock: { ms: T, counter: 10 },
     });
   });
 
   it("follows the wall clock when it is ahead of both", () => {
     expect(receiveHlc({ ms: T, counter: 3 }, { ms: T + 1, counter: 9 }, T + 2)).toEqual({
-      ms: T + 2,
-      counter: 0,
+      ok: true,
+      clock: { ms: T + 2, counter: 0 },
     });
   });
 });
@@ -84,36 +93,81 @@ describe("HlcSchema", () => {
 });
 
 describe("properties", () => {
+  // Clocks anywhere in range, including the last millisecond of the year
+  // 9999 and a spent counter; wall clocks that are times, fractions, or not
+  // times at all.
   const clock: fc.Arbitrary<Hlc> = fc.record({
-    ms: fc.oneof(fc.integer({ min: 0, max: 2 ** 48 }), fc.constant(T)),
+    ms: fc.oneof(
+      fc.integer({ min: 0, max: MAX_HLC_MS }),
+      fc.constant(T),
+      fc.integer({ min: MAX_HLC_MS - 3, max: MAX_HLC_MS }),
+    ),
     counter: fc.oneof(fc.integer({ min: 0, max: MAX_COUNTER }), fc.constant(MAX_COUNTER)),
   });
   const wall = fc.oneof(
-    fc.integer({ min: 0, max: 2 ** 48 }),
+    fc.integer({ min: 0, max: MAX_HLC_MS }),
     fc.constant(T),
-    fc.double(), // includes NaN, ±Infinity, negatives, fractions
+    fc.double(), // NaN, ±Infinity, negatives, fractions, huge
   );
+  const physical = (now: number) =>
+    Number.isFinite(now) && Math.floor(now) > 0 && Math.floor(now) <= MAX_HLC_MS
+      ? Math.floor(now)
+      : 0;
+  // The one clock with no later one: the last millisecond, counter spent.
+  const isLast = (c: Hlc) => c.ms === MAX_HLC_MS && c.counter === MAX_COUNTER;
 
-  it("a tick is always later than the clock it came from, and valid", () => {
+  it("a tick is valid and later than the clock it came from, and follows the wall clock", () => {
     fc.assert(
       fc.property(clock, wall, (c, now) => {
         const next = tickHlc(c, now);
-        expect(compareHlc(next, c)).toBe(1);
         expect(HlcSchema.safeParse(next).success).toBe(true);
-        if (Number.isSafeInteger(now) && now >= 0) expect(next.ms).toBeGreaterThanOrEqual(now);
+        expect(compareHlc(next, c)).toBe(isLast(c) ? 0 : 1);
+        expect(next.ms).toBeGreaterThanOrEqual(physical(now));
       }),
     );
   });
 
-  it("a receive is later than both clocks, and moves no further than it must", () => {
+  it("a receive within the drift is valid, later than both, and no further than it must", () => {
+    // A remote generated around this device's wall clock, on both sides of the bound.
+    const scenario = fc
+      .record({ local: clock, now: fc.integer({ min: 1, max: MAX_HLC_MS - MAX_DRIFT_MS - 1 }) })
+      .chain(({ local, now }) =>
+        fc.record({
+          local: fc.constant(local),
+          now: fc.constant(now),
+          remote: fc.record({
+            ms: fc.oneof(
+              fc.integer({ min: 0, max: now + MAX_DRIFT_MS }),
+              fc.constantFrom(now + MAX_DRIFT_MS, now + MAX_DRIFT_MS + 1),
+              fc.integer({ min: now + MAX_DRIFT_MS + 1, max: MAX_HLC_MS }),
+            ),
+            counter: fc.integer({ min: 0, max: MAX_COUNTER }),
+          }),
+        }),
+      );
     fc.assert(
-      fc.property(clock, clock, wall, (local, remote, now) => {
-        const next = receiveHlc(local, remote, now);
-        expect(compareHlc(next, local)).toBe(1);
-        expect(compareHlc(next, remote)).toBe(1);
-        expect(HlcSchema.safeParse(next).success).toBe(true);
-        const physical = Number.isSafeInteger(now) && now > 0 ? now : 0;
-        expect(next.ms).toBeLessThanOrEqual(Math.max(local.ms, remote.ms, physical) + 1);
+      fc.property(scenario, ({ local, now, remote }) => {
+        const r = receiveHlc(local, remote, now);
+        if (remote.ms > now + MAX_DRIFT_MS) {
+          expect(r.ok).toBe(false);
+          return;
+        }
+        expect(r.ok).toBe(true);
+        if (!r.ok) return;
+        expect(HlcSchema.safeParse(r.clock).success).toBe(true);
+        expect(compareHlc(r.clock, local)).toBe(isLast(local) ? 0 : 1);
+        expect(compareHlc(r.clock, remote)).toBe(isLast(remote) ? 0 : 1);
+        expect(r.clock.ms).toBeLessThanOrEqual(Math.max(local.ms, remote.ms, now) + 1);
+      }),
+    );
+  });
+
+  it("never lets a remote move the clock more than the drift past the wall clock", () => {
+    fc.assert(
+      fc.property(clock, clock, fc.integer({ min: 1, max: MAX_HLC_MS }), (local, remote, now) => {
+        const r = receiveHlc(local, remote, now);
+        const furthest = Math.max(local.ms, now + MAX_DRIFT_MS) + 1;
+        if (r.ok) expect(r.clock.ms).toBeLessThanOrEqual(furthest);
       }),
     );
   });
@@ -127,5 +181,42 @@ describe("properties", () => {
         }
       }),
     );
+  });
+});
+
+describe("the clock cannot stop or be pulled away (R6)", () => {
+  const now = Date.UTC(2026, 9, 25);
+  const hour = 60 * 60 * 1000;
+
+  it("refuses a clock past the year 9999", () => {
+    expect(HlcSchema.safeParse({ ms: MAX_HLC_MS, counter: 0 }).success).toBe(true);
+    expect(HlcSchema.safeParse({ ms: MAX_HLC_MS + 1, counter: 0 }).success).toBe(false);
+    const endOfSafe = { ms: Number.MAX_SAFE_INTEGER, counter: MAX_COUNTER };
+    expect(HlcSchema.safeParse(endOfSafe).success).toBe(false);
+  });
+
+  it("refuses a remote clock more than the allowed drift ahead, and keeps its own", () => {
+    const local = { ms: now, counter: 0 };
+    const yearAhead = receiveHlc(local, { ms: now + 365 * 24 * hour, counter: 0 }, now);
+    expect(yearAhead.ok).toBe(false);
+    // Nothing moved: a minute later, local time reads a minute later.
+    expect(tickHlc(local, now + 60_000)).toEqual({ ms: now + 60_000, counter: 0 });
+    const endOfTime = receiveHlc(local, { ms: Number.MAX_SAFE_INTEGER, counter: MAX_COUNTER }, now);
+    expect(endOfTime.ok).toBe(false);
+  });
+
+  it("accepts a remote clock exactly at the allowed drift", () => {
+    const r = receiveHlc({ ms: now, counter: 0 }, { ms: now + MAX_DRIFT_MS, counter: 3 }, now);
+    expect(r).toEqual({ ok: true, clock: { ms: now + MAX_DRIFT_MS, counter: 4 } });
+    const pastDrift = { ms: now + MAX_DRIFT_MS + 1, counter: 0 };
+    expect(receiveHlc({ ms: now, counter: 0 }, pastDrift, now).ok).toBe(false);
+  });
+
+  it("floors a fractional wall clock instead of ignoring it", () => {
+    // performance.timeOrigin + performance.now() is fractional.
+    expect(tickHlc({ ms: 0, counter: 0 }, 1_761_382_800_000.25)).toEqual({
+      ms: 1_761_382_800_000,
+      counter: 0,
+    });
   });
 });

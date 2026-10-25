@@ -2,22 +2,23 @@ import { z } from "zod";
 
 /**
  * Hybrid logical clock timestamps (Kulkarni et al., 2014) for the operation
- * log: close to wall-clock time, so they read as when something happened, but
- * never repeating and never going backwards on one device, and always later
- * than anything that device has seen from another. That is what
- * last-writer-wins needs when one person edits on a few devices whose clocks
- * disagree.
+ * log and the records' clock stamps: close to wall-clock time, so they read
+ * as when something happened, but never repeating and never going backwards
+ * on one device, and always later than anything that device has accepted from
+ * another. That is what last-writer-wins needs when one person edits on a few
+ * devices whose clocks disagree.
  *
  * A timestamp is the time in milliseconds plus a counter that orders events
  * within one millisecond. Two devices can produce the same timestamp; the
- * operation's device id breaks the tie (`compareOperations`).
+ * device id breaks the tie (`compareOperations`).
  *
- * All three functions are pure — the wall clock is a parameter — and total:
- * a wall clock that is not a time (NaN, negative, a fraction) is read as 0,
- * which leaves the logical clock to move forward on its own.
+ * All three functions are pure — the wall clock is a parameter — and total.
+ * A fractional wall clock is floored; one that is not a time at all (NaN,
+ * negative, past the year 9999) is ignored, which leaves the logical clock to
+ * move forward on its own.
  */
 export interface Hlc {
-  /** Milliseconds since the Unix epoch: the larger of the wall clock and any clock seen. */
+  /** Milliseconds since the Unix epoch: the larger of the wall clock and any clock accepted. */
   ms: number;
   /** Orders events that share `ms`. */
   counter: number;
@@ -26,43 +27,118 @@ export interface Hlc {
 /** 16 bits: 65,536 events in one millisecond before the clock moves to the next. */
 export const MAX_COUNTER = 0xffff;
 
+/**
+ * The last millisecond of the year 9999, the end of four-digit ISO dates. A
+ * clock is a real time or it is refused: one at the end of the safe-integer
+ * range could never tick again.
+ */
+export const MAX_HLC_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
+/**
+ * How far ahead of this device's wall clock another device's clock may be
+ * and still be accepted: one hour.
+ *
+ * A clock accepted from another device moves this one forward, for good — so
+ * a remote clock a year fast would stamp every later local edit a year in
+ * the future, and each would win every last-writer-wins conflict for that
+ * year. Such a remote is **refused**, not clamped: clamping would accept the
+ * operation under a stamp it never had. The sync layer surfaces the refusal
+ * ("this device's clock and the other's differ by more than an hour") so the
+ * user can fix the wrong one. An hour is far wider than the error of any
+ * device that sets its clock from the network, and narrow enough that a
+ * stamp from the future can win a conflict for at most an hour.
+ */
+export const MAX_DRIFT_MS = 60 * 60 * 1000;
+
 export const HlcSchema = z.strictObject({
-  ms: z.int().min(0),
+  ms: z.int().min(0).max(MAX_HLC_MS),
   counter: z.int().min(0).max(MAX_COUNTER),
 });
 
-/** −1, 0 or 1 as `a` is earlier than, the same as, or later than `b`. */
+/**
+ * −1, 0 or 1 as `a` is earlier than, the same as, or later than `b`. Anything
+ * that is not a clock compares as the start of time, so the order stays total.
+ */
 export function compareHlc(a: Hlc, b: Hlc): -1 | 0 | 1 {
-  if (a.ms !== b.ms) return a.ms < b.ms ? -1 : 1;
-  if (a.counter !== b.counter) return a.counter < b.counter ? -1 : 1;
+  const x = valid(a);
+  const y = valid(b);
+  if (x.ms !== y.ms) return x.ms < y.ms ? -1 : 1;
+  if (x.counter !== y.counter) return x.counter < y.counter ? -1 : 1;
   return 0;
 }
 
 /** The clock after a local event (an edit made on this device) at wall time `nowMs`. */
 export function tickHlc(clock: Hlc, nowMs: number): Hlc {
-  const ms = Math.max(clock.ms, physical(nowMs));
-  return ms === clock.ms ? at(ms, clock.counter + 1) : { ms, counter: 0 };
+  const local = valid(clock);
+  const ms = Math.max(local.ms, physical(nowMs));
+  return ms === local.ms ? at(ms, local.counter + 1) : { ms, counter: 0 };
 }
 
-/** The clock after receiving `remote` (another device's event) at wall time `nowMs`. */
-export function receiveHlc(clock: Hlc, remote: Hlc, nowMs: number): Hlc {
-  const ms = Math.max(clock.ms, remote.ms, physical(nowMs));
-  if (ms === clock.ms && ms === remote.ms) {
-    return at(ms, Math.max(clock.counter, remote.counter) + 1);
+/**
+ * The clock after accepting `remote` (another device's event) at wall time
+ * `nowMs` — or a refusal when `remote` is more than `MAX_DRIFT_MS` ahead of
+ * this device's wall clock (of its own clock, when the wall clock is not a
+ * time). A refused remote leaves the local clock as it was.
+ */
+export function receiveHlc(
+  clock: Hlc,
+  remote: Hlc,
+  nowMs: number,
+): { ok: true; clock: Hlc } | { ok: false; reason: string } {
+  const local = valid(clock);
+  const wall = physical(nowMs);
+  const reference = wall > 0 ? wall : local.ms;
+  if (!isClock(remote) || remote.ms > reference + MAX_DRIFT_MS) {
+    return {
+      ok: false,
+      reason:
+        "The other device's clock is more than an hour ahead of this one's; " +
+        "one of the two clocks is wrong.",
+    };
   }
-  if (ms === clock.ms) return at(ms, clock.counter + 1);
-  if (ms === remote.ms) return at(ms, remote.counter + 1);
-  return { ms, counter: 0 };
+  const r: Hlc = remote;
+  const ms = Math.max(local.ms, r.ms, wall);
+  if (ms === local.ms && ms === r.ms) {
+    return { ok: true, clock: at(ms, Math.max(local.counter, r.counter) + 1) };
+  }
+  if (ms === local.ms) return { ok: true, clock: at(ms, local.counter + 1) };
+  if (ms === r.ms) return { ok: true, clock: at(ms, r.counter + 1) };
+  return { ok: true, clock: { ms, counter: 0 } };
 }
 
 /** `{ ms, counter }`, carried into the next millisecond when the counter is spent. */
 function at(ms: number, counter: number): Hlc {
   if (counter <= MAX_COUNTER) return { ms, counter };
-  // Past the largest safe millisecond (the year 287,396) there is nowhere to
-  // go; stay at the last timestamp rather than produce an invalid one.
-  return ms < Number.MAX_SAFE_INTEGER ? { ms: ms + 1, counter: 0 } : { ms, counter: MAX_COUNTER };
+  // At the last millisecond of the year 9999 there is nowhere to go; stay
+  // there rather than produce a clock the schema refuses.
+  return ms < MAX_HLC_MS ? { ms: ms + 1, counter: 0 } : { ms, counter: MAX_COUNTER };
 }
 
+/** The wall clock in whole milliseconds, or 0 when it is not a time. */
 function physical(nowMs: number): number {
-  return Number.isSafeInteger(nowMs) && nowMs > 0 ? nowMs : 0;
+  if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) return 0;
+  const ms = Math.floor(nowMs);
+  return ms > 0 && ms <= MAX_HLC_MS ? ms : 0;
+}
+
+/**
+ * Whether `value` is a clock `HlcSchema` allows. Written out rather than
+ * parsed: `compareHlc` runs inside sorts of whole operation logs.
+ */
+function isClock(value: unknown): value is Hlc {
+  if (typeof value !== "object" || value === null) return false;
+  const { ms, counter } = value as Record<string, unknown>;
+  return (
+    Number.isInteger(ms) &&
+    Number.isInteger(counter) &&
+    (ms as number) >= 0 &&
+    (ms as number) <= MAX_HLC_MS &&
+    (counter as number) >= 0 &&
+    (counter as number) <= MAX_COUNTER
+  );
+}
+
+/** A clock as given when it is one, else the start of time. */
+function valid(clock: unknown): Hlc {
+  return isClock(clock) ? clock : { ms: 0, counter: 0 };
 }

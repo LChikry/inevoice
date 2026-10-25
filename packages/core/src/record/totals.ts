@@ -1,6 +1,7 @@
+import { z } from "zod";
 import { pow10, toScaled, type Decimal } from "./decimal";
 import type { Discount } from "./line";
-import { MAX_AMOUNT, type Money } from "./scalars";
+import { AmountSchema, MAX_AMOUNT, type Money } from "./scalars";
 
 /**
  * A document's totals, by the rules every version of the app keeps:
@@ -64,6 +65,29 @@ export interface DocumentTotals {
   paid: Money;
   balanceDue: Money;
 }
+
+/**
+ * Totals as data — what an issued record freezes. Each amount is an exact
+ * integer within the amount bound; whether they are *this document's* totals
+ * is checked where they are frozen.
+ */
+export const DocumentTotalsSchema = z.strictObject({
+  lines: z.array(
+    z.strictObject({
+      amount: AmountSchema,
+      discountShare: AmountSchema,
+      taxBase: AmountSchema,
+      tax: AmountSchema,
+    }),
+  ),
+  subtotal: AmountSchema,
+  discountAmount: AmountSchema,
+  taxAmount: AmountSchema,
+  hasTax: z.boolean(),
+  total: AmountSchema,
+  paid: AmountSchema,
+  balanceDue: AmountSchema,
+});
 
 /** The document's totals, with `paid` summed from `payments`. */
 export function computeTotals(input: TotalsInput, payments: PaymentsInput): DocumentTotals {

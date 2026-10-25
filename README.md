@@ -138,8 +138,10 @@ In the code since M1; nothing in the app imports it yet.
     `amountBoundProblem(document, payments)` with all of the document's
     payments.
 16. **An issued record comes only from `freezeIssuedRecord` or
-    `parseIssuedRecord`.** `IssuedRecord` is a readonly *type*; an object
-    literal satisfies it without being frozen.
+    `parseIssuedRecord`**, which validate it with `IssuedRecordSchema` and
+    deep-freeze the parsed copy. `IssuedRecord` is branded, so an object
+    literal does not typecheck as one; a cast still would, and is the one way
+    around the rule.
 17. **MGA and MRU minor units differ between the models.** v2 counts fifths
     (dinero.js models them as base 5, exponent 1), v3 hundredths (ISO 4217's
     exponent 2), so converting a v2 amount in either multiplies it by 20.

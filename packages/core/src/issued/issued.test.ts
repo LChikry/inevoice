@@ -1,11 +1,16 @@
+import { enablePatches, produce } from "immer";
 import { describe, expect, it } from "vitest";
 import type { IssuedDocument } from "../record/document";
+import { computeTotals } from "../record/totals";
 import {
   freezeIssuedRecord,
   IssuedRecordSchema,
   parseIssuedRecord,
+  type IssuedRecord,
   type IssuedRecordData,
 } from "./issued";
+
+enablePatches();
 
 const PDF = "c".repeat(64);
 const INTER = "d".repeat(64);
@@ -48,9 +53,17 @@ function issuedDocument(): IssuedDocument {
   };
 }
 
+/** A payment of 50.00 recorded before issue, so the PDF printed "Paid 50.00". */
+const PAID_BEFORE_ISSUE = [
+  { id: "pay1", documentId: "doc1", amount: 5000, date: "2026-10-20", lastChange: STAMP },
+];
+
 function data(): IssuedRecordData {
+  const document = issuedDocument();
   return {
-    document: issuedDocument(),
+    document,
+    // 1.5 h × 90.00 = 135.00, VAT 20% 27.00, total 162.00; paid 50.00, due 112.00.
+    totals: computeTotals(document, PAID_BEFORE_ISSUE),
     design: {
       designId: "classic",
       design: { theme: { accent: "#0a5" }, blocks: [{ type: "text" }] },
@@ -62,9 +75,16 @@ function data(): IssuedRecordData {
   };
 }
 
+/** The record for `d`, which the test expects to be valid. */
+function mint(d: unknown = data()): IssuedRecord {
+  const result = freezeIssuedRecord(d as IssuedRecordData);
+  if (!result.ok) throw new Error(result.error);
+  return result.record;
+}
+
 describe("freezeIssuedRecord", () => {
   it("freezes the record all the way down", () => {
-    const record = freezeIssuedRecord(data());
+    const record = mint();
     const reachable = [
       record,
       record.document,
@@ -72,6 +92,8 @@ describe("freezeIssuedRecord", () => {
       record.document.lines[0],
       record.document.lines[0]!.tax,
       record.document.seller.address.lines,
+      record.totals,
+      record.totals.lines,
       record.design,
       record.design.design,
       record.fonts,
@@ -80,7 +102,7 @@ describe("freezeIssuedRecord", () => {
   });
 
   it("refuses a write at runtime, not only in the type", () => {
-    const record = freezeIssuedRecord(data());
+    const record = mint();
     // Module code is strict mode, where writing a frozen property throws.
     expect(() => {
       (record.document as { number: string }).number = "ACME-26-0002";
@@ -93,14 +115,14 @@ describe("freezeIssuedRecord", () => {
 
   it("owns what it froze: the caller's objects stay theirs, and stay mutable", () => {
     const input = data();
-    const record = freezeIssuedRecord(input);
+    const record = mint(input);
     input.document.lines[0]!.title = "Changed afterwards";
     expect(record.document.lines[0]!.title).toBe("Site survey");
     expect(Object.isFrozen(input.document)).toBe(false);
   });
 
   it("is readonly in the type, all the way down", () => {
-    const record = freezeIssuedRecord(data());
+    const record = mint();
     const attempts = () => {
       // @ts-expect-error the number is readonly
       record.document.number = "X";
@@ -110,6 +132,47 @@ describe("freezeIssuedRecord", () => {
       record.fonts.push(PDF);
     };
     expect(attempts).toThrow(TypeError);
+  });
+
+  it("cannot be written as a literal: only the two functions mint one (R1)", () => {
+    const d = data();
+    // @ts-expect-error an object with an issued record's fields is not an issued record
+    const forged: IssuedRecord = { ...d, fonts: [...d.fonts], totals: d.totals };
+    expect(IssuedRecordSchema.safeParse(forged).success).toBe(true);
+  });
+
+  it("refuses what parseIssuedRecord refuses (R1)", () => {
+    // Every field wrong: the reviewer's probe, which used to freeze happily.
+    const bad = {
+      ...data(),
+      design: { designId: "other", design: {} },
+      fonts: [INTER, INTER],
+      pdf: "not-a-hash",
+      appVersion: "latest",
+      issuedAt: "yesterday",
+    };
+    const frozen = freezeIssuedRecord(bad);
+    const parsed = parseIssuedRecord(bad);
+    expect(frozen.ok).toBe(false);
+    expect(frozen).toEqual(parsed);
+  });
+
+  it("refuses a document whose amounts pass the bound (R1)", () => {
+    const d = data();
+    d.document.lines[0] = { ...d.document.lines[0]!, unitPrice: 1e15, quantity: "2" };
+    expect(freezeIssuedRecord(d).ok).toBe(false);
+  });
+
+  it("accepts an immer draft, and leaves nothing that refers to it (R1)", () => {
+    let record: IssuedRecord | undefined;
+    const base = data();
+    produce(base, (draft) => {
+      const result = freezeIssuedRecord(draft);
+      if (result.ok) record = result.record;
+    });
+    // The producer has finished and revoked its drafts; the record is plain data.
+    expect(record?.document.lines[0]!.title).toBe("Site survey");
+    expect(Object.isFrozen(record?.document.lines[0])).toBe(true);
   });
 });
 
@@ -148,6 +211,41 @@ describe("IssuedRecordSchema", () => {
       const refused = [expect.stringMatching(/^appVersion/)];
       expect(issues({ ...data(), appVersion: v }), v).toEqual(refused);
     }
+  });
+});
+
+describe("the issued record's totals (R2)", () => {
+  const issues = (raw: unknown) => {
+    const r = IssuedRecordSchema.safeParse(raw);
+    return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+  };
+
+  it("are frozen with it, as printed — paid included", () => {
+    const record = mint();
+    expect(record.totals.total).toBe(16200);
+    expect(record.totals.paid).toBe(5000);
+    expect(record.totals.balanceDue).toBe(11200);
+  });
+
+  it("must be the totals of the frozen document, to the minor unit", () => {
+    const d = data();
+    const { total, balanceDue } = d.totals;
+    const offByOne = { ...d.totals, total: total + 1, balanceDue: balanceDue + 1 };
+    expect(issues({ ...d, totals: offByOne })).toEqual([expect.stringMatching(/^totals.total/)]);
+    const lines = [{ ...d.totals.lines[0]!, tax: d.totals.lines[0]!.tax - 1 }];
+    expect(issues({ ...d, totals: { ...d.totals, lines } })).toEqual([
+      expect.stringMatching(/^totals.lines/),
+    ]);
+    const { totals: _, ...without } = d;
+    expect(issues(without)).toEqual([expect.stringMatching(/^totals/)]);
+  });
+
+  it("keep the balance consistent with what was printed as paid", () => {
+    const d = data();
+    expect(issues({ ...d, totals: { ...d.totals, paid: 0, balanceDue: 16200 } })).toEqual([]);
+    expect(issues({ ...d, totals: { ...d.totals, balanceDue: 16200 } })).toEqual([
+      expect.stringMatching(/^totals.balanceDue/),
+    ]);
   });
 });
 

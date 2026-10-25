@@ -55,6 +55,8 @@ describe("v3 types and schemas agree", () => {
     expectTypeOf<v3.Terms>().toExtend<In<typeof v3.TermsSchema>>();
     expectTypeOf<Out<typeof v3.DesignSnapshotSchema>>().toExtend<v3.DesignSnapshot>();
     expectTypeOf<v3.DesignSnapshot>().toExtend<In<typeof v3.DesignSnapshotSchema>>();
+    expectTypeOf<Out<typeof v3.DocumentTotalsSchema>>().toExtend<v3.DocumentTotals>();
+    expectTypeOf<v3.DocumentTotals>().toExtend<In<typeof v3.DocumentTotalsSchema>>();
     expectTypeOf<Out<typeof v3.PatchSchema>>().toExtend<v3.Patch>();
     expectTypeOf<v3.Patch>().toExtend<In<typeof v3.PatchSchema>>();
     expectTypeOf<Out<typeof v3.HlcSchema>>().toExtend<v3.Hlc>();

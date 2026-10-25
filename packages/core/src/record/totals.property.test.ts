@@ -1,8 +1,8 @@
 import fc from "fast-check";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { computeTotals as computeTotalsV2 } from "../money";
 import type { Discount as DiscountV2, LineItem } from "../types";
-import { CURRENCY_CODES, currencyExponent, type CurrencyCode } from "./currency";
+import { CURRENCY_CODES, type CurrencyCode } from "./currency";
 import { pow10, toScaled } from "./decimal";
 import { DocumentSchema, type DraftDocument } from "./document";
 import type { Discount, Line } from "./line";
@@ -190,27 +190,53 @@ const allCredit = fc
 
 const anyDocument = fc.oneof(general, zeroSubtotal, discountOverSubtotal, allCredit);
 
-// What the runs covered, checked once they are over: a property that passes
-// because the case never came up proves nothing.
-const seen = {
-  creditLine: 0,
-  zeroSubtotal: 0,
-  discountOverSubtotal: 0,
-  prorated: 0,
-  exponent0: 0,
-  exponent2: 0,
-  exponent3: 0,
-};
-
-function record(doc: DraftDocument, t: DocumentTotals): void {
-  if (doc.lines.some((l) => l.unitPrice < 0)) seen.creditLine++;
-  if (t.subtotal === 0 && doc.lines.length > 0) seen.zeroSubtotal++;
-  if (t.discountAmount > t.subtotal) seen.discountOverSubtotal++;
-  if (t.lines.some((l) => l.discountShare !== 0)) seen.prorated++;
-  const e = currencyExponent(doc.currency);
-  if (e === 0) seen.exponent0++;
-  if (e === 2) seen.exponent2++;
-  if (e === 3) seen.exponent3++;
+/**
+ * What a property's runs covered, checked when they are over: a property that
+ * passes because a case never came up proves nothing. Each property keeps its
+ * own counts and checks them in its own test, so running one property alone
+ * (`vitest -t`) checks that one alone.
+ *
+ * The conditions are the ones the totals rules turn on, read off the computed
+ * totals — not what a generator meant to produce: a negative unit price at
+ * quantity 0 is no credit line. No currency is counted: `computeTotals` never
+ * sees the currency (amounts are already minor units), so its exponent cannot
+ * change a result; the generators still draw every currency, for the
+ * documents' schema.
+ */
+function coverage() {
+  const seen = {
+    "a credit line (a negative line amount)": 0,
+    "credits cancelling charges to a zero subtotal": 0,
+    "a discount larger than a positive subtotal": 0,
+    "a discount prorated across lines": 0,
+    "a discount with nothing to prorate over": 0,
+    "a refund (a negative payment)": 0,
+    "a deleted payment": 0,
+  };
+  return {
+    record({ doc, payments }: Case, t: DocumentTotals): void {
+      const amounts = t.lines.map((l) => l.amount);
+      if (amounts.some((a) => a < 0)) seen["a credit line (a negative line amount)"]++;
+      if (t.subtotal === 0 && amounts.some((a) => a !== 0)) {
+        seen["credits cancelling charges to a zero subtotal"]++;
+      }
+      if (t.subtotal > 0 && t.discountAmount > t.subtotal) {
+        seen["a discount larger than a positive subtotal"]++;
+      }
+      if (t.lines.some((l) => l.discountShare !== 0)) seen["a discount prorated across lines"]++;
+      if (doc.discount !== undefined && t.discountAmount !== 0 && t.subtotal <= 0) {
+        seen["a discount with nothing to prorate over"]++;
+      }
+      const live = payments.filter((p) => p.deletedAt === undefined);
+      if (live.some((p) => p.amount < 0)) seen["a refund (a negative payment)"]++;
+      if (payments.some((p) => p.deletedAt !== undefined)) seen["a deleted payment"]++;
+    },
+    check(): void {
+      for (const [what, count] of Object.entries(seen)) {
+        expect(count, `never generated: ${what}`).toBeGreaterThan(0);
+      }
+    },
+  };
 }
 
 function assertValid({ doc, payments }: Case): void {
@@ -228,18 +254,13 @@ const sumBig = (values: number[]) => values.reduce((s, v) => s + BigInt(v), 0n);
 const RUNS = { numRuns: 400 };
 
 describe("computeTotals, for every schema-valid document", () => {
-  afterAll(() => {
-    for (const [what, count] of Object.entries(seen)) {
-      expect(count, `${what} was never generated`).toBeGreaterThan(0);
-    }
-  });
-
   it("never throws, and every amount is an exact integer within the bound", () => {
+    const cover = coverage();
     fc.assert(
       fc.property(anyDocument, ({ doc, payments }) => {
         assertValid({ doc, payments });
         const t = computeTotals(doc, payments);
-        record(doc, t);
+        cover.record({ doc, payments }, t);
         const amounts = [
           ...t.lines.flatMap((l) => [l.amount, l.discountShare, l.taxBase, l.tax]),
           t.subtotal,
@@ -256,13 +277,16 @@ describe("computeTotals, for every schema-valid document", () => {
       }),
       RUNS,
     );
+    cover.check();
   });
 
   it("splits the discount so the lines' shares sum to it exactly", () => {
+    const cover = coverage();
     fc.assert(
       fc.property(anyDocument, ({ doc, payments }) => {
         assertValid({ doc, payments });
         const t = computeTotals(doc, payments);
+        cover.record({ doc, payments }, t);
         const shares = t.lines.map((l) => l.discountShare);
         const anyPositive = t.lines.some((l) => l.amount > 0);
         if (t.subtotal > 0 && t.discountAmount !== 0 && anyPositive) {
@@ -278,13 +302,16 @@ describe("computeTotals, for every schema-valid document", () => {
       }),
       RUNS,
     );
+    cover.check();
   });
 
   it("adds up: subtotal, tax, total and balance follow from the lines", () => {
+    const cover = coverage();
     fc.assert(
       fc.property(anyDocument, ({ doc, payments }) => {
         assertValid({ doc, payments });
         const t = computeTotals(doc, payments);
+        cover.record({ doc, payments }, t);
         expect(big(t.subtotal)).toBe(sumBig(t.lines.map((l) => l.amount)));
         expect(big(t.taxAmount)).toBe(sumBig(t.lines.map((l) => l.tax)));
         t.lines.forEach((l) => expect(big(l.taxBase)).toBe(big(l.amount) - big(l.discountShare)));
@@ -296,6 +323,7 @@ describe("computeTotals, for every schema-valid document", () => {
       }),
       RUNS,
     );
+    cover.check();
   });
 
   it("rounds each line amount and each tax to the nearest minor unit, halves up", () => {
@@ -305,10 +333,12 @@ describe("computeTotals, for every schema-valid document", () => {
       const twice = 2n * (r * d - n);
       return -d < twice && twice <= d;
     };
+    const cover = coverage();
     fc.assert(
       fc.property(anyDocument, ({ doc, payments }) => {
         assertValid({ doc, payments });
         const t = computeTotals(doc, payments);
+        cover.record({ doc, payments }, t);
         doc.lines.forEach((line, i) => {
           const q = toScaled(line.quantity);
           const l = t.lines[i]!;
@@ -320,6 +350,7 @@ describe("computeTotals, for every schema-valid document", () => {
       }),
       RUNS,
     );
+    cover.check();
   });
 });
 

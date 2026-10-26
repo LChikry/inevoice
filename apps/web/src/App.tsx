@@ -6,7 +6,7 @@ import { ImportDropZone } from "./ImportDropZone";
 import { useRoute } from "./router";
 import { SettingsPage } from "./settings/SettingsPage";
 import { useUi } from "./ui/Dialogs";
-import { StorageError } from "./ui/StorageError";
+import { StorageBlocked, StorageError } from "./ui/StorageError";
 
 export function App() {
   const route = useRoute();
@@ -14,6 +14,7 @@ export function App() {
   useFormerDataNotice(storage.status === "ready" && storage.formerKept);
 
   if (storage.status === "opening") return <div className="loading">Loading…</div>;
+  if (storage.status === "blocked") return <StorageBlocked />;
   if (storage.status === "failed") return <StorageError details={storage.details} />;
   return (
     <>
@@ -24,9 +25,10 @@ export function App() {
 }
 
 /**
- * Says so, once per load, when an older build's database holds data that was
- * never moved into this one — it is kept, not shown, and only the user can
- * bring it in.
+ * Says so, once per load, when an older build's database holds data that is
+ * not in this one. It says only what is true and safe: following "export it
+ * there, import it here" would re-add every invoice the two share under a
+ * fresh id, so that is not suggested — an in-app way out is a follow-up.
  */
 function useFormerDataNotice(formerKept: boolean) {
   const ui = useUi();
@@ -35,11 +37,12 @@ function useFormerDataNotice(formerKept: boolean) {
     if (!formerKept || shown.current) return;
     shown.current = true;
     void ui.alert({
-      title: "Older data was left untouched",
+      title: "An older copy of your data was kept",
       body:
         "This browser also holds data saved by a version of this app from before it was " +
-        "called Inevoice, and it is not in your invoices here. Nothing of it was changed or " +
-        "deleted. To bring it in, open that version, use Export all, and import the file here.",
+        "called Inevoice. It was not merged into what you see here, so nothing here could be " +
+        "overwritten. It is still in this browser and nothing was deleted; that older version " +
+        "of the app can still open it.",
     });
   }, [formerKept, ui]);
 }

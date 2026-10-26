@@ -4,12 +4,8 @@ import type { AnnexBytes, Client, Invoice, Profile, Template } from "@inevoice/c
 import type { SaveState } from "@inevoice/storage";
 import { invoiceSaver, loadAnnexBytes } from "./invoiceSaver";
 import { keys } from "./keys";
-import {
-  getStorageState,
-  storage,
-  subscribeStorageState,
-  type StorageState,
-} from "./storage";
+import { storage, storageState } from "./storage";
+import type { StorageState } from "./storageState";
 
 /**
  * Reads, shaped by the domain rather than by the cache.
@@ -85,11 +81,12 @@ export function useTemplates(): { templates: Template[]; loading: boolean } {
 
 /**
  * Whether stored data can be used yet. Opening the database can mean moving
- * the data of an older build first, and it can fail; the first screen waits
- * for "ready" and shows "failed" instead of an app with nothing in it.
+ * the data of an older build first, which can wait on another tab and can
+ * fail; the first screen waits for "ready" and shows "blocked" or "failed"
+ * instead of an app with nothing in it.
  */
 export function useStorageState(): StorageState {
-  return useSyncExternalStore(subscribeStorageState, getStorageState, getStorageState);
+  return useSyncExternalStore(storageState.subscribe, storageState.get, storageState.get);
 }
 
 /**

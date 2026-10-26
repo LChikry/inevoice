@@ -64,10 +64,13 @@ export type Money = number;
  * units (Lebanese pound, Iranian rial).
  *
  * The bound exists so that every amount stays an exact JS number: the totals
- * compute in bigint, and the document schema checks that every amount they
- * produce — each line, each discount share, each tax, the total, the balance —
- * is within it. 10^15 is under `Number.MAX_SAFE_INTEGER` (≈ 9.007 × 10^15) with
- * margin, and is a round number a user can be told.
+ * compute in bigint, and every amount they produce must be within it. The
+ * document schema checks each line, discount share and tax, and the total;
+ * the paid amount and the balance depend on the payments, which are records
+ * of their own, so whatever writes a payment checks those
+ * (`amountBoundProblem(document, payments)`). 10^15 is under
+ * `Number.MAX_SAFE_INTEGER` (≈ 9.007 × 10^15) with margin, and is a round
+ * number a user can be told.
  */
 export const MAX_AMOUNT = 10 ** 15;
 
@@ -76,7 +79,7 @@ export const AmountSchema = z.number().int().min(-MAX_AMOUNT).max(MAX_AMOUNT);
 
 /**
  * An amount that cannot be negative: a fixed discount (a negative one would be a
- * surcharge), a payment.
+ * surcharge). Payments use their own rule — never zero, negative for a refund.
  */
 export const UnsignedAmountSchema = z.number().int().min(0).max(MAX_AMOUNT);
 

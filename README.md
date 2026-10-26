@@ -134,9 +134,10 @@ In the code since M1; nothing in the app imports it yet.
     ±10^15 minor units — so a document assembled in code can typecheck and
     still be invalid. Whatever writes documents (the engine, M4) parses them.
     Payments are records of their own, so the bound on the paid amount and
-    the balance spans records: whatever records a payment checks
-    `amountBoundProblem(document, payments)` with all of the document's
-    payments.
+    the balance spans records: **every path that writes a payment** —
+    recording one, sync, import — runs `amountBoundProblem(document,
+    payments)` with all of the document's payments, or a balance past 10^15
+    stops being an exact number.
 16. **An issued record comes only from `freezeIssuedRecord` or
     `parseIssuedRecord`**, which validate it with `IssuedRecordSchema` and
     deep-freeze the parsed copy. Only `freezeIssuedRecord` compares its totals

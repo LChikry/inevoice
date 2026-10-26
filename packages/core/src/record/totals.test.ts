@@ -41,7 +41,7 @@ function payments(...amounts: number[]): Payment[] {
 // Typed with the record's own types, so each case is a document's real parts.
 function totals(input: { lines?: Line[]; discount?: Discount; paid?: number[] }) {
   const { paid = [], ...document } = input;
-  return computeTotals({ lines: [], ...document }, payments(...paid));
+  return computeTotals({ id: "doc", lines: [], ...document }, payments(...paid));
 }
 
 describe("lineAmount", () => {
@@ -258,9 +258,9 @@ describe("payments", () => {
 
 describe("payments as records (R11)", () => {
   const STAMP = { hlc: { ms: 1, counter: 0 }, deviceId: "d" };
-  const paid = (amount: number, deletedAt?: string) => ({
+  const paid = (amount: number, deletedAt?: string, documentId = "doc") => ({
     id: `p${amount}`,
-    documentId: "doc",
+    documentId,
     amount,
     date: "2026-10-01",
     lastChange: STAMP,
@@ -268,7 +268,7 @@ describe("payments as records (R11)", () => {
   });
 
   it("are passed alongside the document; paid sums the live ones", () => {
-    const doc = { lines: [line({ unitPrice: 10000 })] };
+    const doc = { id: "doc", lines: [line({ unitPrice: 10000 })] };
     const t = computeTotals(doc, [paid(3000), paid(-500), paid(9999, "2026-10-02T00:00:00.000Z")]);
     // 3000 received, 500 refunded; the deleted payment counts for nothing.
     expect(t.paid).toBe(2500);
@@ -277,8 +277,19 @@ describe("payments as records (R11)", () => {
 
   it("total the same way for a draft and an issued document", () => {
     const lines = [line({ unitPrice: 10000 })];
-    expect(computeTotals({ lines }, [paid(4000)])).toEqual(computeTotals({ lines }, [paid(4000)]));
-    expect(computeTotals({ lines }, []).paid).toBe(0);
+    const draft = { id: "doc", status: "draft", lines };
+    const issued = { id: "doc", status: "issued", number: "ACME-26-0001", lines };
+    expect(computeTotals(issued, [paid(4000)])).toEqual(computeTotals(draft, [paid(4000)]));
+    expect(computeTotals(draft, []).paid).toBe(0);
+  });
+
+  it("sums only the payments recorded against this document (S3)", () => {
+    // A caller that passes a wider list — every payment of a client, say —
+    // must not see another document's money counted here.
+    const doc = { id: "doc", lines: [line({ unitPrice: 10000 })] };
+    const t = computeTotals(doc, [paid(3000), paid(1_000_000, undefined, "another-doc")]);
+    expect(t.paid).toBe(3000);
+    expect(computeTotals({ lines: doc.lines } as never, [paid(3000)]).paid).toBe(0);
   });
 });
 
@@ -374,6 +385,7 @@ describe("never throws", () => {
   it("on input that slipped past the schema", () => {
     // Every value here is one the schema refuses; the render path still renders.
     const bad = {
+      id: "doc",
       lines: [
         { quantity: "abc", unitPrice: Number.NaN, tax: { rate: "x" } },
         { quantity: "1e3", unitPrice: 1.5, tax: { rate: "-0" } },
@@ -381,7 +393,7 @@ describe("never throws", () => {
       ],
       discount: { kind: "fixed" as const, amount: -1 },
     };
-    const badPayments = [{ amount: Number.NaN }];
+    const badPayments = [{ documentId: "doc", amount: Number.NaN }];
     expect(() => computeTotals(bad, badPayments)).not.toThrow();
     expect(() =>
       computeTotals({ ...bad, discount: { kind: "percent", rate: "nope" } }, badPayments),

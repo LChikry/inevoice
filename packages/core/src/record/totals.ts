@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { pow10, toScaled, type Decimal } from "./decimal";
 import type { Discount } from "./line";
-import { AmountSchema, MAX_AMOUNT, type Money } from "./scalars";
+import { AmountSchema, MAX_AMOUNT, type Id, type Money } from "./scalars";
 
 /**
  * A document's totals, by the rules every version of the app keeps:
@@ -18,7 +18,7 @@ import { AmountSchema, MAX_AMOUNT, type Money } from "./scalars";
  *   not positive or no line is.
  * - `tax = Σ round((lineAmount − share) × rate / 100)`, rounded per line.
  * - `total = subtotal − discount + tax`; `paid = Σ` the live (not deleted)
- *   payments passed alongside; `balanceDue = total − paid`. A discount larger
+ *   payments recorded against the document; `balanceDue = total − paid`. A discount larger
  *   than the subtotal yields a negative total, not a clamp.
  *
  * "Half-up" is toward +∞, as in v2: 2.5 → 3, −2.5 → −2.
@@ -35,16 +35,24 @@ import { AmountSchema, MAX_AMOUNT, type Money } from "./scalars";
  */
 
 export interface TotalsInput {
+  /** The document's id: only payments recorded against it are counted. */
+  id: Id;
   lines: ReadonlyArray<{ quantity: Decimal; unitPrice: Money; tax: { rate: Decimal } }>;
   discount?: Discount | undefined;
 }
 
 /**
- * The payments against the document, as `Payment` records (only the amount
- * and the tombstone are read). Payments are not part of the document: they
- * arrive after it is issued, when it is frozen.
+ * Payments, as `Payment` records (the document id, the amount and the
+ * tombstone are read). Payments are not part of the document: they arrive
+ * after it is issued, when it is frozen. Only the live payments whose
+ * `documentId` is the document's are summed, so a caller passing a wider
+ * list — every payment of a client — cannot count another document's money.
  */
-export type PaymentsInput = ReadonlyArray<{ amount: Money; deletedAt?: string | undefined }>;
+export type PaymentsInput = ReadonlyArray<{
+  documentId: Id;
+  amount: Money;
+  deletedAt?: string | undefined;
+}>;
 
 export interface LineTotals {
   /** quantity × unit price, rounded: the Amount column, EN 16931 BT-131. */
@@ -202,7 +210,11 @@ function exactTotals(input: TotalsInput, payments: PaymentsInput) {
   const taxAmount = sum(exactLines.map((l) => l.tax));
   const total = subtotal - discountAmount + taxAmount;
   const paymentList = Array.isArray(payments) ? Array.from(payments, (p): unknown => p) : [];
-  const live = paymentList.filter((p) => isObject(p) && p["deletedAt"] === undefined);
+  const id = field(input, "id");
+  const live = paymentList.filter((p) => {
+    if (!isObject(p) || typeof id !== "string") return false;
+    return p["documentId"] === id && p["deletedAt"] === undefined;
+  });
   const paid = sum(live.map((p) => integer(field(p, "amount"))));
   return {
     lines: exactLines,

@@ -25,8 +25,9 @@ export function App() {
 }
 
 /**
- * Says so, once per load, when an older build's database holds data that is
- * not in this one. It says only what is true and safe: following "export it
+ * Says so, once per load, when the database under the app's former name
+ * holds data that is not in this one — an older build wrote to it after the
+ * move, or a build this one cannot read did. It says only what is true and safe: following "export it
  * there, import it here" would re-add every invoice the two share under a
  * fresh id, so that is not suggested — an in-app way out is a follow-up.
  */
@@ -39,10 +40,10 @@ function useFormerDataNotice(formerKept: boolean) {
     void ui.alert({
       title: "An older copy of your data was kept",
       body:
-        "This browser also holds data saved by a version of this app from before it was " +
-        "called Inevoice. It was not merged into what you see here, so nothing here could be " +
-        "overwritten. It is still in this browser and nothing was deleted; that older version " +
-        "of the app can still open it.",
+        "This browser also holds data stored under this app's former name, from before it " +
+        "was called Inevoice. It was not merged into what you see here, so nothing here could " +
+        "be overwritten. It is still in this browser and nothing was deleted; the version of " +
+        "the app that saved it can still open it.",
     });
   }, [formerKept, ui]);
 }

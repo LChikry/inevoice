@@ -25,16 +25,17 @@ function TryAgain({ describedBy }: { describedBy: string }) {
 
 export function StorageError({ details }: { details: string }) {
   const detailsRef = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
+  const [copy, setCopy] = useState<"idle" | "copied" | "selected">("idle");
+  const copyDetails = async () => {
     try {
       await navigator.clipboard.writeText(details);
-      setCopied(true);
+      setCopy("copied");
     } catch {
       // No clipboard (an insecure page, a denied permission): select the
-      // text instead, so a copy shortcut takes it.
+      // text instead, so a copy shortcut takes it — and say so.
       const pre = detailsRef.current;
       if (pre) window.getSelection()?.selectAllChildren(pre);
+      setCopy("selected");
     }
   };
 
@@ -50,8 +51,12 @@ export function StorageError({ details }: { details: string }) {
       </pre>
       <div className="storage-state-actions">
         <TryAgain describedBy="storage-state-title storage-state-body" />
-        <button type="button" className="btn-ghost" onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy details"}
+        <button type="button" className="btn-ghost" onClick={() => void copyDetails()}>
+          {copy === "copied"
+            ? "Copied"
+            : copy === "selected"
+              ? "Selected — press Ctrl/Cmd+C"
+              : "Copy details"}
         </button>
       </div>
     </main>

@@ -38,7 +38,7 @@ export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
   const ctx: PdfCtx = { invoice, totals, showTax: showTaxColumn(invoice, totals) };
 
   return (
-    <Document title={invoice.number ?? "Invoice"} creator="Invoice Maker">
+    <Document title={invoice.number ?? "Invoice"} creator="Inevoice">
       <Page
         size="A4"
         style={{

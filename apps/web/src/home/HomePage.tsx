@@ -119,7 +119,7 @@ export function HomePage() {
   return (
     <div className="home-root">
       <header className="home-header">
-        <span className="home-title">Invoice Maker</span>
+        <span className="home-title">Inevoice</span>
         <div className="home-actions">
           <button className="btn-ghost" onClick={() => importRef.current?.click()}>
             Import

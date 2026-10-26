@@ -219,7 +219,7 @@ export async function exportAllJSONL(): Promise<ExportedFileInfo> {
       })),
     ),
   });
-  const fileName = `invoice-maker-backup-${new Date().toISOString().slice(0, 10)}.jsonl`;
+  const fileName = `inevoice-backup-${new Date().toISOString().slice(0, 10)}.jsonl`;
   downloadText(fileName, text);
   return { fileName, sizeBytes: text.length };
 }

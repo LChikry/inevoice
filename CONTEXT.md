@@ -186,9 +186,10 @@ document and payment. Per-record last-writer-wins compares stamps; equal clocks 
 the device id, so every device picks the same winner. There is no separate
 `updatedAt`: the stamp's time is the time of the last change.
 
-**Tombstone** — `deletedAt` on a deleted business, client or draft. The record
-stays, so that a device syncing later learns of the deletion instead of
-restoring it. Issued documents have none: they are never deleted.
+**Tombstone** — `deletedAt` on a deleted business, client, draft or payment.
+The record stays, so that a device syncing later learns of the deletion
+instead of restoring it; a deleted payment counts for nothing. Issued
+documents have none: they are never deleted.
 
 **Amount bound** — every amount a document computes (each line, share and
 tax, the totals, the balance) stays within ±10^15 minor units, so every

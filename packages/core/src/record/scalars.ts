@@ -35,8 +35,10 @@ export type Id = string;
 
 // Whitespace (including no-break and ideographic spaces), characters that
 // render as nothing (zero-width space and joiners, word joiner, BOM, the
-// other default-ignorables) and control characters.
-const INVISIBLE = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}]/gu;
+// other default-ignorables, the blank Braille pattern U+2800) and control
+// characters. Combining marks (\p{M}) are removed too: alone they attach to
+// nothing, and beside a letter the letter keeps the text non-blank.
+const INVISIBLE = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\p{M}\u2800]/gu;
 
 /** Text that must say something: at least one character that prints. */
 export const NonBlankSchema = z

@@ -36,6 +36,13 @@ export interface DesignSnapshot {
   design: JsonValue;
 }
 
+/**
+ * Design JSON must never use `__proto__` as a key. `z.json()` drops such a key
+ * without a word (assigning it would replace the parsed object's prototype),
+ * so a frozen design holding one would differ from the design that was
+ * rendered. Whatever builds designs (P1) never writes one; whatever imports
+ * them scans the raw JSON first (task M5).
+ */
 export const DesignSnapshotSchema = z.strictObject({
   designId: DesignIdSchema,
   design: z.json(),

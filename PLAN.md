@@ -539,6 +539,10 @@ string in memory — large backups can crash on V8's string size limit.
   data comes across. Old variant ids map to the matching starter design (P1).
   v2 amounts in MGA and MRU are in fifths and multiply by 20 (`README.md`
   invariant 17); v2's single `paid` has no date, and a v3 payment needs one.
+- Before parsing anything imported, scan the raw JSON for `__proto__` keys and
+  report them: zod skips such a key silently in every object, so a document,
+  payment or design snapshot holding one would otherwise lose it without a
+  word (found in M1; only custom cells report it themselves).
 **Done when.** A 200 MB backup exports and re-imports with flat memory (measure
 heap before/after); round-trip tests pass; the owner's current backup imports
 with a report. Verified through the UI in the browser pane.

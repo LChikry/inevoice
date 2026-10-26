@@ -48,6 +48,16 @@ describe("NonBlankSchema", () => {
     }
     expect(ok(NonBlankSchema, "Zoë\u200D")).toBe(true);
   });
+
+  it("counts the blank Braille pattern and marks with nothing to mark as blank", () => {
+    // U+2800 prints as nothing; combining accents alone attach to nothing.
+    for (const s of ["\u2800", "\u0301", "\u0301\u0308", " \u20DD "]) {
+      expect(ok(NonBlankSchema, s), JSON.stringify(s)).toBe(false);
+    }
+    // A decomposed accented letter keeps its letter.
+    expect(ok(NonBlankSchema, "e\u0301")).toBe(true);
+    expect(ok(NonBlankSchema, "\u0915\u094D\u0937")).toBe(true); // क्ष
+  });
 });
 
 describe("dates", () => {

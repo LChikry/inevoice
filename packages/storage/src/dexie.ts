@@ -429,10 +429,13 @@ async function retireFormer(
       if (reading === 0) decide();
     };
     req.onsuccess = () => {
-      const db = req.result;
-      const storeless = db.objectStoreNames.length === 0;
-      db.close();
-      if (!storeless) return answer("pending");
+      req.result.close();
+      // Delete only what this check emptied. Opened without an upgrade, the
+      // database was already at this version: another tab's retire emptied
+      // it and deletes it itself. A second delete queued behind that one
+      // would run after it — and destroy the database an older build's tab
+      // may have recreated, and saved to, in between.
+      if (verdict !== "emptied") return answer("pending");
       deleteDatabase(name).then(answer, (err: unknown) => {
         console.warn(`Emptied the former database "${name}" but could not delete it.`, err);
         answer("pending");

@@ -1161,3 +1161,56 @@ describe("an older build's write to an old database this tab finds missing", () 
     expect(ids).toEqual(["saved-by-older-build"]);
   });
 });
+
+describe("a retire that finds the old database already emptied by another tab's", () => {
+  it("leaves the delete to that tab: a delete queued behind its own would destroy a database recreated in between", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const restore = killFlush();
+    await new DexieAdapter(to, { movesFrom: from }).open(); // record there, old whole
+    restore();
+
+    const older = new Dexie(from);
+    older.version(4).stores({
+      invoices: "id, clientId, updatedAt",
+      annexBlobs: "[invoiceId+annexId]",
+      clients: "id, &acronym",
+      templates: "id",
+      kv: "key",
+    });
+    let saved: Promise<unknown> | undefined;
+    const open = indexedDB.open.bind(indexedDB);
+    const deleteDatabase = indexedDB.deleteDatabase.bind(indexedDB);
+    let raced = false;
+    vi.spyOn(indexedDB, "open").mockImplementation((name: string, version?: number) => {
+      if (name === from && version !== undefined && !raced) {
+        raced = true;
+        // Another tab's retire, one step ahead: it empties the database at
+        // the same version, then deletes it — and an older build's tab saves
+        // right after that delete, recreating the database.
+        const other = open(from, version);
+        other.onupgradeneeded = () => {
+          for (const store of [...other.result.objectStoreNames]) other.result.deleteObjectStore(store);
+        };
+        other.onsuccess = () => {
+          other.result.close();
+          deleteDatabase(from);
+          saved = older.table("invoices").put(newInvoice(undefined, { id: "saved-by-older-build" }));
+        };
+      }
+      return version === undefined ? open(name) : open(name, version);
+    });
+
+    expect(await new DexieAdapter(to, { movesFrom: from }).open()).toEqual({
+      copiedRows: 0,
+      former: "pending",
+    });
+    await saved;
+    vi.mocked(indexedDB.open).mockRestore();
+    await new Promise((r) => setTimeout(r, 20));
+    older.close();
+    const ids = ((await storesOf(from)).invoices as Invoice[] | undefined)?.map((i) => i.id);
+    expect(ids).toEqual(["saved-by-older-build"]);
+  });
+});

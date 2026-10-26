@@ -15,6 +15,7 @@ import {
   uniqueAcronyms,
   withIssueDate,
   type AnnexBlobRow,
+  type DatabaseRows,
 } from "./migrations";
 
 const PROFILE_KEY = "profile";
@@ -92,31 +93,37 @@ class InvoiceDB extends Dexie {
 // ---- moving a database from its former name --------------------------------
 
 /**
- * The tables of the v4 schema. A move copies exactly these, and refuses a
- * database with any other — so a version that adds a table adds it here.
+ * The tables a database's schema declares. For `InvoiceDB` that is the v4
+ * tables: the copy, the fingerprint and every check below read this one list,
+ * so a table a later version adds is moved without anyone remembering to.
  */
-const TABLES = ["invoices", "annexBlobs", "clients", "templates", "kv"] as const;
+function tablesOf(db: Dexie): string[] {
+  return db.tables.map((t) => t.name);
+}
 
-type Rows = Record<(typeof TABLES)[number], unknown[]>;
+/** Dexie's own bookkeeping store, which it adds when it patches a schema in place. */
+const DEXIE_META = "$meta";
 
 /** What opening the adapter did about the database it moves from, if any. */
 export interface OpenReport {
   /**
-   * Rows this open copied in. Above 0 only for the one open that created the
-   * database from the former one — never for a later open, a second tab, or a
-   * database that already existed.
+   * Rows this open copied in: above 0 only for the one open that moved the
+   * former database. The app does not read it; it is the only way to see from
+   * outside which of two tabs did the copy — "exactly once" made observable.
    */
   copiedRows: number;
   /**
    * The former database once this open is done:
-   * - `none` — there was none;
-   * - `deleted` — gone, and everything it held is in this database;
-   * - `pending` — everything it held is in this database, but it could not be
-   *   deleted yet (another connection holds it open, or the delete failed);
-   *   the next open deletes it;
-   * - `kept` — it holds rows this database never received (an older build
-   *   wrote them after the move, or this database existed first), so it was
-   *   left exactly as it was. Nothing in the app deletes it.
+   * - `none` — there was none (none was listed);
+   * - `deleted` — gone; everything it held is in this database;
+   * - `pending` — everything it held is in this database, but it is not gone
+   *   yet: another connection holds it open, or a step failed. Whatever deletes
+   *   it later — the check left queued for when that connection closes, or the
+   *   next open — first checks again, where nothing else can write, that it
+   *   holds nothing but what was copied;
+   * - `kept` — it holds rows this database does not have (an older build wrote
+   *   them after the copy, or this database had data of its own first), so it
+   *   is left as it is. Nothing in the app deletes it.
    */
   former: "none" | "deleted" | "pending" | "kept";
 }
@@ -133,28 +140,70 @@ interface MoveRecord {
   fingerprint: string;
 }
 
-const moveRecordKey = (from: string) => `moved-from:${from}`;
+const MOVE_RECORD_PREFIX = "moved-from:";
+const moveRecordKey = (from: string) => `${MOVE_RECORD_PREFIX}${from}`;
 
-/** The move could not finish. The former database is untouched by it. */
+/**
+ * An error's name and message, without the noise of an empty message — and
+ * for Dexie's wrapper of an aborted transaction, the error that aborted it.
+ */
+function describe(cause: unknown): string {
+  if (!(cause instanceof Error)) return String(cause);
+  const inner: unknown = (cause as { inner?: unknown }).inner;
+  if (inner instanceof Error) return describe(inner);
+  const message = cause.message.trim();
+  if (message === "" || message === cause.name) return cause.name;
+  if (cause.name === "Error" || message.startsWith(cause.name)) return message;
+  return `${cause.name}: ${message}`;
+}
+
+/**
+ * The move could not finish. Nothing was deleted, and nothing of it was
+ * committed to the new database: the former one still holds everything —
+ * upgraded in place to v4 if it was older, which builds before the rename
+ * read as well.
+ */
 export class DatabaseMoveError extends Error {
   constructor(from: string, to: string, cause: unknown) {
     super(
-      `Could not move the data stored as "${from}" into "${to}" (${
-        cause instanceof Error ? cause.message : String(cause)
-      }). Nothing was deleted.`,
+      `Could not move the data stored as "${from}" into "${to}" (${describe(cause)}). ` +
+        "Nothing was deleted.",
       { cause },
     );
     this.name = "DatabaseMoveError";
   }
 }
 
-/** Every row of every table, in one read transaction: one consistent state. */
-async function readTables(db: InvoiceDB): Promise<Rows> {
-  return db.transaction("r", TABLES, async () => {
-    const rows = {} as Rows;
-    for (const table of TABLES) rows[table] = await db.table(table).toArray();
+/** Every row of `tables`, in one read transaction: one consistent state. */
+async function readTables(db: Dexie, tables: readonly string[]): Promise<DatabaseRows> {
+  return db.transaction("r", tables, async () => {
+    const rows: Record<string, unknown[]> = {};
+    for (const table of tables) rows[table] = await db.table(table).toArray();
     return rows;
   });
+}
+
+function emptyRows(tables: readonly string[]): DatabaseRows {
+  return Object.fromEntries(tables.map((table) => [table, []]));
+}
+
+/**
+ * A database's stored version (Dexie's: n × 10, plus one per schema it patched
+ * in place) and stores, opened without a schema — which changes nothing in
+ * it — or `undefined` when there is none.
+ */
+async function look(name: string): Promise<{ version: number; stores: string[] } | undefined> {
+  const seen = new Dexie(name, { addons: [] });
+  try {
+    await seen.open();
+  } catch (err) {
+    if (err instanceof Dexie.NoSuchDatabaseError) return undefined;
+    throw err;
+  }
+  const { version, objectStoreNames } = seen.backendDB();
+  const stores = [...objectStoreNames];
+  seen.close();
+  return { version, stores };
 }
 
 /**
@@ -164,45 +213,103 @@ async function readTables(db: InvoiceDB): Promise<Rows> {
  * It is looked at before it is opened with this schema: one a newer build
  * wrote may hold rows in a shape this build does not know, or tables it would
  * not copy and then delete with it — and Dexie would open it anyway, patching
- * its schema in place. Opened without a schema, Dexie changes nothing.
+ * its schema in place.
  *
  * Opening it with this schema then runs the v1 → v4 upgrades on it in place,
  * in their own versionchange transaction (an aborted upgrade leaves it at its
  * old version), so what is copied is always v4 rows and the new database
- * never needs an upgrade path of its own.
+ * never needs an upgrade path of its own. That upgrade waits for every other
+ * connection to the database to close; while one does not, `onBlocked` is
+ * called — and the wait goes on, so the move carries on by itself once it
+ * closes.
  */
-async function readFormer(name: string): Promise<Rows | undefined> {
-  const look = new Dexie(name, { addons: [] });
-  try {
-    await look.open();
-  } catch (err) {
-    if (err instanceof Dexie.NoSuchDatabaseError) return undefined;
-    throw err;
+async function readFormer(name: string, onBlocked: () => void): Promise<DatabaseRows | undefined> {
+  const former = new InvoiceDB(name);
+  const tables = tablesOf(former);
+  const seen = await look(name);
+  if (seen === undefined) return undefined;
+  // What `retireFormer` leaves when it emptied the database but did not get
+  // to delete it.
+  if (seen.stores.length === 0) return emptyRows(tables);
+  if (Math.floor(seen.version / 10) > former.verno) {
+    throw new Error(`it is at version ${seen.version / 10}`);
   }
-  // Dexie stores version n as n × 10 (plus one per schema it patched in
-  // place) and reports it divided back: 4.1 is still v4.
-  const version = look.verno;
-  const unknown = look.tables.map((t) => t.name).filter((t) => !TABLES.some((k) => k === t));
-  look.close();
-  if (Math.floor(version) > 4) throw new Error(`it is at version ${version}`);
+  const unknown = seen.stores.filter((t) => !tables.includes(t) && t !== DEXIE_META);
   if (unknown.length > 0) {
     throw new Error(`it has tables this build does not know: ${unknown.join(", ")}`);
   }
 
-  const former = new InvoiceDB(name);
+  former.on("blocked", () => onBlocked());
   try {
     await former.open();
-    return await readTables(former);
+    return await readTables(former, tables);
+  } catch (err) {
+    // Another tab may have finished the move in the meantime.
+    const again = await look(name).catch(() => seen);
+    if (again === undefined) return undefined;
+    if (again.stores.length === 0) return emptyRows(tables);
+    throw err;
   } finally {
     former.close();
   }
 }
 
 /**
+ * Copies `rows` into `db`, once, unless it was moved into before or holds
+ * data of its own — all in one readwrite transaction over every table.
+ *
+ * Exactly once: IndexedDB runs readwrite transactions over the same tables
+ * one at a time, so of two tabs moving at once the second finds the first's
+ * move record and copies nothing. No Web Lock is needed for that, which is
+ * also why the Node tests exercise the real mechanism rather than a stand-in.
+ * All or nothing: a failed write or a read-back that differs from what was
+ * read aborts the transaction, and the database is as it was.
+ *
+ * "Moved before" means this database holds a move record from `from`
+ * (`clearAll` keeps those, so wiping the data does not bring the old rows
+ * back). A database with no record and no rows has nothing to overwrite — a
+ * build that had nothing to move created it, or one listing of databases
+ * missed the former one — so the move goes ahead into it. One with rows of
+ * its own is never merged into: nothing in it is overwritten, and the former
+ * database is then kept.
+ */
+async function copyOnce(
+  db: InvoiceDB,
+  tables: readonly string[],
+  from: string,
+  rows: DatabaseRows,
+): Promise<{ record: MoveRecord | undefined; copiedRows: number }> {
+  return db.transaction("rw", tables, async () => {
+    const done = await db.kv.get(moveRecordKey(from));
+    if (done) return { record: done.value as MoveRecord, copiedRows: 0 };
+    for (const table of tables) {
+      if ((await db.table(table).count()) > 0) return { record: undefined, copiedRows: 0 };
+    }
+    const count = rowCount(rows);
+    if (count === 0) return { record: undefined, copiedRows: 0 };
+
+    const record: MoveRecord = {
+      from,
+      movedAt: new Date().toISOString(),
+      rows: count,
+      fingerprint: fingerprint(rows),
+    };
+    for (const table of tables) await db.table(table).bulkAdd([...(rows[table] ?? [])]);
+    if (fingerprint(await readTables(db, tables)) !== record.fingerprint) {
+      throw new Error("the copy does not match what was read");
+    }
+    await db.kv.put({ key: moveRecordKey(from), value: record });
+    return { record, copiedRows: count };
+  });
+}
+
+/**
  * Rewrites the move record with strict durability, so the copy is on disk
- * before the former database is deleted. Browsers may report a commit before flushing it,
- * and where each database is its own file, the delete could reach the disk
- * first and a power cut lose both. One small transaction, once.
+ * before the former database is emptied. Browsers may report a commit before
+ * flushing it, and where each database is its own file, the emptying could
+ * reach the disk first and a power cut lose both. One small transaction, each
+ * time a former database is about to go — after the copy, and on the open
+ * that finishes an interrupted move.
  */
 async function flush(db: InvoiceDB, record: MoveRecord): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -214,9 +321,9 @@ async function flush(db: InvoiceDB, record: MoveRecord): Promise<void> {
 }
 
 /**
- * Deletes a database. A delete blocked by a connection that will not close
- * stays queued and completes when that connection closes — so blocked is
- * reported, not waited for: opening the app must not hang on housekeeping.
+ * Deletes a database. Blocked by a connection that will not close, the
+ * delete stays queued and completes when that connection closes — reported,
+ * not waited for. Only ever called on a database with no stores left.
  */
 function deleteDatabase(name: string): Promise<"deleted" | "pending"> {
   return new Promise((resolve, reject) => {
@@ -227,129 +334,163 @@ function deleteDatabase(name: string): Promise<"deleted" | "pending"> {
 }
 
 /**
- * Whether the former database may go: only when it is empty, or still holds
- * exactly what this database's move record says was copied. Anything else —
- * no record, a different fingerprint — means rows that are nowhere else.
+ * Deletes the former database if — checked where nothing else can write to
+ * it — it holds nothing, or exactly the rows that were copied (`copied` is
+ * their fingerprint).
+ *
+ * `IDBFactory.deleteDatabase` cannot be made conditional: queued behind a
+ * connection, it deletes whatever that connection wrote before closing. So
+ * the check runs in a versionchange transaction on the former database
+ * instead. IndexedDB starts one only once every other connection has closed,
+ * and nothing else touches the database until it commits: it reads every
+ * row, compares, and on a match drops every store; on a mismatch it aborts,
+ * leaving the database as it was. The delete comes after, of a database with
+ * no stores — an older build that opens it in between finds no table to write
+ * to — so the delete destroys nothing.
+ *
+ * Blocked by a connection that will not close, it answers `pending` at once,
+ * so opening the app does not hang on housekeeping. The request stays queued
+ * and runs the same check (and delete) when that connection closes — after
+ * anything written through it.
  */
-async function settleFormer(db: InvoiceDB, from: string): Promise<OpenReport["former"]> {
-  try {
-    const record = (await db.kv.get(moveRecordKey(from)))?.value as MoveRecord | undefined;
-    const current = await readFormer(from);
-    if (current === undefined) return "deleted";
-    if (rowCount(current) > 0 && record?.fingerprint !== fingerprint(current)) return "kept";
-    return await deleteDatabase(from);
-  } catch (err) {
-    // Everything the former database held is already here (or it would be
-    // "kept"); only removing it failed, and the next open tries again.
-    console.warn(`Could not delete the former database "${from}"; will retry.`, err);
-    return "pending";
-  }
+async function retireFormer(
+  name: string,
+  tables: readonly string[],
+  copied: string | undefined,
+): Promise<OpenReport["former"]> {
+  const seen = await look(name);
+  if (seen === undefined) return "deleted";
+  return new Promise((answer) => {
+    let verdict: "emptied" | "differs" | "gone" | undefined;
+    const req = Dexie.dependencies.indexedDB.open(name, seen.version + 1);
+    req.onblocked = () => answer("pending");
+    req.onupgradeneeded = (event) => {
+      const tx = req.transaction!;
+      const db = req.result;
+      if (event.oldVersion === 0) {
+        verdict = "gone"; // deleted since it was looked at: do not create it
+        tx.abort();
+        return;
+      }
+      const stores = [...db.objectStoreNames];
+      if (stores.some((t) => !tables.includes(t) && t !== DEXIE_META)) {
+        verdict = "differs";
+        tx.abort();
+        return;
+      }
+      const rows: Record<string, unknown[]> = {};
+      const decide = () => {
+        if (rowCount(rows) > 0 && fingerprint(rows) !== copied) {
+          verdict = "differs";
+          tx.abort();
+          return;
+        }
+        for (const store of stores) db.deleteObjectStore(store);
+        verdict = "emptied";
+      };
+      let reading = 0;
+      for (const table of tables) {
+        rows[table] = [];
+        if (!stores.includes(table)) continue;
+        reading++;
+        const all = tx.objectStore(table).getAll();
+        all.onsuccess = () => {
+          rows[table] = all.result;
+          if (--reading === 0) decide();
+        };
+      }
+      if (reading === 0) decide();
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      const storeless = db.objectStoreNames.length === 0;
+      db.close();
+      if (!storeless) return answer("pending");
+      deleteDatabase(name).then(answer, (err: unknown) => {
+        console.warn(`Emptied the former database "${name}" but could not delete it.`, err);
+        answer("pending");
+      });
+    };
+    req.onerror = (event) => {
+      event.preventDefault();
+      if (verdict === "differs") return answer("kept");
+      if (verdict === "gone") return answer("deleted");
+      console.warn(`Could not check the former database "${name}"; will retry.`, req.error);
+      answer("pending");
+    };
+  });
 }
 
 /**
  * Opens `name`; when `from` exists, first moves its rows in.
  *
- * Exactly once, by construction: the copy runs in Dexie's `populate`, which
- * fires only inside the versionchange transaction that creates the database.
- * IndexedDB queues opens of one database and runs that transaction for the
- * first only, so of two tabs opening together one creates and copies and the
- * other finds the database made; a database that already exists — moved
- * earlier, or created by a build that had nothing to move — is never written
- * by the move, so nothing in it is overwritten. No Web Lock is needed for
- * that, which is also why the Node tests exercise the real mechanism rather
- * than a stand-in for one.
- *
  * Nothing is lost at any step:
  * 1. Read the former database (`readFormer`): refuse it if a newer build
  *    wrote it, else upgrade it to v4 in place (an aborted upgrade leaves it
  *    at its old version). Nothing else is written.
- * 2. Create the new database, copy, verify the copy against the fingerprint
- *    of what was read, and write the move record — one transaction. A crash
- *    or an error aborts it whole, and IndexedDB does not keep a database
- *    whose creation aborted (or keeps it at version 0, which the next open
- *    creates again): the next open starts over from step 1.
- * 3. Flush, then delete the former database — only if it is empty or
- *    unchanged since step 1 (`settleFormer`). A crash here leaves both
- *    databases; the next open finds the move record and finishes the delete.
+ * 2. Open the new database and copy, verify and record the move in one
+ *    transaction (`copyOnce`). A crash or an error aborts it whole: the new
+ *    database holds nothing of it, and the next open starts over.
+ * 3. Flush the move record, then retire the former database (`retireFormer`):
+ *    check it again where nothing else can write, empty it only if it is
+ *    still what was copied, then delete it. A crash anywhere here leaves the
+ *    data whole in the new database, and the next open finishes.
  *
- * The former database is read whenever it exists, even if the new one seems
- * to exist too: `populate` may still fire (a creation that aborted), and it
- * must never create the new database empty while the former one holds data.
+ * The move needs every other connection to the former database closed only
+ * to upgrade it in place (step 1) — `onBlocked` says when one is in the way —
+ * and to retire it (step 3), which does not wait.
  */
 async function openMoving(
   name: string,
   from: string | undefined,
+  onBlocked: () => void,
 ): Promise<{ db: InvoiceDB; report: OpenReport }> {
-  if (from === undefined || !(await Dexie.getDatabaseNames()).includes(from)) {
-    const db = new InvoiceDB(name);
+  const db = new InvoiceDB(name);
+  const tables = tablesOf(db);
+  const none = async () => {
     await db.open();
-    return { db, report: { copiedRows: 0, former: "none" } };
-  }
+    return { db, report: { copiedRows: 0, former: "none" as const } };
+  };
+  if (from === undefined || !(await Dexie.getDatabaseNames()).includes(from)) return none();
 
-  let read: Rows | undefined;
+  let rows: DatabaseRows | undefined;
   try {
-    read = await readFormer(from);
+    rows = await readFormer(from, onBlocked);
   } catch (err) {
     throw new DatabaseMoveError(from, name, err);
   }
-  // Listed a moment ago and gone now: another tab moved it, and deleted it
-  // only after its copy was in.
-  if (read === undefined) return openMoving(name, undefined);
-  const rows = read;
-  const record: MoveRecord = {
-    from,
-    movedAt: new Date().toISOString(),
-    rows: rowCount(rows),
-    fingerprint: fingerprint(rows),
-  };
+  // Listed a moment ago and gone now: another tab moved it.
+  if (rows === undefined) return none();
 
-  let copiedRows = 0;
-  let copyFailure: unknown;
-  const db = new InvoiceDB(name);
-  db.on("populate", (tx) => {
-    if (record.rows === 0) return;
-    // Dexie ignores what a populate handler returns: a rejected copy would
-    // let the transaction commit a partial database with no move record —
-    // one the next open takes as already moved. So a failure aborts the
-    // transaction itself, which is what makes the copy all-or-nothing.
-    const copy = async () => {
-      for (const table of TABLES) await tx.table(table).bulkAdd(rows[table]);
-      const written = {} as Rows;
-      for (const table of TABLES) written[table] = await tx.table(table).toArray();
-      if (fingerprint(written) !== record.fingerprint) {
-        throw new Error("the copy does not match what was read");
-      }
-      await tx.table("kv").put({ key: moveRecordKey(from), value: record });
-      copiedRows = record.rows;
-    };
-    copy().catch((err: unknown) => {
-      copyFailure = err;
-      tx.abort();
-    });
-  });
+  let moved: { record: MoveRecord | undefined; copiedRows: number };
   try {
     await db.open();
+    moved = await copyOnce(db, tables, from, rows);
   } catch (err) {
-    throw new DatabaseMoveError(from, name, copyFailure ?? err);
-  }
-  // The abort came too late to undo the copy: never run on a database known
-  // to be wrong. (Every step above chains a request, so it cannot.)
-  if (copyFailure !== undefined) {
     db.close();
-    throw new DatabaseMoveError(from, name, copyFailure);
+    throw new DatabaseMoveError(from, name, err);
   }
+  const { record, copiedRows } = moved;
 
-  if (copiedRows > 0) {
+  const retire = async (copied: string | undefined) => {
     try {
-      await flush(db, record);
+      return await retireFormer(from, tables, copied);
     } catch (err) {
-      // The copy committed and is readable, but is not known to be on disk:
-      // the former database stays, and the next open deletes it.
-      console.warn(`Could not flush the move from "${from}"; keeping it for now.`, err);
-      return { db, report: { copiedRows, former: "pending" } };
+      console.warn(`Could not check the former database "${from}"; will retry.`, err);
+      return "pending" as const;
     }
+  };
+  // Nothing of the former database is here: it may go only if it holds nothing.
+  if (record === undefined) return { db, report: { copiedRows, former: await retire(undefined) } };
+  try {
+    await flush(db, record);
+  } catch (err) {
+    // The copy committed and is readable, but is not known to be on disk:
+    // the former database stays, and the next open retires it.
+    console.warn(`Could not flush the move from "${from}"; keeping it for now.`, err);
+    return { db, report: { copiedRows, former: "pending" } };
   }
-  return { db, report: { copiedRows, former: await settleFormer(db, from) } };
+  return { db, report: { copiedRows, former: await retire(record.fingerprint) } };
 }
 
 /**
@@ -360,30 +501,39 @@ async function openMoving(
 export class DexieAdapter implements StorageAdapter {
   private readonly name: string;
   private readonly movesFrom: string | undefined;
+  private readonly onBlocked: () => void;
   private opening: Promise<{ db: InvoiceDB; report: OpenReport }> | undefined;
 
   /**
    * With no name: the app's own database, `"inevoice"`, into which the
    * database of the builds before the rename is moved. With a name (tests):
    * that database, moving `options.movesFrom` into it if given.
+   *
+   * `options.onBlocked` is called while the move waits for another
+   * connection to the former database to close (an older build's tab that
+   * does not let go); the open goes on once it does.
    */
-  constructor(name?: string, options: { movesFrom?: string } = {}) {
+  constructor(
+    name?: string,
+    options: { movesFrom?: string; onBlocked?: () => void } = {},
+  ) {
     this.name = name ?? DATABASE_NAME;
     this.movesFrom = name === undefined ? FORMER_DATABASE_NAME : options.movesFrom;
+    this.onBlocked = options.onBlocked ?? (() => {});
   }
 
   /**
    * Opens the database, moving the former one in first. Idempotent: every
    * caller gets the same open. Rejects with `DatabaseMoveError` when the move
-   * cannot finish — the former database is left as it was, and the next call
-   * tries again — and with Dexie's error when the database cannot be opened.
+   * cannot finish — nothing was deleted, and the next call tries again — and
+   * with Dexie's error when the database cannot be opened.
    */
   async open(): Promise<OpenReport> {
     return (await this.opened()).report;
   }
 
   private opened() {
-    this.opening ??= openMoving(this.name, this.movesFrom).catch((err: unknown) => {
+    this.opening ??= openMoving(this.name, this.movesFrom, this.onBlocked).catch((err: unknown) => {
       this.opening = undefined; // a later call tries again
       throw err;
     });
@@ -493,7 +643,9 @@ export class DexieAdapter implements StorageAdapter {
       db.annexBlobs.clear(),
       db.clients.clear(),
       db.templates.clear(),
-      db.kv.clear(),
+      // Move records stay: without one, a former database still on disk
+      // would be copied in again (into the emptied database) or kept for good.
+      db.kv.filter((row) => !row.key.startsWith(MOVE_RECORD_PREFIX)).delete(),
     ]);
   }
 }

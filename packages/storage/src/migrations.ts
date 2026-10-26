@@ -92,15 +92,25 @@ export function rowCount(rows: DatabaseRows): number {
 
 /**
  * A digest of every row, so that a database read later can be told apart from
- * the one read now: equal fingerprints mean the same rows, with the same values,
- * in the same tables.
+ * the one read now.
  *
- * Deterministic because IndexedDB returns rows in key order and a structured
- * clone keeps property order, so reading the same stored rows twice gives the
- * same JSON. A Blob counts by its size and type, not its bytes: reading every
- * PDF to hash it could take seconds, and stored bytes never change in place —
- * `putInvoice` does not rewrite bytes already stored, and a new file is a new
- * annex with a new id.
+ * Equal fingerprints mean equal JSON of the same tables' rows, in key order,
+ * with each property in its stored order (table order does not count). So
+ * they cannot tell apart what JSON does not: NaN from null, an undefined
+ * property from a missing one, a Date from its ISO string, a Map or Set from
+ * `{}`, and a Blob is its size and type only, not its bytes. None of those
+ * can differ between two reads of the same stored rows — IndexedDB returns
+ * rows in key order and a structured clone keeps property order — which is
+ * all the move needs: to see that something wrote to a database in between.
+ *
+ * Blob bytes are left out because reading every PDF to hash it could take
+ * seconds, and the check that uses this runs inside a versionchange
+ * transaction, which cannot wait on a Blob read. The app does not rewrite
+ * an annex's bytes in place: `putInvoice` writes bytes only when they are
+ * handed to it, which happens when the annex is new — attached in the editor,
+ * or arriving with an imported invoice, which gets a fresh id when its own is
+ * taken. Other bytes under the same key take deleting the invoice and then
+ * importing a different file under the same invoice and annex ids.
  *
  * Not cryptographic and not meant to be: it detects that a build wrote to a
  * database, not an adversary. Two 32-bit multiply-xorshift lanes (the mixing of

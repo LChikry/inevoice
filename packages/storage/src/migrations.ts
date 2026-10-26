@@ -78,3 +78,53 @@ export function uniqueAcronyms(clients: readonly Client[]): Client[] {
   }
   return changed;
 }
+
+/**
+ * Every row of a database, by table, each table in primary-key order — read in
+ * one transaction, so it is one consistent state. What the move between
+ * databases (`dexie.ts`) copies and compares.
+ */
+export type DatabaseRows = Readonly<Record<string, readonly unknown[]>>;
+
+export function rowCount(rows: DatabaseRows): number {
+  return Object.values(rows).reduce((n, list) => n + list.length, 0);
+}
+
+/**
+ * A digest of every row, so that a database read later can be told apart from
+ * the one read now: equal fingerprints mean the same rows, with the same values,
+ * in the same tables.
+ *
+ * Deterministic because IndexedDB returns rows in key order and a structured
+ * clone keeps property order, so reading the same stored rows twice gives the
+ * same JSON. A Blob counts by its size and type, not its bytes: reading every
+ * PDF to hash it could take seconds, and stored bytes never change in place —
+ * `putInvoice` does not rewrite bytes already stored, and a new file is a new
+ * annex with a new id.
+ *
+ * Not cryptographic and not meant to be: it detects that a build wrote to a
+ * database, not an adversary. Two 32-bit multiply-xorshift lanes (the mixing of
+ * bryc's public-domain cyrb53) give 64 bits, plus the JSON's length.
+ */
+export function fingerprint(rows: DatabaseRows): string {
+  const tables = Object.keys(rows).sort();
+  const text = JSON.stringify(
+    tables.map((table) => [table, rows[table]]),
+    (_key, value: unknown) => {
+      if (value instanceof Blob) return { blob: [value.size, value.type] };
+      if (typeof value === "bigint") return { bigint: String(value) };
+      return value;
+    },
+  );
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hex = (h: number) => (h >>> 0).toString(16).padStart(8, "0");
+  return `${text.length}:${hex(h2)}${hex(h1)}`;
+}

@@ -4,7 +4,12 @@ import type { AnnexBytes, Client, Invoice, Profile, Template } from "@inevoice/c
 import type { SaveState } from "@inevoice/storage";
 import { invoiceSaver, loadAnnexBytes } from "./invoiceSaver";
 import { keys } from "./keys";
-import { storage } from "./storage";
+import {
+  getStorageState,
+  storage,
+  subscribeStorageState,
+  type StorageState,
+} from "./storage";
 
 /**
  * Reads, shaped by the domain rather than by the cache.
@@ -76,6 +81,15 @@ export function useProfile(): { profile: Profile | undefined; loading: boolean }
 export function useTemplates(): { templates: Template[]; loading: boolean } {
   const q = useQuery({ queryKey: keys.templates(), queryFn: () => storage.listTemplates() });
   return { templates: q.data ?? [], loading: q.isPending };
+}
+
+/**
+ * Whether stored data can be used yet. Opening the database can mean moving
+ * the data of an older build first, and it can fail; the first screen waits
+ * for "ready" and shows "failed" instead of an app with nothing in it.
+ */
+export function useStorageState(): StorageState {
+  return useSyncExternalStore(subscribeStorageState, getStorageState, getStorageState);
 }
 
 /**

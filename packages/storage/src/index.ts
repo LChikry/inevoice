@@ -3,7 +3,7 @@
 
 export { MissingAnnexBytesError, type StorageAdapter } from "./adapter";
 export { InMemoryAdapter } from "./memory";
-export { DexieAdapter } from "./dexie";
+export { DatabaseMoveError, DexieAdapter, type OpenReport } from "./dexie";
 export { createAnnexStaging, type AnnexStaging } from "./annexStaging";
 export {
   createAutosaver,

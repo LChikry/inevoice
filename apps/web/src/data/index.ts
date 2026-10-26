@@ -20,8 +20,10 @@ export {
   useInvoices,
   useProfile,
   useSaveStatus,
+  useStorageState,
   useTemplates,
 } from "./queries";
+export type { StorageState } from "./storage";
 
 export {
   countClientInvoices,

@@ -23,6 +23,38 @@ body {
   color: #999;
 }
 
+/* The database could not be opened: the only thing on screen. */
+.storage-error {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  padding: 0 16px;
+}
+
+.storage-error h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.storage-error p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #444;
+}
+
+.storage-error-details {
+  margin: 0 0 20px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #d8d8d6;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .link-btn {
   border: none;
   background: none;

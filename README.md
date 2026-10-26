@@ -49,7 +49,8 @@ packages/core        domain model, money, numbering, schemas, import policy
                      payments, totals, EN 16931 map), design/, assets/, issued/,
                      operations/ (op log shape, hybrid logical clock)
 packages/storage     StorageAdapter port + Dexie / in-memory adapters,
-                     autosave and annex staging
+                     autosave and annex staging, the move from the
+                     database's pre-rename name
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
 packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
 apps/web             the application
@@ -158,6 +159,26 @@ In the code since M1; nothing in the app imports it yet.
     unless the same change migrates every record that uses it. A code that
     leaves its standard (a withdrawn currency, as BGN was) stays in the list.
 
+### The database's name
+
+19. **The IndexedDB database is `"inevoice"`; the pre-rename name stays in
+    one place, `FORMER_DATABASE_NAME` in `packages/storage/src/dexie.ts`.**
+    Every build before the rename (task Q0) kept everything in a database
+    under the app's old name. `DexieAdapter`, opened with no name, moves it
+    into `"inevoice"` before anything reads or writes: upgraded to v4 in
+    place, copied in the transaction that creates the new database together
+    with a move record (`kv` key `moved-from:<old name>`, holding a
+    fingerprint of what was copied), and deleted only while it still matches
+    that fingerprint. One that does not match — an older build wrote to it
+    after the move — is kept as it is, and the app says so once per load. So
+    the old name is the one hit a search for it should find in code, and a
+    rename sweep must leave it alone. It goes, with the move, only once no
+    build that wrote it can still be in use, or when M3's migration takes
+    over reading it — never silently: removing it early does not fail, it
+    shows an empty app over data that is still on disk. `clearAll` wipes the
+    move record with the rest of `kv`; after that a left-over former database
+    is kept, never deleted.
+
 ## Testing
 
 `pnpm test` runs vitest over `packages/*/src/**/*.test.ts` and
@@ -166,7 +187,9 @@ browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
 
 - The storage tests run every case against every adapter;
   `migrations.test.ts` opens a database built the way an older build declared
-  it.
+  it. `move.test.ts` does the same for the move from the pre-rename database
+  (v1, v4, a newer build's), failing it at each step — a write mid-copy, the flush
+  after it, the delete — and opening from two tabs at once.
 - `packages/pdf/src/export.test.ts` renders the real document in Node, merges
   real annexes and reads the result back with pdf.js — page order, citations,
   banners, glyph outlines. It writes what it rendered to

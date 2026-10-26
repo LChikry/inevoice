@@ -44,7 +44,7 @@ annexes, a credit line). It is excluded from production builds.
 
 ```
 packages/core        domain model, money, numbering, schemas, import policy
-  src/v3.ts          the v3 model, as `@invoice-maker/core/v3` — not yet used
+  src/v3.ts          the v3 model, as `@inevoice/core/v3` — not yet used
                      by the app: record/ (business, client, document, lines,
                      payments, totals, EN 16931 map), design/, assets/, issued/,
                      operations/ (op log shape, hybrid logical clock)
@@ -79,8 +79,8 @@ the part they protect — when a task removes one, it removes it here too.
    The data module's interface is domain-shaped (`useInvoice(id)` →
    `{ invoice, loading, notFound }`), so the cache can be replaced without
    touching a view.
-4. **`@invoice-maker/templates`'s root export is HTML-only**;
-   `@invoice-maker/templates/pdf` is a separate entry. That split is what
+4. **`@inevoice/templates`'s root export is HTML-only**;
+   `@inevoice/templates/pdf` is a separate entry. That split is what
    keeps react-pdf out of the main chunk. Anything shared between the two
    registries must be **type-only** (`src/variantSpec.ts`) — a value import of
    both halves roughly doubles the main bundle. Check `dist/assets/index-*.js`
@@ -117,7 +117,7 @@ the part they protect — when a task removes one, it removes it here too.
     `&acronym`, the in-memory adapter enforces the same, `putClient` rejects
     with `AcronymTakenError`.
 
-### The v3 model (`@invoice-maker/core/v3`)
+### The v3 model (`@inevoice/core/v3`)
 
 In the code since M1; nothing in the app imports it yet.
 

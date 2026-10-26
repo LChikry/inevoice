@@ -20,15 +20,15 @@ number as a budget.
 | File | Role |
 |---|---|
 | `src/invoice.typ` | LS-001's classic layout (header/A … footer/A) in Typst, same tokens as `packages/templates/src/tokens.ts`. Layout only. |
-| `src/view.ts` | Invoice → display-ready JSON: every string formatted by `@invoice-maker/core`, every editable value tagged with a field id. User text arrives as JSON strings, so it is never parsed as Typst markup. |
+| `src/view.ts` | Invoice → display-ready JSON: every string formatted by `@inevoice/core`, every editable value tagged with a field id. User text arrives as JSON strings, so it is never parsed as Typst markup. |
 | `src/fixture.ts` | LS-001 (26 lines, discount, paid, two annexes, citations) plus one French/Arabic line. |
 | `src/typst.worker.ts` | Compiler + renderer in a worker, kept warm. Three modes: `full`, `incremental`, `patch`. |
 | `src/main.ts` | SVG pages, an input laid over each field from the boxes Typst reports, live re-render per keystroke, timings, a 40-edit benchmark. |
 | `node/spike.test.ts` | The native compiler (what an Electron utility process would run): timings, PDF and PDF/A-3b with an attached XML. |
 
 ```bash
-pnpm --filter @invoice-maker/spike-typst dev        # http://localhost:5180 (?cold = first visit)
-pnpm --filter @invoice-maker/spike-typst bench:node # native timings + PDFs → .artifacts/
+pnpm --filter @inevoice/spike-typst dev        # http://localhost:5180 (?cold = first visit)
+pnpm --filter @inevoice/spike-typst bench:node # native timings + PDFs → .artifacts/
 docker run --rm -v "$PWD/spikes/typst/.artifacts:/data" verapdf/cli --flavour 3b /data/ls-001-pdfa3b.pdf
 ```
 

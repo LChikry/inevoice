@@ -8,8 +8,8 @@ messages. Add a term the moment you name a new concept; move a term from
 ## In the code
 
 Two models exist side by side. **The running app uses the v2 model**
-(`@invoice-maker/core`), whose terms come first. The **v3 model**
-(`@invoice-maker/core/v3`, task M1) is in the code and tested, but nothing in
+(`@inevoice/core`), whose terms come first. The **v3 model**
+(`@inevoice/core/v3`, task M1) is in the code and tested, but nothing in
 the app uses it until the storage port and the engine move over (M3, M4); its
 terms follow under *The v3 model*. Where the two use one word differently, the
 v3 entry says so.

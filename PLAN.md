@@ -425,7 +425,7 @@ quantity, BT-130 unit, BT-151 VAT category…) has a home, even when the UI
 does not show it yet.
 **Files.** `packages/core/src/` (new `record/`, `design/`, `assets/`,
 `issued/` and `operations/` folders, behind the `src/v3.ts` entry,
-`@invoice-maker/core/v3`), `CONTEXT.md` (move the terms to *In the code*).
+`@inevoice/core/v3`), `CONTEXT.md` (move the terms to *In the code*).
 **Done when.** Types, schemas and pure operations exist with tests; property
 tests (fast-check) show `computeTotals` never throws and that line shares of a
 discount sum exactly to it; the gate passes. No UI change yet.
@@ -998,7 +998,7 @@ Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
 - **2026-10-25 — M1, data model v3.** The v3 model is in
-  `packages/core/src/` behind its own entry, `@invoice-maker/core/v3`:
+  `packages/core/src/` behind its own entry, `@inevoice/core/v3`:
   business, client, document (draft/issued × invoice/credit note), lines,
   payments, annexes, custom columns, assets, design reference and snapshot,
   the issued record, the operation and its hybrid logical clock, and an

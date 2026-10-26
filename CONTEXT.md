@@ -162,9 +162,12 @@ a snapshot of it, which is opaque to core until the design model exists (P1).
 **Issued record** — what issuing writes: the frozen document and its totals
 as printed (paid and balance due as they stood at issue), the design
 snapshot, the font hashes, the PDF's asset hash, the app version and the
-issue time. Its totals must equal the frozen document's, so a later change to
-the totals rules never moves an issued invoice's amounts away from the PDF
-that was sent. Deeply readonly, frozen at runtime, never changed or deleted.
+issue time. When it is made, its totals must be the document's under the
+rules of the day; after that they are only checked against themselves (sums,
+total, balance), never recomputed — so a later change to the totals rules
+neither moves an issued invoice's amounts away from the PDF that was sent nor
+stops its record loading. Deeply readonly, frozen at runtime, never changed
+or deleted.
 
 **Operation** — one entry in a document's operation log: the patches that
 make a change and the patches that undo it (in immer's shape), the command

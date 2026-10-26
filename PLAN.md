@@ -928,7 +928,8 @@ current requirements from official sources before starting.
 its taxable amount, while the totals (`CONTEXT.md` › *Totals*, kept from v2)
 round each line's tax; the VAT breakdown can differ from the line taxes by a
 minor unit per line. Decide before generating BG-23. Issued records freeze
-their totals, so a change here never moves an issued invoice's amounts.
+their totals and are never recomputed on load, so a change here neither
+moves an issued invoice's amounts nor stops its record loading.
 
 ### C3 — EU: Peppol BIS Billing 3.0 (UBL) export
 

@@ -227,25 +227,76 @@ describe("the issued record's totals (R2)", () => {
     expect(record.totals.balanceDue).toBe(11200);
   });
 
-  it("must be the totals of the frozen document, to the minor unit", () => {
+  it("must be today's totals of the document when it is frozen", () => {
+    // Consistent with themselves, one minor unit off what the rules give.
     const d = data();
-    const { total, balanceDue } = d.totals;
-    const offByOne = { ...d.totals, total: total + 1, balanceDue: balanceDue + 1 };
-    expect(issues({ ...d, totals: offByOne })).toEqual([expect.stringMatching(/^totals.total/)]);
-    const lines = [{ ...d.totals.lines[0]!, tax: d.totals.lines[0]!.tax - 1 }];
-    expect(issues({ ...d, totals: { ...d.totals, lines } })).toEqual([
-      expect.stringMatching(/^totals.lines/),
-    ]);
-    const { totals: _, ...without } = d;
-    expect(issues(without)).toEqual([expect.stringMatching(/^totals/)]);
+    const [line] = d.totals.lines;
+    const shifted = {
+      ...d.totals,
+      lines: [{ ...line!, amount: line!.amount + 1, taxBase: line!.taxBase + 1 }],
+      subtotal: d.totals.subtotal + 1,
+      total: d.totals.total + 1,
+      balanceDue: d.totals.balanceDue + 1,
+    };
+    expect(issues({ ...d, totals: shifted })).toEqual([]);
+    const frozen = freezeIssuedRecord({ ...d, totals: shifted });
+    expect(frozen.ok).toBe(false);
+    if (!frozen.ok) expect(frozen.error).toMatch(/^totals.lines.0.amount: /);
   });
 
-  it("keep the balance consistent with what was printed as paid", () => {
+  it("still load when today's rules would compute them differently (S1)", () => {
+    // Issued under a rule that rounds a negative half away from zero (−1.5 →
+    // −2) where today's rounds it up (−1.5 → −1): the stored totals are what
+    // the PDF printed, and loading must not recompute them.
+    const base = issuedDocument().lines[0]!;
+    const tax = { category: "S", rate: "10" } as const;
+    const document = {
+      ...issuedDocument(),
+      lines: [
+        { ...base, quantity: "1", unitPrice: 10000, tax },
+        { ...base, id: "l2", quantity: "1", unitPrice: -15, tax },
+      ],
+    } as IssuedDocument;
+    const today = computeTotals(document, []);
+    expect(today.lines.map((l) => l.tax)).toEqual([1000, -1]);
+    const thenRule = {
+      ...today,
+      lines: [today.lines[0]!, { ...today.lines[1]!, tax: -2 }],
+      taxAmount: today.taxAmount - 1,
+      total: today.total - 1,
+      balanceDue: today.balanceDue - 1,
+    };
+    const stored = JSON.parse(JSON.stringify({ ...data(), document, totals: thenRule }));
+    const loaded = parseIssuedRecord(stored);
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) expect(loaded.record.totals.taxAmount).toBe(998);
+    // Freezing it today would be refused: issuing uses today's rules.
+    expect(freezeIssuedRecord(stored).ok).toBe(false);
+  });
+
+  it("are checked on load against themselves, not against today's rules", () => {
     const d = data();
-    expect(issues({ ...d, totals: { ...d.totals, paid: 0, balanceDue: 16200 } })).toEqual([]);
-    expect(issues({ ...d, totals: { ...d.totals, balanceDue: 16200 } })).toEqual([
-      expect.stringMatching(/^totals.balanceDue/),
-    ]);
+    const t = d.totals;
+    const [line] = t.lines;
+    // Each case breaks one rule and keeps the rest (the total and the balance
+    // moved along with the sum they follow).
+    const up = { total: t.total + 1, balanceDue: t.balanceDue + 1 };
+    const cases: Array<[string, unknown]> = [
+      ["lines", { ...t, lines: [] }],
+      ["subtotal", { ...t, subtotal: t.subtotal + 1, ...up }],
+      ["lines.0.taxBase", { ...t, lines: [{ ...line!, taxBase: line!.taxBase + 1 }] }],
+      ["taxAmount", { ...t, taxAmount: t.taxAmount + 1, ...up }],
+      ["total", { ...t, total: t.total + 1, balanceDue: t.balanceDue + 1 }],
+      ["balanceDue", { ...t, balanceDue: 16200 }],
+    ];
+    for (const [path, totals] of cases) {
+      expect(issues({ ...d, totals }), path).toEqual([
+        expect.stringMatching(new RegExp(`^totals.${path.replace(".", "\\.")}: `)),
+      ]);
+    }
+    expect(issues({ ...d, totals: { ...t, paid: 0, balanceDue: 16200 } })).toEqual([]);
+    const { totals: _, ...without } = d;
+    expect(issues(without)).toEqual([expect.stringMatching(/^totals/)]);
   });
 });
 

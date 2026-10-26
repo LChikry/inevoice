@@ -139,7 +139,9 @@ In the code since M1; nothing in the app imports it yet.
     payments.
 16. **An issued record comes only from `freezeIssuedRecord` or
     `parseIssuedRecord`**, which validate it with `IssuedRecordSchema` and
-    deep-freeze the parsed copy. `IssuedRecord` is branded, so an object
+    deep-freeze the parsed copy. Only `freezeIssuedRecord` compares its totals
+    with `computeTotals`; load must never do so, or a change to the totals
+    rules would make records issued under the old ones unloadable. `IssuedRecord` is branded, so an object
     literal does not typecheck as one; a cast still would, and is the one way
     around the rule.
 17. **MGA and MRU minor units differ between the models.** v2 counts fifths

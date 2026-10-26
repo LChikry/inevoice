@@ -440,7 +440,10 @@ describe("an old database another connection holds open", () => {
     });
 
     const store = new DexieAdapter(to, { movesFrom: from });
-    expect(await store.open()).toEqual({ copiedRows: 7, former: "pending" });
+    const opening = store.open();
+    // At once, on the "blocked" event — not after the 1.5 s deadline.
+    expect(await settled(opening, 500)).toBe(true);
+    expect(await opening).toEqual({ copiedRows: 7, former: "pending" });
     expect((await store.listInvoices()).length).toBe(2);
 
     holder.close();

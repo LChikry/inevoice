@@ -1195,18 +1195,26 @@ measured, what could not be verified, follow-ups.
   reports "pending", and an older build's saves to it fail; the comment
   now says so and the reviewer's P8c is a test. H3: two overlong lines.
   *Found, not a defect.* The `"inevoice"` database seen emptied in the
-  browser pane during the live checks: the reviewer's p9 probe recorded
-  every destructive call against the new database's name (store deletes
-  and clears, dropped stores, database deletes, aborted readwrite
-  transactions) across 7 move scenarios on c47e555 and 8182a82 — none came
-  from the move code. The rows lost matched deletes made through the UI of
-  the seeded data; no code defect was found.
+  browser pane between two live checks (invoices, clients and annex bytes
+  gone; the profile and the move record still there): the reviewer's p9
+  probe recorded every store delete and clear, dropped store and database
+  delete aimed at the new database across 7 move scenarios on c47e555 and
+  8182a82, and none came from the move code. `clearAll` would have removed
+  the profile too. The profile left was the dev fixture's ("Kestrel Labs
+  SARL"), so the rows were the seeded example's; their loss matches deletes
+  through Home's UI. No code defect was found.
   *Measured.* Gate green: 40 test files, 543 tests (3 new, each red before
   its fix or failing under its mutation). Main bundle `index-D1mY0czG.js`
   505.89 kB / 153.97 kB gzip. The reviewer's P8a on the fixed code: 0 of
-  1,681 timings lose the older build's write. The reviewer's mutations
-  N1–N25: every one fails at least one test, N17 included.
-  *Not verified.* No browser run in this session.
+  1,681 timings lose the older build's write; P10 shows an emptied old
+  database left by a tab that died before deleting it is deleted by the
+  next open. The reviewer's mutations N1–N27: every one fails at least one
+  test, N17 included. Live on 87d5e7c (orchestrator): a pre-rename
+  `"invoice-maker"`@40 moved into `"inevoice"`@40, the old database gone,
+  the data on Home, no console errors.
+  *Not verified.* A real older-build tab saving while the move retires the
+  old database (the race is covered by the reviewer's P8a–P8d and P10 in
+  fake-indexeddb, not in a browser).
 
 - **2026-10-25 — M1, data model v3.** The v3 model is in
   `packages/core/src/` behind its own entry, `@inevoice/core/v3`:

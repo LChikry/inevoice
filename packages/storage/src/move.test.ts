@@ -1214,3 +1214,34 @@ describe("a retire that finds the old database already emptied by another tab's"
     expect(ids).toEqual(["saved-by-older-build"]);
   });
 });
+
+describe("a retire racing another tab's delete of the old database, its own delete failing", () => {
+  it("leaves nothing behind: it never creates the database it was asked to remove", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const restore = killFlush();
+    await new DexieAdapter(to, { movesFrom: from }).open(); // record there, old whole
+    restore();
+
+    const open = indexedDB.open.bind(indexedDB);
+    const deleteDatabase = indexedDB.deleteDatabase.bind(indexedDB);
+    let raced = false;
+    vi.spyOn(indexedDB, "open").mockImplementation((name: string, version?: number) => {
+      if (name === from && version !== undefined && !raced) {
+        raced = true;
+        deleteDatabase(from); // another tab's retire finishes just now
+      }
+      return version === undefined ? open(name) : open(name, version);
+    });
+    vi.spyOn(indexedDB, "deleteDatabase").mockImplementation((name: string) => {
+      if (name === from) throw new Error("this tab's delete fails");
+      return deleteDatabase(name);
+    });
+
+    const report = await new DexieAdapter(to, { movesFrom: from }).open();
+    vi.restoreAllMocks();
+    expect(report).toEqual({ copiedRows: 0, former: "deleted" });
+    expect(await exists(from)).toBe(false);
+  });
+});

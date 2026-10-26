@@ -389,9 +389,11 @@ async function retireFormer(
       const tx = req.transaction!;
       const db = req.result;
       // Deleted since it was looked at (another tab finished first). Going
-      // on would create an empty database only to delete it again: the same
-      // end state, but a retire must never create what it was asked to
-      // remove — so it stops here and reports the database gone.
+      // on would create it, empty and storeless, at this version — and if
+      // this retire's own delete then failed, that database would be left
+      // behind: reported "pending", with an older build's saves to it
+      // failing for want of tables. A retire never creates what it was
+      // asked to remove: it stops here and reports the database gone.
       if (event.oldVersion === 0) {
         verdict = "gone";
         tx.abort();

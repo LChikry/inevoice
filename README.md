@@ -169,11 +169,13 @@ In the code since M1; nothing in the app imports it yet.
     place, then copied in one readwrite transaction together with a move
     record (`kv` key `moved-from:<old name>`, holding a fingerprint of what
     was copied) — unless that record is already there, or `"inevoice"` holds
-    rows of its own, which are never merged into. The old database goes only
-    after a check where nothing else can write: a versionchange transaction
-    on it reads every row and, if they still match the record's fingerprint
-    (or there are none), drops every store; then the storeless database is
-    deleted. One that does not match — an older build wrote to it after the
+    rows of its own, which are never merged into. Once the record is there
+    the old database is never read again, only retired, so one this build
+    cannot read (a newer build's) is kept rather than an error. The old
+    database goes only after a check where nothing else can write: a
+    versionchange transaction on it reads every row and, if they still match
+    the record's fingerprint (or there are none), drops every store; then
+    the storeless database is deleted. One that does not match — an older build wrote to it after the
     move — is kept as it is, and the app says so once per load. So the old
     name is the one hit a search for it should find in code, and a rename
     sweep must leave it alone. It goes, with the move, only once no build

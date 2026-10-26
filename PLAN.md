@@ -1111,9 +1111,11 @@ measured, what could not be verified, follow-ups.
   removed; new guards make each of those fail.
   *Measured.* Gate green: 39 test files, 531 tests. Main bundle
   `index-B59CgqHq.js` 505.28 kB / 153.76 kB gzip — past Vite's 500 kB chunk
-  warning since the move (502 kB in round 0); P4 takes react-pdf out of the
-  main chunk. Mutations, each now failing tests: fingerprint as a row count
-  (5), as keys only (5), no read-back check (1), retire without its check
+  warning since the move (502 kB in round 0). react-pdf is not what makes it
+  large — it is already out of the main chunk, in `pdfWorker-*.js` (README
+  invariant 4); what shrinks it is P4 retiring the HTML variants and the
+  editor half of `@inevoice/templates` (corrected in round 2). Mutations,
+  each now failing tests: fingerprint as a row count (5), as keys only (5), no read-back check (1), retire without its check
   (5) or as a plain delete (6), `onBlocked` not wired (1), no flush on the
   retry (1), `clearAll` wiping records (1), the copy skipping a table (20).
   The reviewer's probes on this code: 81 interleavings of two tabs and three
@@ -1127,6 +1129,48 @@ measured, what could not be verified, follow-ups.
   half was not done.
   *Follow-ups.* Q3's and M5's task texts now carry the console-only warnings
   and the way out of "kept".
+  *Live check (orchestrator, on c47e555).* The normal move; a v3 old
+  database whose in-place upgrade another connection blocked showed
+  "Waiting for another tab", then carried on by itself and upgraded and
+  moved it; the "kept" notice, with neither database overwritten; and the
+  error screen for an old database at version 50, from which Try again
+  recovered once that database was gone.
+  *Review round 2 (same day).* G1: an old database the move cannot read
+  (that live check made one at version 50 while `"inevoice"` held the moved
+  data and its move record) stopped the whole app on the error screen, where
+  Try again cannot help. Now a move record is checked first: once there, the
+  old database is never read again, only retired — whose check finds it
+  different and keeps it, so the app opens with the "kept" notice (its copy
+  now says "stored under this app's former name… the version of the app that
+  saved it can still open it", true for a newer build's too). Without a
+  record a refused old database still stops the app. G2: "Loading…" could
+  still wait for ever — tab B's open of the old database queued behind tab
+  A's retire, itself queued behind a connection that never closes, with no
+  "blocked" event for B. B now skips reading when the move record is there;
+  reading the old database says "blocked" after 1.5 s even without an event
+  (a healthy open takes milliseconds, and 1.5 s is the cold-start budget;
+  an open that is only slow leaves the blocked screen the moment it ends);
+  and the retire answers `pending` after the same time and goes on in the
+  background. G3: guards pinned — an unknown store at retire time is kept,
+  a storeless old database whose version climbed past v5 still opens, a
+  read that fails because another tab emptied the database is not a failed
+  move; the "gone" guard is equivalent in its end state, so its reason is a
+  comment. G4: the bundle note above. G5: "Copy details" without a clipboard
+  says "Selected — press Ctrl/Cmd+C". G6: the test's comment says what an
+  older build sees on the emptied old database: saves and reads fail, an
+  empty Home until the delete, nothing lost.
+  *Measured.* Gate green: 40 test files, 540 tests (8 new in
+  `move.test.ts`, and `apps/web/src/data/storage.test.ts`, which runs the
+  app's storage module through opening → blocked → ready with no "blocked"
+  event of its own; fake-indexeddb is now a dev dependency of the web app).
+  Main bundle `index-DWDKI9Kq.js` 505.81 kB / 153.96 kB gzip. The
+  reviewer's mutations N1–N22 on this code: every one fails at least one
+  test except N17 (the "gone" guard, equivalent in its end state, so a
+  comment) — N13 (a blocked retire answering at once) is pinned by a
+  promptness check now that the deadline would otherwise cover it.
+  *Not verified.* No browser run in this session; the round-2 states are
+  re-verified live separately. Real browsers' timing for the 1.5 s deadline
+  was not measured.
 
 - **2026-10-25 — M1, data model v3.** The v3 model is in
   `packages/core/src/` behind its own entry, `@inevoice/core/v3`:

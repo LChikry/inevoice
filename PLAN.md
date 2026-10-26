@@ -239,7 +239,8 @@ it, write it here as an amendment.
 17. **Payments are records of their own** (2026-10-25, M1 review). A payment
     (id, document id, non-zero amount — negative is a refund — date, clock
     stamp, tombstone) points at its document; `computeTotals(document,
-    payments)` sums the live ones, so a draft and an issued document total the
+    payments)` sums the live ones recorded against that document, so a draft
+    and an issued document total the
     same way, and recording a payment never touches a document. What an issued
     document printed as paid is frozen in its issued record's totals (BT-113).
     Rejected: payments on the document (an issued document is immutable, and
@@ -1043,6 +1044,29 @@ measured, what could not be verified, follow-ups.
   release (minus `1A` and `XI`, plus `XK`). M2: the credit-note sign rule
   and partial credits against negative-half rounding (task text amended).
   C2: BR-CO-17, now an open question in its task text.
+  *Review round 2 (2026-10-26).* One defect R2 had introduced, four smaller
+  items and nits, each with a regression test that failed first. S1: R2's
+  comparison of issued totals with `computeTotals` sat in the schema, so it
+  ran on every load and a change to the totals rules would have made older
+  issued records unloadable; it now runs only in `freezeIssuedRecord`, and
+  load checks the frozen totals against themselves (a record minted under a
+  different rounding loads). S2: `sellerSnapshot`/`buyerSnapshot` return a
+  result instead of an empty party, which had dropped `clientId` silently.
+  S3: `computeTotals` sums only payments recorded against the document;
+  every path that writes payments checks the bound (README invariant 15).
+  S4: a refused fast clock is not cured by fixing the clock; the message
+  says so, and M4's text now asks for a recovery path and for `lastChange`
+  stamps to pass the same drift rule. S5: `currencyExponent` no longer
+  throws (NaN for a non-code); the never-throws promise is narrowed to plain
+  data (what JSON, structuredClone and IndexedDB carry) in the test, at
+  `computeTotals` and in CONTEXT, and the test now checks it covers every
+  exported function. Nits: U+2800 and lone combining marks are blank; the
+  design module forbids `__proto__` keys; M5 scans raw JSON for them;
+  payments in CONTEXT's Tombstone. *Measured:* gate green, 37 test files,
+  496 tests; main bundle `index-AtIOM2_-.js`, unchanged; `computeTotals`
+  0.029 ms median for 50 lines, 0.53 ms for 1,000 (round 1: 0.025, 0.45 —
+  the defensive reads and the document filter); `DocumentSchema` parse
+  0.105 ms for 50, 1.87 ms for 1,000 (Node, unthrottled, the same machine).
 
 - **2026-10-25 — Owner decisions.** Name Inevoice (11), app id
   `com.inevoice.app` (12), Apache-2.0 with `LICENSE` and `NOTICE` added (13),

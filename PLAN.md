@@ -19,6 +19,13 @@ alpha (Phase 8).
    parallel — but two tasks that edit the same files must not.
 2. **Work it** as `CLAUDE.md` › *Working a task* says: investigate → implement
    → review → verify live → close it.
+   **Review is independent:** the agent that reviews a task is never the one
+   that implemented it. Write the task's acceptance checks before
+   implementation starts (its *Done when*, plus what the investigation
+   adds); the reviewer checks the diff against them and `CLAUDE.md`, proves
+   each defect with a probe, and its findings go back to the implementer
+   until the reviewer says the task meets its checks. M1 was run this way —
+   three review rounds, each of which found real defects (see the Log).
 3. **Close it here**, in the same change: set its status in the board, and add
    an entry to the *Log* at the bottom — date, task, what changed, what you
    measured, what you could not verify, follow-ups. If the task turned out
@@ -489,6 +496,24 @@ hash.
 - A database written by the current build (v4) is migrated when opened — the
   owner's local data must survive (`CLAUDE.md` › *Stage*). Test it against a
   database built the old way, as `migrations.test.ts` does today.
+- **From M1** (the model is in `packages/core/src/v3.ts`; its rules are
+  `README.md` invariants 13–18):
+  - Tables for businesses, clients, documents, **payments** (records of their
+    own, decision 17 — indexed by document), assets, issued records and
+    operations. Businesses, clients, draft documents and payments are
+    tombstoned with `deletedAt`, never removed; every record carries its
+    `lastChange` clock stamp for last-writer-wins (decision 8).
+  - Documents go through `DocumentSchema` on the way in (invariant 15). Every
+    payment write runs `amountBoundProblem(document, payments)` with all of
+    the document's payments — an adapter constraint, so sync and import get
+    it too.
+  - Issued records are written only as `freezeIssuedRecord` made them and read
+    only through `parseIssuedRecord`, which never recomputes totals
+    (invariant 16).
+  - The v2 → v3 conversion this migration needs is the same one M5's importer
+    needs: write it once, in core, and use it in both. v2 amounts in MGA and
+    MRU multiply by 20 (invariant 17); v2's single `paid` amount has no date,
+    and a v3 payment needs one — choose it and say so in the migration report.
 **Done when.** The contract suite passes on both adapters, including atomicity
 (a changeset with one bad write leaves nothing behind) and the migration test.
 
@@ -569,6 +594,15 @@ with a report. Verified through the UI in the browser pane.
   today's react-pdf output.
 - Port `pagination.test.ts`'s idea: render 0–40 lines in each starter design;
   no lost row, header on page 1, no empty page, rows never split.
+- **From M1:** core's `design/design.ts` holds only what the record needs — a
+  document's `designId` and the `DesignSnapshot` an issued record freezes,
+  whose `design` is opaque JSON this task gives a shape and a version. Design
+  JSON never uses `__proto__` as a key (zod drops it silently). The record
+  view reads the v3 model: `showsTax` decides the tax column, quantities and
+  rates are decimal strings (never through `Number`, invariant 14), and
+  `currencyExponent` returns `undefined` for a code that is not a currency,
+  which the first formatter must handle. The curated units need French
+  labels.
 **Done when.** Tests pass; for each starter design, a screenshot of today's PDF
 beside the Typst PDF shows the same layout (differences listed in the log, not
 hidden).

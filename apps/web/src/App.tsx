@@ -27,9 +27,10 @@ export function App() {
 /**
  * Says so, once per load, when the database under the app's former name
  * holds data that is not in this one — an older build wrote to it after the
- * move, or a build this one cannot read did. It says only what is true and safe: following "export it
- * there, import it here" would re-add every invoice the two share under a
- * fresh id, so that is not suggested — an in-app way out is a follow-up.
+ * move, or a build this one cannot read did. It says only what is true and
+ * safe: following "export it there, import it here" would re-add every
+ * invoice the two share under a fresh id, so that is not suggested — an
+ * in-app way out is a follow-up.
  */
 function useFormerDataNotice(formerKept: boolean) {
   const ui = useUi();

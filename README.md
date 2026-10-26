@@ -175,8 +175,9 @@ In the code since M1; nothing in the app imports it yet.
     database goes only after a check where nothing else can write: a
     versionchange transaction on it reads every row and, if they still match
     the record's fingerprint (or there are none), drops every store; then
-    the storeless database is deleted. One that does not match — an older build wrote to it after the
-    move — is kept as it is, and the app says so once per load. So the old
+    the storeless database is deleted — by the check that emptied it, never
+    by another. One that does not match — an older build wrote to it after
+    the move — is kept as it is, and the app says so once per load. So the old
     name is the one hit a search for it should find in code, and a rename
     sweep must leave it alone. It goes, with the move, only once no build
     that wrote it can still be in use, or when M3's migration takes over

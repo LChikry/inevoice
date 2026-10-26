@@ -1115,9 +1115,10 @@ measured, what could not be verified, follow-ups.
   large — it is already out of the main chunk, in `pdfWorker-*.js` (README
   invariant 4); what shrinks it is P4 retiring the HTML variants and the
   editor half of `@inevoice/templates` (corrected in round 2). Mutations,
-  each now failing tests: fingerprint as a row count (5), as keys only (5), no read-back check (1), retire without its check
-  (5) or as a plain delete (6), `onBlocked` not wired (1), no flush on the
-  retry (1), `clearAll` wiping records (1), the copy skipping a table (20).
+  each now failing tests: fingerprint as a row count (5), as keys only (5),
+  no read-back check (1), retire without its check (5) or as a plain delete
+  (6), `onBlocked` not wired (1), no flush on the retry (1), `clearAll`
+  wiping records (1), the copy skipping a table (20).
   The reviewer's probes on this code: 81 interleavings of two tabs and three
   tabs at once each copy once, lose nothing and leave no old database; a
   write through the blocking connection survives (kept); an empty or
@@ -1154,9 +1155,10 @@ measured, what could not be verified, follow-ups.
   background. G3: guards pinned — an unknown store at retire time is kept,
   a storeless old database whose version climbed past v5 still opens, a
   read that fails because another tab emptied the database is not a failed
-  move; the "gone" guard is equivalent in its end state, so its reason is a
-  comment. G4: the bundle note above. G5: "Copy details" without a clipboard
-  says "Selected — press Ctrl/Cmd+C". G6: the test's comment says what an
+  move; the "gone" guard was said to be equivalent in its end state, so its
+  reason was a comment (wrong — round 3 below). G4: the bundle note above.
+  G5: "Copy details" without a clipboard says "Selected — press
+  Ctrl/Cmd+C". G6: the test's comment says what an
   older build sees on the emptied old database: saves and reads fail, an
   empty Home until the delete, nothing lost.
   *Measured.* Gate green: 40 test files, 540 tests (8 new in
@@ -1165,12 +1167,46 @@ measured, what could not be verified, follow-ups.
   event of its own; fake-indexeddb is now a dev dependency of the web app).
   Main bundle `index-DWDKI9Kq.js` 505.81 kB / 153.96 kB gzip. The
   reviewer's mutations N1–N22 on this code: every one fails at least one
-  test except N17 (the "gone" guard, equivalent in its end state, so a
-  comment) — N13 (a blocked retire answering at once) is pinned by a
-  promptness check now that the deadline would otherwise cover it.
+  test except N17 (the "gone" guard, then taken for equivalent in its end
+  state — round 3 shows it is not) — N13 (a blocked retire answering at
+  once) is pinned by a promptness check now that the deadline would
+  otherwise cover it.
   *Not verified.* No browser run in this session; the round-2 states are
   re-verified live separately. Real browsers' timing for the 1.5 s deadline
   was not measured.
+  *Live check (orchestrator, on 8182a82).* G1 (the version-50 old database
+  after the move) and a normal move, both as intended.
+  *Review round 3 (same day).* H1, a data-loss defect present since round
+  0: `look()` opened the old database through Dexie without a schema, and
+  for a missing database Dexie aborts the creation and then deletes the
+  database unconditionally — an older build's tab whose open queued between
+  the two recreated it, saved, and had the save destroyed after it was
+  reported done (the reviewer's P8a: 12 of 1,681 timings on 8182a82, 22 on
+  c47e555). `look()` is now a raw open that only aborts the creation.
+  Checking for other unconditional deletes found a second, of the same
+  class: a retire whose versioned open succeeded without an upgrade
+  (another tab's retire had emptied the database at that version) still
+  deleted it, queued behind the other tab's delete, so a database an older
+  build recreated and saved to in between was destroyed. A retire now
+  deletes only what its own check emptied. H2: the "gone" guard (N17) is
+  observable — without it, when the old database is deleted between the
+  retire's look and its open and the retire's own delete then fails, the
+  retire leaves behind an empty, storeless database it created itself,
+  reports "pending", and an older build's saves to it fail; the comment
+  now says so and the reviewer's P8c is a test. H3: two overlong lines.
+  *Found, not a defect.* The `"inevoice"` database seen emptied in the
+  browser pane during the live checks: the reviewer's p9 probe recorded
+  every destructive call against the new database's name (store deletes
+  and clears, dropped stores, database deletes, aborted readwrite
+  transactions) across 7 move scenarios on c47e555 and 8182a82 — none came
+  from the move code. The rows lost matched deletes made through the UI of
+  the seeded data; no code defect was found.
+  *Measured.* Gate green: 40 test files, 543 tests (3 new, each red before
+  its fix or failing under its mutation). Main bundle `index-D1mY0czG.js`
+  505.89 kB / 153.97 kB gzip. The reviewer's P8a on the fixed code: 0 of
+  1,681 timings lose the older build's write. The reviewer's mutations
+  N1–N25: every one fails at least one test, N17 included.
+  *Not verified.* No browser run in this session.
 
 - **2026-10-25 — M1, data model v3.** The v3 model is in
   `packages/core/src/` behind its own entry, `@inevoice/core/v3`:

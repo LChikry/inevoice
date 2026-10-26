@@ -166,18 +166,22 @@ In the code since M1; nothing in the app imports it yet.
     Every build before the rename (task Q0) kept everything in a database
     under the app's old name. `DexieAdapter`, opened with no name, moves it
     into `"inevoice"` before anything reads or writes: upgraded to v4 in
-    place, copied in the transaction that creates the new database together
-    with a move record (`kv` key `moved-from:<old name>`, holding a
-    fingerprint of what was copied), and deleted only while it still matches
-    that fingerprint. One that does not match — an older build wrote to it
-    after the move — is kept as it is, and the app says so once per load. So
-    the old name is the one hit a search for it should find in code, and a
-    rename sweep must leave it alone. It goes, with the move, only once no
-    build that wrote it can still be in use, or when M3's migration takes
-    over reading it — never silently: removing it early does not fail, it
-    shows an empty app over data that is still on disk. `clearAll` wipes the
-    move record with the rest of `kv`; after that a left-over former database
-    is kept, never deleted.
+    place, then copied in one readwrite transaction together with a move
+    record (`kv` key `moved-from:<old name>`, holding a fingerprint of what
+    was copied) — unless that record is already there, or `"inevoice"` holds
+    rows of its own, which are never merged into. The old database goes only
+    after a check where nothing else can write: a versionchange transaction
+    on it reads every row and, if they still match the record's fingerprint
+    (or there are none), drops every store; then the storeless database is
+    deleted. One that does not match — an older build wrote to it after the
+    move — is kept as it is, and the app says so once per load. So the old
+    name is the one hit a search for it should find in code, and a rename
+    sweep must leave it alone. It goes, with the move, only once no build
+    that wrote it can still be in use, or when M3's migration takes over
+    reading it — never silently: removing it early does not fail, it shows
+    an empty app over data that is still on disk. `clearAll` keeps
+    `moved-from:*` records: without them the old database would be copied
+    into the emptied one again, or kept for good.
 
 ## Testing
 
@@ -188,8 +192,11 @@ browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
 - The storage tests run every case against every adapter;
   `migrations.test.ts` opens a database built the way an older build declared
   it. `move.test.ts` does the same for the move from the pre-rename database
-  (v1, v4, a newer build's), failing it at each step — a write mid-copy, the flush
-  after it, the delete — and opening from two tabs at once.
+  (v1, v4, a newer build's), failing it at each step — a write mid-copy, a
+  read-back that differs, the flush after it, the delete — and with another
+  connection in the way (a blocked upgrade, writes through a connection that
+  blocks the delete), an empty or a full new database already there, and
+  two tabs at once.
 - `packages/pdf/src/export.test.ts` renders the real document in Node, merges
   real annexes and reads the result back with pdf.js — page order, citations,
   banners, glyph outlines. It writes what it rendered to

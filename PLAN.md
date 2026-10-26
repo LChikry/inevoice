@@ -285,6 +285,11 @@ in the same change, with a migration: the owner wants every old name gone,
 and renaming the database without moving its data would hide the owner's
 local invoices. The move copies exactly once, loses nothing at any step and
 is tested against the databases older builds left (README invariant 19).
+While the move runs the app shows "Loading…"; while another tab or window
+blocks it, a screen saying to close those; if it fails, a full-screen error
+with the details and Try again — not the app's toast or alert, because a
+notice over an empty, writable Home reads as "your invoices are gone" and
+anything typed there would land in a database the move has not settled.
 The app id is not part of this task.
 *(Amended 2026-10-26: the task first said to keep the database name unless
 the same change migrated it; the owner asked for every old name gone, so it
@@ -341,6 +346,11 @@ whole app.
 - One `reportError(error, context)` sink that every boundary,
   `window.onerror`, `unhandledrejection` and the autosaver's error state call.
   It logs to the console now; DT6 connects it to crash reports.
+- From Q0: the storage open's failure and its "kept" notice
+  (`apps/web/src/data/storageState.ts`), and the move's housekeeping
+  warnings that only reach the console today — a flush, check or delete of
+  the former database that failed and is retried on the next open
+  (`packages/storage/src/dexie.ts`) — go through `reportError` too.
 **Files.** `apps/web/src/ui/ErrorBoundary.tsx`, `apps/web/src/App.tsx`,
 `apps/web/src/editor/EditorPage.tsx`, `apps/web/src/main.tsx`.
 **Done when.** A dev-only `__throwIn("editor")` (and one per region) makes that
@@ -575,6 +585,13 @@ string in memory — large backups can crash on V8's string size limit.
   data comes across. Old variant ids map to the matching starter design (P1).
   v2 amounts in MGA and MRU are in fifths and multiply by 20 (`README.md`
   invariant 17); v2's single `paid` has no date, and a v3 payment needs one.
+- From Q0: an in-app way out of a **kept** pre-rename database (README
+  invariant 19 — an older build wrote to it after the move, so it holds rows
+  `"inevoice"` does not, and today the app only says so on every load):
+  "Import it now", running the import planner against it so that what both
+  databases hold is not duplicated under fresh ids, or a confirmed "Remove
+  the older copy". Exporting from the older build and importing here is not
+  that way out: it re-adds every shared invoice under a fresh id.
 - Before parsing anything imported, scan the raw JSON for `__proto__` keys and
   report them: zod skips such a key silently in every object, so a document,
   payment or design snapshot holding one would otherwise lose it without a
@@ -1055,9 +1072,61 @@ measured, what could not be verified, follow-ups.
   use).
   *Follow-ups.* Q3: send the open's failure and the "kept" notice through
   `reportError`. M3: keep or fold in the move (README invariant 19). A kept
-  former database has no way out in the app: the user exports from the older
-  build and imports here, and the alert repeats each load until the old
-  database is deleted by hand (DevTools).
+  former database has no way out in the app, and the alert repeats each load
+  (round 1 below drops the export-and-import advice and adds M5's task).
+  *Live check (orchestrator, on 39c67a2).* A real v4 `"invoice-maker"` in
+  the browser pane — 3 invoices, 2 clients, 2 annex PDFs, a profile — moved
+  into `"inevoice"` at 40 with identical keys and bytes; the old database was
+  deleted; an edit after the move survived a reload; no console errors.
+  *Review round 1 (same day).* An independent review found no data-loss path
+  for real builds but ten items, all fixed with a regression test that
+  failed first or fails under a mutation. F3: a delete blocked by another
+  connection was queued unconditionally, so anything written through that
+  connection before it closed was destroyed. The old database is now
+  retired by a check inside a versionchange transaction on it (IndexedDB
+  runs one only once every other connection has closed): it reads every
+  row, compares the fingerprint, drops every store on a match or aborts on a
+  mismatch; then the storeless database is deleted — an older build that
+  opens it in between finds no table to write to. F5: an empty `"inevoice"`
+  with no move record stopped the move for good; the copy now runs in one
+  readwrite transaction (no more `populate`), "moved before" means a move
+  record is there, an empty database is moved into, one with rows of its own
+  is never merged into. Exactly once still comes from IndexedDB: the second
+  tab's transaction finds the first's record. F2: a blocked in-place upgrade
+  of the old database left "Loading…" forever; the adapter now reports it
+  (`onBlocked`) and the app shows "Waiting for another tab", carrying on by
+  itself once that tab closes. F4: the "kept" alert advised exporting from
+  the older build and importing here, which duplicates every shared invoice;
+  it now says only what is true (an older copy is kept in this browser, not
+  merged, nothing deleted). F6: the copied tables come from the schema.
+  F7: the open that finishes an interrupted move flushes first too. F8:
+  `clearAll` keeps move records. F9: error details name Dexie's inner error;
+  the fingerprint's doc says what equal means; stale claims fixed. F10: the
+  `impeccable` critique, run statically and single-context (it needs
+  sub-agents for its two assessments; its detector found nothing): screen
+  readers now hear the heading and text with "Try again", "Copy details",
+  and the "Loading…" text is darker (#999 was 2.4:1 against the page, #666
+  is 4.8:1 — Home's loading text too). F1: the 17 tests passed with the
+  fingerprint reduced to a row count or to keys, or with the read-back check
+  removed; new guards make each of those fail.
+  *Measured.* Gate green: 39 test files, 531 tests. Main bundle
+  `index-B59CgqHq.js` 505.28 kB / 153.76 kB gzip — past Vite's 500 kB chunk
+  warning since the move (502 kB in round 0); P4 takes react-pdf out of the
+  main chunk. Mutations, each now failing tests: fingerprint as a row count
+  (5), as keys only (5), no read-back check (1), retire without its check
+  (5) or as a plain delete (6), `onBlocked` not wired (1), no flush on the
+  retry (1), `clearAll` wiping records (1), the copy skipping a table (20).
+  The reviewer's probes on this code: 81 interleavings of two tabs and three
+  tabs at once each copy once, lose nothing and leave no old database; a
+  write through the blocking connection survives (kept); an empty or
+  listing-missed new database is moved into; the retry flushes before it
+  deletes. A probe of the app's `data/storage.ts` against a held v1
+  `"invoice-maker"`: opening → blocked → ready, data moved.
+  *Not verified.* No browser run in this session (the blocked, failed and
+  "kept" screens are screenshotted live separately); the critique's browser
+  half was not done.
+  *Follow-ups.* Q3's and M5's task texts now carry the console-only warnings
+  and the way out of "kept".
 
 - **2026-10-25 — M1, data model v3.** The v3 model is in
   `packages/core/src/` behind its own entry, `@inevoice/core/v3`:

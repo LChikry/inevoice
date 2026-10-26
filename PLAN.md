@@ -1067,6 +1067,10 @@ measured, what could not be verified, follow-ups.
   0.029 ms median for 50 lines, 0.53 ms for 1,000 (round 1: 0.025, 0.45 —
   the defensive reads and the document filter); `DocumentSchema` parse
   0.105 ms for 50, 1.87 ms for 1,000 (Node, unthrottled, the same machine).
+  Then, from the reviewer's last pass: `currencyExponent` returns `undefined`
+  for a non-code instead of NaN (which `pow10` and `toFixed` read as 0 and
+  `Intl.NumberFormat` throws on), and `pow10` left the v3 entry — every
+  caller passes a `toScaled` scale, so nothing can feed it NaN.
 
 - **2026-10-25 — Owner decisions.** Name Inevoice (11), app id
   `com.inevoice.app` (12), Apache-2.0 with `LICENSE` and `NOTICE` added (13),

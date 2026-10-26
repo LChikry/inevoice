@@ -34,7 +34,6 @@ const anything = fc.anything({
 
 const functions: Record<string, (...args: never[]) => unknown> = {
   toScaled: v3.toScaled,
-  pow10: v3.pow10,
   currencyExponent: v3.currencyExponent,
   vatRateProblem: v3.vatRateProblem,
   schemesWithRole: v3.schemesWithRole,

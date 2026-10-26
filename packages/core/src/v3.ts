@@ -10,7 +10,17 @@
 // Like the rest of the package: no React, no DOM, no I/O.
 
 export * from "./record/scalars";
-export * from "./record/decimal";
+// Not `pow10`: an arithmetic helper of the totals, whose every caller passes a
+// scale `toScaled` produced (a whole number from 0 to 64). Outside them, a
+// NaN or negative exponent would be clamped to 0 and scale amounts wrongly.
+export {
+  PercentSchema,
+  QuantitySchema,
+  SignedDecimalSchema,
+  toScaled,
+  type Decimal,
+  type Scaled,
+} from "./record/decimal";
 export * from "./record/currency";
 export * from "./record/country";
 export * from "./record/units";

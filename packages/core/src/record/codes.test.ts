@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { CURRENCIES } from "../currencies";
 import { COUNTRY_CODES, CountryCodeSchema } from "./country";
 import {
@@ -32,10 +32,15 @@ describe("currencies", () => {
     ]);
   });
 
-  it("give no plausible exponent for a code that is not one (S5)", () => {
+  it("give no exponent at all for a code that is not one, so a formatter must decide", () => {
+    // Not NaN: pow10 read it as 0, Intl.NumberFormat throws on it, toFixed and
+    // padStart treat it as 0 — a NaN exponent misbehaves silently or throws
+    // on the render path. `undefined` makes the compiler stop the first
+    // formatter that forgets.
     for (const code of ["XYZ", "constructor", Object.create(null), 5]) {
-      expect(currencyExponent(code as CurrencyCode)).toBeNaN();
+      expect(currencyExponent(code as CurrencyCode)).toBeUndefined();
     }
+    expectTypeOf(currencyExponent).returns.toEqualTypeOf<number | undefined>();
   });
 
   it("refuse codes that have no exponent", () => {

@@ -58,13 +58,17 @@ export const CurrencyCodeSchema = z.enum(CURRENCY_CODES, {
 });
 
 /**
- * How many decimals the currency's minor unit has: USD 2, JPY 0, BHD 3. For a
- * code that is not one — input the type forbids — `NaN`, so a misuse shows
- * where the amount is printed instead of formatting it plausibly wrong.
+ * How many decimals the currency's minor unit has: USD 2, JPY 0, BHD 3 — or
+ * `undefined` for a code that is not one (input the type forbids), so the
+ * compiler makes the first formatter decide what to show.
+ *
+ * Not `NaN`: a NaN exponent misbehaves wherever it goes next — `pow10` and
+ * `toFixed` read it as 0, `padStart` ignores it, and `Intl.NumberFormat`
+ * throws a `RangeError` on it, on the render path.
  */
-export function currencyExponent(code: CurrencyCode): number {
+export function currencyExponent(code: CurrencyCode): number | undefined {
   // Checked as a string first: `Object.hasOwn` converts its key, and an
   // object with no prototype cannot be converted.
-  if (typeof code !== "string" || !Object.hasOwn(CURRENCY_EXPONENTS, code)) return Number.NaN;
+  if (typeof code !== "string" || !Object.hasOwn(CURRENCY_EXPONENTS, code)) return undefined;
   return CURRENCY_EXPONENTS[code];
 }

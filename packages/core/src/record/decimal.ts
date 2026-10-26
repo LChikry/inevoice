@@ -112,9 +112,11 @@ export function toScaled(s: Decimal): Scaled {
 const MAX_EXPONENT = 128;
 
 /**
- * 10^n as a bigint, for a scale `n` from 0 up. Never throws: an exponent that
- * is not a whole number from 0 to 128 — negative, fractional, NaN, huge —
- * is clamped into that range (negative and NaN read as 0).
+ * 10^n as a bigint, for a scale `n` from 0 up — an arithmetic helper of the
+ * totals, kept out of the `@invoice-maker/core/v3` entry: every caller passes
+ * a scale `toScaled` produced, a whole number from 0 to 64. It never throws:
+ * an exponent outside 0–128 is clamped into that range (negative and NaN read
+ * as 0), which would scale wrongly, so it is not for exponents from elsewhere.
  */
 export function pow10(n: number): bigint {
   const e = Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 0), MAX_EXPONENT) : 0;

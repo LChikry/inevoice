@@ -1120,3 +1120,44 @@ describe("an old database another tab empties between this tab's look at it and 
     expect(await exists(from)).toBe(false);
   });
 });
+
+// ---- review round 3 -------------------------------------------------------
+
+describe("an older build's write to an old database this tab finds missing", () => {
+  it("survives: looking for the database never deletes one that reappears", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    await new DexieAdapter(to, { movesFrom: from }).open(); // moved; the old one is gone
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // A listing from just before another tab deleted it.
+    vi.spyOn(Dexie, "getDatabaseNames").mockResolvedValueOnce([from, to]);
+
+    // An older build's tab saves the moment this tab starts looking: its
+    // open recreates the database and queues right behind the look.
+    const older = new Dexie(from);
+    older.version(4).stores({
+      invoices: "id, clientId, updatedAt",
+      annexBlobs: "[invoiceId+annexId]",
+      clients: "id, &acronym",
+      templates: "id",
+      kv: "key",
+    });
+    let saved: Promise<unknown> | undefined;
+    const open = indexedDB.open.bind(indexedDB);
+    vi.spyOn(indexedDB, "open").mockImplementation((name: string, version?: number) => {
+      const req = version === undefined ? open(name) : open(name, version);
+      if (name === from && version === undefined && saved === undefined) {
+        saved = older.table("invoices").put(newInvoice(undefined, { id: "saved-by-older-build" }));
+      }
+      return req;
+    });
+
+    await new DexieAdapter(to, { movesFrom: from }).open();
+    await saved;
+    vi.mocked(indexedDB.open).mockRestore();
+    older.close();
+
+    const ids = ((await storesOf(from)).invoices as Invoice[] | undefined)?.map((i) => i.id);
+    expect(ids).toEqual(["saved-by-older-build"]);
+  });
+});

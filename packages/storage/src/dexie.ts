@@ -189,21 +189,37 @@ function emptyRows(tables: readonly string[]): DatabaseRows {
 
 /**
  * A database's stored version (Dexie's: n × 10, plus one per schema it patched
- * in place) and stores, opened without a schema — which changes nothing in
- * it — or `undefined` when there is none.
+ * in place) and stores, or `undefined` when there is none. Opened raw, with
+ * no version, which changes nothing in a database that is there.
+ *
+ * Not Dexie's schema-less open: for a database that is missing, Dexie aborts
+ * the creation its open started and then deletes the database — without a
+ * condition, after the abort. An older build's tab that recreates the
+ * database and saves in that gap (its open queues right behind this one)
+ * would have that save destroyed after it was reported done. Here the
+ * creation is aborted and nothing else is done: nothing deletes anything.
  */
-async function look(name: string): Promise<{ version: number; stores: string[] } | undefined> {
-  const seen = new Dexie(name, { addons: [] });
-  try {
-    await seen.open();
-  } catch (err) {
-    if (err instanceof Dexie.NoSuchDatabaseError) return undefined;
-    throw err;
-  }
-  const { version, objectStoreNames } = seen.backendDB();
-  const stores = [...objectStoreNames];
-  seen.close();
-  return { version, stores };
+function look(name: string): Promise<{ version: number; stores: string[] } | undefined> {
+  return new Promise((resolve, reject) => {
+    let missing = false;
+    const req = Dexie.dependencies.indexedDB.open(name);
+    // Opened without a version, only a missing database needs an upgrade.
+    req.onupgradeneeded = () => {
+      missing = true;
+      req.transaction!.abort();
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      const seen = { version: db.version, stores: [...db.objectStoreNames] };
+      db.close();
+      resolve(seen);
+    };
+    req.onerror = (event) => {
+      event.preventDefault();
+      if (missing) resolve(undefined);
+      else reject(req.error ?? new Error(`could not open "${name}"`));
+    };
+  });
 }
 
 /**

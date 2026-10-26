@@ -224,12 +224,14 @@ async function look(name: string): Promise<{ version: number; stores: string[] }
  * closes.
  */
 async function readFormer(name: string, onBlocked: () => void): Promise<DatabaseRows | undefined> {
-  const former = new InvoiceDB(name);
-  const tables = tablesOf(former);
   const seen = await look(name);
   if (seen === undefined) return undefined;
+  const former = new InvoiceDB(name);
+  const tables = tablesOf(former);
   // What `retireFormer` leaves when it emptied the database but did not get
-  // to delete it.
+  // to delete it. Checked before the version: each retire bumps the version
+  // by one, so one whose delete kept failing climbs past v5 and would be
+  // refused as a newer build's — over a database that holds nothing.
   if (seen.stores.length === 0) return emptyRows(tables);
   if (Math.floor(seen.version / 10) > former.verno) {
     throw new Error(`it is at version ${seen.version / 10}`);
@@ -244,7 +246,10 @@ async function readFormer(name: string, onBlocked: () => void): Promise<Database
     await former.open();
     return await readTables(former, tables);
   } catch (err) {
-    // Another tab may have finished the move in the meantime.
+    // Another tab may have finished the move in the meantime: its retire
+    // emptied or deleted the database between the look above and this read,
+    // which then fails. That is not a failed move — the data is moved — so
+    // without this the app would stop on an error in a two-tab race.
     const again = await look(name).catch(() => seen);
     if (again === undefined) return undefined;
     if (again.stores.length === 0) return emptyRows(tables);
@@ -367,12 +372,18 @@ async function retireFormer(
     req.onupgradeneeded = (event) => {
       const tx = req.transaction!;
       const db = req.result;
+      // Deleted since it was looked at (another tab finished first). Going
+      // on would create an empty database only to delete it again: the same
+      // end state, but a retire must never create what it was asked to
+      // remove — so it stops here and reports the database gone.
       if (event.oldVersion === 0) {
-        verdict = "gone"; // deleted since it was looked at: do not create it
+        verdict = "gone";
         tx.abort();
         return;
       }
       const stores = [...db.objectStoreNames];
+      // A table this build does not know (a newer build added it after the
+      // copy) is not in the fingerprint, so a match would drop it unread.
       if (stores.some((t) => !tables.includes(t) && t !== DEXIE_META)) {
         verdict = "differs";
         tx.abort();
@@ -422,13 +433,46 @@ async function retireFormer(
 }
 
 /**
+ * How long opening the app waits on the former database before saying so.
+ * A healthy open of it — look, upgrade in place if it is older, read every
+ * row — and a healthy retire take milliseconds for one person's data, and
+ * seldom more than a few hundred even for thousands of invoices. A longer
+ * wait means another connection is in the way, and not always with an event
+ * to say so: a request queued behind another tab's pending one just waits.
+ * 1.5 s is also the budget for a cold start to a usable Home (`CLAUDE.md` ›
+ * Performance); past it, naming the usual cause helps more than "Loading…".
+ * An open that is only slow is shown as blocked only until it finishes, and
+ * the state moves on to ready the moment it does.
+ */
+const BLOCKED_AFTER_MS = 1500;
+
+/** `promise`, calling `late` if it has not settled within `ms`. */
+function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promise<T> {
+  const timer = setTimeout(late, ms);
+  return promise.finally(() => clearTimeout(timer));
+}
+
+/** `promise`'s result, or `fallback` if it has not settled within `ms` (it goes on regardless). */
+function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/**
  * Opens `name`; when `from` exists, first moves its rows in.
  *
  * Nothing is lost at any step:
- * 1. Read the former database (`readFormer`): refuse it if a newer build
- *    wrote it, else upgrade it to v4 in place (an aborted upgrade leaves it
- *    at its old version). Nothing else is written.
- * 2. Open the new database and copy, verify and record the move in one
+ * 1. If this database already holds a move record from `from`, the move is
+ *    done: skip to step 3. The former database is never read again, so one
+ *    this build cannot read (a newer build's) or one another tab is holding
+ *    does not stand between the user and the data already here.
+ * 2. Read the former database (`readFormer`): refuse it if a newer build
+ *    wrote it — the app then stops on the error, since nothing was moved
+ *    yet — else upgrade it to v4 in place (an aborted upgrade leaves it at
+ *    its old version). Then copy, verify and record the move in one
  *    transaction (`copyOnce`). A crash or an error aborts it whole: the new
  *    database holds nothing of it, and the next open starts over.
  * 3. Flush the move record, then retire the former database (`retireFormer`):
@@ -436,14 +480,16 @@ async function retireFormer(
  *    still what was copied, then delete it. A crash anywhere here leaves the
  *    data whole in the new database, and the next open finishes.
  *
- * The move needs every other connection to the former database closed only
- * to upgrade it in place (step 1) — `onBlocked` says when one is in the way —
- * and to retire it (step 3), which does not wait.
+ * Nothing here waits on another connection without saying so: reading the
+ * former database calls `onBlocked` on Dexie's "blocked" or after
+ * `blockedAfterMs`, whichever comes first, and keeps waiting; retiring it
+ * answers `pending` after the same time and goes on in the background.
  */
 async function openMoving(
   name: string,
   from: string | undefined,
   onBlocked: () => void,
+  blockedAfterMs: number,
 ): Promise<{ db: InvoiceDB; report: OpenReport }> {
   const db = new InvoiceDB(name);
   const tables = tablesOf(db);
@@ -451,35 +497,52 @@ async function openMoving(
     await db.open();
     return { db, report: { copiedRows: 0, former: "none" as const } };
   };
-  if (from === undefined || !(await Dexie.getDatabaseNames()).includes(from)) return none();
+  if (from === undefined) return none();
+  const listed = await Dexie.getDatabaseNames();
+  if (!listed.includes(from)) return none();
 
-  let rows: DatabaseRows | undefined;
-  try {
-    rows = await readFormer(from, onBlocked);
-  } catch (err) {
-    throw new DatabaseMoveError(from, name, err);
-  }
-  // Listed a moment ago and gone now: another tab moved it.
-  if (rows === undefined) return none();
-
-  let moved: { record: MoveRecord | undefined; copiedRows: number };
-  try {
+  let record: MoveRecord | undefined;
+  let copiedRows = 0;
+  if (listed.includes(name)) {
     await db.open();
-    moved = await copyOnce(db, tables, from, rows);
-  } catch (err) {
-    db.close();
-    throw new DatabaseMoveError(from, name, err);
+    record = (await db.kv.get(moveRecordKey(from)))?.value as MoveRecord | undefined;
   }
-  const { record, copiedRows } = moved;
-
-  const retire = async (copied: string | undefined) => {
+  if (record === undefined) {
+    let blocked = false;
+    const sayBlocked = () => {
+      if (blocked) return;
+      blocked = true;
+      onBlocked();
+    };
+    let rows: DatabaseRows | undefined;
     try {
-      return await retireFormer(from, tables, copied);
+      rows = await sayIfLate(readFormer(from, sayBlocked), blockedAfterMs, sayBlocked);
     } catch (err) {
-      console.warn(`Could not check the former database "${from}"; will retry.`, err);
-      return "pending" as const;
+      db.close();
+      throw new DatabaseMoveError(from, name, err);
     }
-  };
+    // Listed a moment ago and gone now: another tab moved it.
+    if (rows === undefined) return none();
+    try {
+      await db.open();
+      const moved = await copyOnce(db, tables, from, rows);
+      record = moved.record;
+      copiedRows = moved.copiedRows;
+    } catch (err) {
+      db.close();
+      throw new DatabaseMoveError(from, name, err);
+    }
+  }
+
+  const retire = (copied: string | undefined) =>
+    within(
+      retireFormer(from, tables, copied).catch((err: unknown) => {
+        console.warn(`Could not check the former database "${from}"; will retry.`, err);
+        return "pending" as const;
+      }),
+      blockedAfterMs,
+      "pending" as const,
+    );
   // Nothing of the former database is here: it may go only if it holds nothing.
   if (record === undefined) return { db, report: { copiedRows, former: await retire(undefined) } };
   try {
@@ -502,6 +565,7 @@ export class DexieAdapter implements StorageAdapter {
   private readonly name: string;
   private readonly movesFrom: string | undefined;
   private readonly onBlocked: () => void;
+  private readonly blockedAfterMs: number;
   private opening: Promise<{ db: InvoiceDB; report: OpenReport }> | undefined;
 
   /**
@@ -509,17 +573,20 @@ export class DexieAdapter implements StorageAdapter {
    * database of the builds before the rename is moved. With a name (tests):
    * that database, moving `options.movesFrom` into it if given.
    *
-   * `options.onBlocked` is called while the move waits for another
-   * connection to the former database to close (an older build's tab that
-   * does not let go); the open goes on once it does.
+   * `options.onBlocked` is called, once, while the move waits for another
+   * connection to the former database (an older build's tab that does not
+   * let go, or another tab's request queued ahead): on IndexedDB's "blocked",
+   * or when reading it has not finished after `options.blockedAfterMs`
+   * (1.5 s — see `BLOCKED_AFTER_MS`; tests shorten it). The open goes on.
    */
   constructor(
     name?: string,
-    options: { movesFrom?: string; onBlocked?: () => void } = {},
+    options: { movesFrom?: string; onBlocked?: () => void; blockedAfterMs?: number } = {},
   ) {
     this.name = name ?? DATABASE_NAME;
     this.movesFrom = name === undefined ? FORMER_DATABASE_NAME : options.movesFrom;
     this.onBlocked = options.onBlocked ?? (() => {});
+    this.blockedAfterMs = options.blockedAfterMs ?? BLOCKED_AFTER_MS;
   }
 
   /**
@@ -533,7 +600,12 @@ export class DexieAdapter implements StorageAdapter {
   }
 
   private opened() {
-    this.opening ??= openMoving(this.name, this.movesFrom, this.onBlocked).catch((err: unknown) => {
+    this.opening ??= openMoving(
+      this.name,
+      this.movesFrom,
+      this.onBlocked,
+      this.blockedAfterMs,
+    ).catch((err: unknown) => {
       this.opening = undefined; // a later call tries again
       throw err;
     });

@@ -83,7 +83,7 @@ function fixture() {
 }
 
 /** Create a database the way the v4 build created one, and fill it. */
-async function seedV4(name: string, rows: ReturnType<typeof fixture>): Promise<void> {
+async function seedV4(name: string, rows: Record<string, readonly unknown[]>): Promise<void> {
   const db = new Dexie(name);
   db.version(4).stores({
     invoices: "id, clientId, updatedAt",
@@ -94,7 +94,7 @@ async function seedV4(name: string, rows: ReturnType<typeof fixture>): Promise<v
   });
   await db.open();
   await db.transaction("rw", db.tables, async () => {
-    for (const [table, list] of Object.entries(rows)) await db.table(table).bulkAdd(list);
+    for (const [table, list] of Object.entries(rows)) await db.table(table).bulkAdd([...list]);
   });
   db.close();
 }
@@ -384,8 +384,10 @@ describe("a failure between the copy and the delete", () => {
     expect(await storesOf(from)).toEqual({});
     expect((await first.listInvoices()).length).toBe(2);
 
-    // An older build that opens it now finds no table to write to: it fails
-    // loudly instead of writing what the delete would then destroy.
+    // An older build that opens it now finds no table at all: its saves fail
+    // with an error instead of writing what the delete would then destroy,
+    // and its reads fail too, so it shows an empty Home until the delete
+    // goes through. Nothing is lost: everything is in the new database.
     const older = new Dexie(from);
     older.version(4).stores({
       invoices: "id, clientId, updatedAt",
@@ -395,6 +397,7 @@ describe("a failure between the copy and the delete", () => {
       kv: "key",
     });
     await expect(older.table("invoices").put(newInvoice())).rejects.toThrow();
+    await expect(older.table("invoices").toArray()).rejects.toThrow();
     older.close();
 
     const next = new DexieAdapter(to, { movesFrom: from });
@@ -926,5 +929,191 @@ describe("the reason a move failed", () => {
     expect(failure).toBeInstanceOf(DatabaseMoveError);
     expect((failure as Error).message).toMatch(/\(ConstraintError(: \S[^)]*)?\)/);
     expect(((await storesOf(from)).clients as unknown[]).length).toBe(2);
+  });
+});
+
+// ---- review round 2 -------------------------------------------------------
+
+/** Adds a store (with a row) to a database, the way a newer build's upgrade would. */
+async function addStore(name: string, store: string): Promise<void> {
+  const current = await holdOpen(name);
+  const version = current.version;
+  current.close();
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open(name, version + 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(store, { keyPath: "id" }).put({ id: "p1", amount: 5 });
+    };
+    req.onsuccess = () => {
+      req.result.close();
+      resolve();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+describe("an old database the move cannot read, once the move is done", () => {
+  it("is left alone, and the app opens on the moved data", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    await new DexieAdapter(to, { movesFrom: from }).open();
+    // A newer build then wrote a database under the old name.
+    const newer = new Dexie(from);
+    newer.version(5).stores({
+      invoices: "id, clientId, updatedAt",
+      annexBlobs: "[invoiceId+annexId]",
+      clients: "id, &acronym",
+      templates: "id",
+      kv: "key",
+    });
+    await newer.table("invoices").put(newInvoice(undefined, { id: "from-a-newer-build" }));
+    newer.close();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const store = new DexieAdapter(to, { movesFrom: from });
+    expect(await store.open()).toEqual({ copiedRows: 0, former: "kept" });
+    expect((await store.listInvoices()).map((i) => i.id).sort()).toEqual(["inv-1", "inv-2"]);
+    expect((await schemaOf(from)).version).toBe(5);
+    expect(((await storesOf(from)).invoices as Invoice[]).map((i) => i.id)).toEqual([
+      "from-a-newer-build",
+    ]);
+  });
+
+  it("is kept when it gained a table this build does not know after the copy", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const restore = killFlush();
+    await new DexieAdapter(to, { movesFrom: from }).open();
+    restore();
+    await addStore(from, "payments");
+
+    const store = new DexieAdapter(to, { movesFrom: from });
+    expect(await store.open()).toEqual({ copiedRows: 0, former: "kept" });
+    const old = await storesOf(from);
+    expect(old.payments).toEqual([{ id: "p1", amount: 5 }]);
+    expect(old.invoices).toHaveLength(2);
+  });
+
+  it("still stops the app when nothing was moved yet", async () => {
+    const { from, to } = names();
+    await new DexieAdapter(to).open(); // there, but empty and without a move record
+    const newer = new Dexie(from);
+    newer.version(5).stores({ invoices: "id", kv: "key" });
+    await newer.table("invoices").put({ id: "x" });
+    newer.close();
+
+    await expect(new DexieAdapter(to, { movesFrom: from }).open()).rejects.toBeInstanceOf(
+      DatabaseMoveError,
+    );
+    expect((await storesOf(from)).invoices).toEqual([{ id: "x" }]);
+  });
+});
+
+describe("a second tab while the first tab's check of the old database waits", () => {
+  it("opens on the moved data without waiting for it", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const holder = await holdOpen(from); // never closes on its own
+    expect(await new DexieAdapter(to, { movesFrom: from }).open()).toEqual({
+      copiedRows: 7,
+      former: "pending",
+    });
+
+    // Its own retire queues behind the first tab's and gets no event: it is
+    // given up on after the deadline (shortened here) and goes on unseen.
+    const second = new DexieAdapter(to, { movesFrom: from, blockedAfterMs: 100 });
+    const opening = second.open();
+    expect(await settled(opening, 1000)).toBe(true);
+    expect(await opening).toEqual({ copiedRows: 0, former: "pending" });
+    expect((await second.listInvoices()).length).toBe(2);
+    holder.close();
+  });
+});
+
+describe("a second tab that has to read the old database while another tab's upgrade waits", () => {
+  it("is reported blocked after the deadline, though no blocked event reaches it", async () => {
+    const { from, to } = names();
+    await seedV1(from, (db) => db.table("kv").put({ key: "profile", value: { from: {}, footer: {} } }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const holder = await holdOpen(from);
+    const first = new DexieAdapter(to, { movesFrom: from }).open(); // its upgrade waits on the holder
+
+    const onBlocked = vi.fn();
+    const second = new DexieAdapter(to, { movesFrom: from, onBlocked, blockedAfterMs: 50 });
+    const opening = second.open();
+    await vi.waitFor(() => expect(onBlocked).toHaveBeenCalledTimes(1));
+    expect(await settled(opening, 50)).toBe(false);
+
+    holder.close();
+    const reports = await Promise.all([first, opening]);
+    expect(reports.map((r) => r.copiedRows).sort()).toEqual([0, 1]);
+  });
+
+  it("is not reported blocked when the open is only quick", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    const onBlocked = vi.fn();
+    const store = new DexieAdapter(to, { movesFrom: from, onBlocked });
+    await store.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onBlocked).not.toHaveBeenCalled();
+  });
+});
+
+describe("an old database left storeless by deletes that kept failing", () => {
+  it("still opens however high its version climbed: it holds nothing to refuse", async () => {
+    const { from, to } = names();
+    await seedV4(from, { invoices: [] }); // there, holding nothing
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deleteDatabase = indexedDB.deleteDatabase.bind(indexedDB);
+    const failing = vi.spyOn(indexedDB, "deleteDatabase").mockImplementation((name) => {
+      if (name === from) throw new Error("the tab was killed");
+      return deleteDatabase(name);
+    });
+    // Each open empties-or-checks it in a versionchange, one version up.
+    for (let i = 0; i < 12; i++) {
+      expect(await new DexieAdapter(to, { movesFrom: from }).open()).toEqual({
+        copiedRows: 0,
+        former: "pending",
+      });
+    }
+    expect((await holdOpen(from).then((db) => (db.close(), db.version))) / 10).toBeGreaterThan(5);
+    failing.mockRestore();
+
+    expect(await new DexieAdapter(to, { movesFrom: from }).open()).toEqual({
+      copiedRows: 0,
+      former: "deleted",
+    });
+  });
+});
+
+describe("an old database another tab empties between this tab's look at it and its read", () => {
+  it("is not a failed move: the read that fails is looked at again", async () => {
+    const { from, to } = names();
+    await seedV4(from, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // When this tab constructs its schema'd connection to the old database —
+    // after it looked at it, before it reads — another tab's retire queues
+    // ahead of it and drops every store.
+    let armed = true;
+    const addon = (db: Dexie) => {
+      if (db.name !== from || !armed) return;
+      armed = false;
+      const req = indexedDB.open(from, 41);
+      req.onupgradeneeded = () => {
+        for (const store of [...req.result.objectStoreNames]) req.result.deleteObjectStore(store);
+      };
+      req.onsuccess = () => req.result.close();
+    };
+    Dexie.addons.push(addon);
+    try {
+      const store = new DexieAdapter(to, { movesFrom: from });
+      expect(await store.open()).toEqual({ copiedRows: 0, former: "deleted" });
+    } finally {
+      Dexie.addons.splice(Dexie.addons.indexOf(addon), 1);
+    }
+    expect(await exists(from)).toBe(false);
   });
 });

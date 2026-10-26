@@ -2,11 +2,19 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as v3 from "./v3";
 
-// Every exported pure function of the v3 model returns, whatever it is given:
-// the totals run on every render, and the rest run on data that crossed a
-// boundary. The property feeds each argument fc.anything() — primitives,
-// NaN, -0, bigints, nested and null-prototype objects, sparse arrays, dates,
-// maps, sets, typed arrays, boxed values.
+// Every exported pure function of the v3 model returns, never throws, when
+// given **plain data**, of any shape: values the structured-clone algorithm
+// can copy — everything JSON.parse, structuredClone and IndexedDB hand back.
+// That is primitives (NaN, -0 and bigints too), plain and prototype-less
+// objects, arrays (sparse ones too), dates, maps, sets, typed arrays and boxed
+// values, nested any way: what fc.anything() generates below, for each
+// argument. The totals run on every render, and the rest on data that crossed
+// a boundary.
+//
+// Not promised: a revoked proxy, or an object whose getter throws. Reading one
+// throws by the rules of the language, guarding every read against it would
+// cost every caller, and no record arrives that way (a live immer draft is a
+// proxy, but reads normally).
 //
 // Not listed: the schemas (`safeParse` is their total form); `reachable`,
 // which builds a schema; and `assetHash`, which is async — given something
@@ -27,6 +35,7 @@ const anything = fc.anything({
 const functions: Record<string, (...args: never[]) => unknown> = {
   toScaled: v3.toScaled,
   pow10: v3.pow10,
+  currencyExponent: v3.currencyExponent,
   vatRateProblem: v3.vatRateProblem,
   schemesWithRole: v3.schemesWithRole,
   cellValueProblem: v3.cellValueProblem,
@@ -47,7 +56,16 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   en16931Values: v3.en16931Values,
 };
 
-describe("no exported pure function throws, for any input (R3)", () => {
+describe("no exported pure function throws, on any plain data (R3)", () => {
+  it("covers every exported function but the two it names", () => {
+    const exported = Object.entries(v3)
+      .filter(([, value]) => typeof value === "function" && !("_zod" in value))
+      .map(([name]) => name)
+      .filter((name) => name !== "reachable" && name !== "assetHash")
+      .sort();
+    expect(Object.keys(functions).sort()).toEqual(exported);
+  });
+
   for (const [name, f] of Object.entries(functions)) {
     it(name, () => {
       fc.assert(

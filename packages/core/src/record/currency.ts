@@ -57,7 +57,14 @@ export const CurrencyCodeSchema = z.enum(CURRENCY_CODES, {
   error: (issue) => `Unknown currency code: ${String(issue.input)}`,
 });
 
-/** How many decimals the currency's minor unit has: USD 2, JPY 0, BHD 3. */
+/**
+ * How many decimals the currency's minor unit has: USD 2, JPY 0, BHD 3. For a
+ * code that is not one — input the type forbids — `NaN`, so a misuse shows
+ * where the amount is printed instead of formatting it plausibly wrong.
+ */
 export function currencyExponent(code: CurrencyCode): number {
+  // Checked as a string first: `Object.hasOwn` converts its key, and an
+  // object with no prototype cannot be converted.
+  if (typeof code !== "string" || !Object.hasOwn(CURRENCY_EXPONENTS, code)) return Number.NaN;
   return CURRENCY_EXPONENTS[code];
 }

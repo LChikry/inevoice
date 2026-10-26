@@ -30,8 +30,11 @@ import { AmountSchema, MAX_AMOUNT, type Id, type Money } from "./scalars";
  * amounts are in minor units already, and rounding is to the minor unit
  * whatever the exponent.
  *
- * **Never throws, for any input** — it runs on every render. Input the schema
- * refuses still produces numbers (a non-decimal quantity reads as 0).
+ * **Never throws on plain data** — any value JSON, structuredClone or
+ * IndexedDB can carry, of any shape — since it runs on every render. Input
+ * the schema refuses still produces numbers (a non-decimal quantity reads as
+ * 0). A revoked proxy or a throwing getter is not data and is not guarded:
+ * reading one throws by the rules of the language.
  */
 
 export interface TotalsInput {

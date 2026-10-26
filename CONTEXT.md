@@ -213,8 +213,10 @@ new renderer, the Sheet view — must keep them or change them here first.
   yields a negative total, not a clamp. (In v2 such an invoice is how a credit
   is issued; v3 has credit notes of their own, `kind: "creditNote"`, whose
   sign convention is M2's to decide — a negative-total invoice is still an
-  invoice.) **`computeTotals` never throws, for any input** — it runs on
-  render.
+  invoice.) **`computeTotals` never throws on plain data** — any value JSON,
+  `structuredClone` or IndexedDB can carry, whatever its shape or type — since
+  it runs on render; what the schema would refuse still produces numbers.
+  (Revoked proxies and throwing getters are not data and are not guarded.)
 - **What prints only when set.** Discount and Paid lines appear only when set.
   The Tax column and Tax line are hidden while every row is 0%, unless the
   user forces them on (persisted as `showTax`).

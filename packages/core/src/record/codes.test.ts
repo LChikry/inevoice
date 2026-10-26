@@ -32,6 +32,12 @@ describe("currencies", () => {
     ]);
   });
 
+  it("give no plausible exponent for a code that is not one (S5)", () => {
+    for (const code of ["XYZ", "constructor", Object.create(null), 5]) {
+      expect(currencyExponent(code as CurrencyCode)).toBeNaN();
+    }
+  });
+
   it("refuse codes that have no exponent", () => {
     for (const code of ["XYZ", "usd", "XAU", "XTS", "XXX", ""]) {
       expect(CurrencyCodeSchema.safeParse(code).success, code).toBe(false);

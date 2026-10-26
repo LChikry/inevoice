@@ -11,7 +11,7 @@ import {
   type Contact,
   type TaxId,
 } from "./party";
-import { reportDuplicates } from "./refine";
+import { describeIssues, reportDuplicates } from "./refine";
 import {
   IdSchema,
   IsoDateTimeSchema,
@@ -92,19 +92,26 @@ export const ClientSchema = z
   });
 
 /**
- * The client as a document's buyer: a detached copy, linked by `clientId`.
- * Bills the address with `addressId` when the client has it, else the first;
- * copies the first contact. The client is parsed first (a fresh copy, so
- * nothing is shared with the record); one the schema refuses gives an empty
- * buyer, rather than a throw.
+ * The client as a document's buyer — a detached copy, linked by `clientId` —
+ * or why there is none. Bills the address with `addressId` when the client
+ * has it, else the first; copies the first contact.
+ *
+ * The client is parsed first (a fresh copy, so nothing is shared with the
+ * record). A client the schema refuses gets no snapshot and the reason: an
+ * empty buyer would drop the `clientId` and silently make the document
+ * Unregistered, and a copy of the fields present would put unchecked data on
+ * it.
  */
-export function buyerSnapshot(client: Client, addressId?: Id): ClientSnapshot {
+export function buyerSnapshot(
+  client: Client,
+  addressId?: Id,
+): { ok: true; snapshot: ClientSnapshot } | { ok: false; error: string } {
   const parsed = ClientSchema.safeParse(client);
-  if (!parsed.success) return { name: "", address: { lines: [] }, taxIds: [] };
+  if (!parsed.success) return { ok: false, error: describeIssues(parsed.error) };
   const c = parsed.data;
   const billed = c.addresses.find((a) => a.id === addressId) ?? c.addresses[0];
   const contact = c.contacts[0];
-  return {
+  const snapshot: ClientSnapshot = {
     clientId: c.id,
     name: c.name,
     address: billed?.address ?? { lines: [] },
@@ -112,6 +119,7 @@ export function buyerSnapshot(client: Client, addressId?: Id): ClientSnapshot {
     ...(contact !== undefined ? { contact: contactOnly(contact) } : {}),
     ...(c.website !== undefined ? { website: c.website } : {}),
   };
+  return { ok: true, snapshot };
 }
 
 function contactOnly({ id: _, ...contact }: ClientContact): Contact {

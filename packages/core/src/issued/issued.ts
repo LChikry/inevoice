@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AssetHashSchema, type AssetHash } from "../assets/asset";
 import { DesignSnapshotSchema, type DesignSnapshot } from "../design/design";
 import { IssuedDocumentSchema, type IssuedDocument } from "../record/document";
-import { reportDuplicates } from "../record/refine";
+import { describeIssues, reportDuplicates } from "../record/refine";
 import { IsoDateTimeSchema, type IsoDateTime } from "../record/scalars";
 import { computeTotals, DocumentTotalsSchema, type DocumentTotals } from "../record/totals";
 
@@ -191,12 +191,7 @@ export function freezeIssuedRecord(data: IssuedRecordData): IssuedRecordResult {
  */
 export function parseIssuedRecord(raw: unknown): IssuedRecordResult {
   const result = IssuedRecordSchema.safeParse(raw);
-  if (!result.success) {
-    const error = result.error.issues
-      .map((i) => (i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message))
-      .join("; ");
-    return { ok: false, error };
-  }
+  if (!result.success) return { ok: false, error: describeIssues(result.error) };
   // zod builds its output afresh — new objects and arrays all the way down —
   // so freezing it freezes nothing the caller holds. The brand is added here,
   // and only here (`freezeIssuedRecord` comes here first).

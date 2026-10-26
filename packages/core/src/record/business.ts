@@ -13,7 +13,7 @@ import {
   type PartySnapshot,
   type TaxId,
 } from "./party";
-import { reportDuplicates } from "./refine";
+import { describeIssues, reportDuplicates } from "./refine";
 import {
   DocumentKindSchema,
   IdSchema,
@@ -202,17 +202,22 @@ export const BusinessSchema = z
   });
 
 /**
- * The business as a new document's seller: a detached copy of its party
- * details. The business is parsed first — the parsed value is a fresh copy, so
- * nothing in the snapshot is shared with the record — and one the schema
- * refuses (which storage never holds) gives an empty seller, visible on the
- * page and refused at issue, rather than a throw.
+ * The business as a new document's seller — a detached copy of its party
+ * details — or why there is none.
+ *
+ * The business is parsed first: the parsed value is a fresh copy, so nothing
+ * in the snapshot is shared with the record. A business the schema refuses
+ * gets no snapshot and the reason, rather than an empty seller or a copy of
+ * whatever fields are there: storage never holds such a record, so one is a
+ * defect to surface, and copying it would put unchecked data on a document.
  */
-export function sellerSnapshot(business: Business): PartySnapshot {
+export function sellerSnapshot(
+  business: Business,
+): { ok: true; snapshot: PartySnapshot } | { ok: false; error: string } {
   const parsed = BusinessSchema.safeParse(business);
-  if (!parsed.success) return { name: "", address: { lines: [] }, taxIds: [] };
+  if (!parsed.success) return { ok: false, error: describeIssues(parsed.error) };
   const b = parsed.data;
-  return {
+  const snapshot: PartySnapshot = {
     name: b.legalName,
     ...(b.displayName !== undefined ? { displayName: b.displayName } : {}),
     address: b.address,
@@ -220,4 +225,5 @@ export function sellerSnapshot(business: Business): PartySnapshot {
     ...(b.contact !== undefined ? { contact: b.contact } : {}),
     ...(b.website !== undefined ? { website: b.website } : {}),
   };
+  return { ok: true, snapshot };
 }

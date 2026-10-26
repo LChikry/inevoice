@@ -19,3 +19,10 @@ export function reportDuplicates<T>(
     seen.add(k);
   });
 }
+
+/** A zod error as one line a user or a log can read: `path: message; path: message`. */
+export function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .map((i) => (i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message))
+    .join("; ");
+}

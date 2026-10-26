@@ -120,16 +120,33 @@ describe("BusinessSchema", () => {
   });
 });
 
+/** The seller snapshot of `b`, which the test expects to succeed. */
+function seller(b: Business) {
+  const r = sellerSnapshot(b);
+  if (!r.ok) throw new Error(r.error);
+  return r.snapshot;
+}
+
 describe("sellerSnapshot", () => {
-  it("gives an empty seller, not a throw, for a business the schema refuses", () => {
-    const empty = { name: "", address: { lines: [] }, taxIds: [] };
-    expect(sellerSnapshot({ ...business(), legalName: "" })).toEqual(empty);
-    expect(sellerSnapshot(null as never)).toEqual(empty);
+  it("says why, instead of giving an empty seller, for a business the schema refuses (S2)", () => {
+    // A default bank account that was deleted: one stray rule, and the
+    // snapshot used to come back empty without a word.
+    const b = business();
+    const dangling = sellerSnapshot({ ...b, defaults: { ...b.defaults, bankAccountId: "gone" } });
+    expect(dangling).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^defaults.bankAccountId: /),
+    });
+    expect(sellerSnapshot({ ...b, legalName: "" })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^legalName: /),
+    });
+    expect(sellerSnapshot(null as never).ok).toBe(false);
   });
 
   it("copies the business onto a document, detached from it", () => {
     const b = business();
-    const snapshot = sellerSnapshot(b);
+    const snapshot = seller(b);
     expect(snapshot).toEqual({
       name: "Atelier Nord SARL",
       displayName: "Atelier Nord",

@@ -71,18 +71,28 @@ describe("ClientSchema", () => {
   });
 });
 
+/** The buyer snapshot of `c`, which the test expects to succeed. */
+function buyer(c: Client, addressId?: string) {
+  const r = buyerSnapshot(c, addressId);
+  if (!r.ok) throw new Error(r.error);
+  return r.snapshot;
+}
+
 describe("buyerSnapshot", () => {
-  it("gives an empty buyer, not a throw, for a client the schema refuses", () => {
+  it("says why, instead of giving an empty buyer, for a client the schema refuses (S2)", () => {
+    // One stray key used to give an empty buyer with no clientId: the
+    // document would silently have become Unregistered.
+    const stray = buyerSnapshot({ ...client(), acronym: "AC" } as Client);
+    expect(stray).toEqual({ ok: false, error: expect.stringMatching(/acronym/) });
     expect(buyerSnapshot({ ...client(), name: "" })).toEqual({
-      name: "",
-      address: { lines: [] },
-      taxIds: [],
+      ok: false,
+      error: expect.stringMatching(/^name: /),
     });
   });
 
   it("copies the client and links it, using its first address and contact by default", () => {
     const c = client();
-    expect(buyerSnapshot(c)).toEqual({
+    expect(buyer(c)).toEqual({
       clientId: "cli1",
       name: "Acme Industries Ltd",
       address: { lines: ["1 Main St"], city: "Leeds", postalCode: "LS1 1AA", country: "GB" },
@@ -93,17 +103,17 @@ describe("buyerSnapshot", () => {
 
   it("is always a valid buyer for a document", () => {
     for (const c of [client(), client({ addresses: [], contacts: [], website: "acme.example" })]) {
-      expect(ClientSnapshotSchema.safeParse(buyerSnapshot(c)).success).toBe(true);
+      expect(ClientSnapshotSchema.safeParse(buyer(c)).success).toBe(true);
     }
   });
 
   it("can bill another of the client's addresses", () => {
-    expect(buyerSnapshot(client(), "ap").address).toEqual({ lines: ["PO Box 9"], country: "GB" });
+    expect(buyer(client(), "ap").address).toEqual({ lines: ["PO Box 9"], country: "GB" });
   });
 
   it("falls back to the first address for an id the client does not have, and to none", () => {
-    expect(buyerSnapshot(client(), "gone").address.lines).toEqual(["1 Main St"]);
-    expect(buyerSnapshot(client({ addresses: [], contacts: [] }))).toEqual({
+    expect(buyer(client(), "gone").address.lines).toEqual(["1 Main St"]);
+    expect(buyer(client({ addresses: [], contacts: [] }))).toEqual({
       clientId: "cli1",
       name: "Acme Industries Ltd",
       address: { lines: [] },
@@ -113,7 +123,7 @@ describe("buyerSnapshot", () => {
 
   it("is detached from the client", () => {
     const c = client();
-    const snapshot = buyerSnapshot(c);
+    const snapshot = buyer(c);
     c.addresses[0]!.address.lines[0] = "2 Side St";
     expect(snapshot.address.lines[0]).toBe("1 Main St");
   });

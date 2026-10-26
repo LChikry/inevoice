@@ -5,7 +5,7 @@ import {
   type Annex,
   type Client,
   type Invoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 
 /**
  * Converting rows written by an earlier build, in place, when the database is

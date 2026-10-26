@@ -1,4 +1,4 @@
-import { annexLetter, BANK_FIELDS, t } from "@invoice-maker/core";
+import { annexLetter, BANK_FIELDS, t } from "@inevoice/core";
 import { bankGrid, color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { AddAffordance, AreaField, TextField } from "./fields";

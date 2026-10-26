@@ -6,7 +6,7 @@ import {
   newId,
   normalizeAcronym,
   type Client,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { saveClient } from "../data";
 
 interface Props {

@@ -1,5 +1,5 @@
 {
-  "name": "@invoice-maker/pdf",
+  "name": "@inevoice/pdf",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -8,8 +8,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@invoice-maker/core": "workspace:*",
-    "@invoice-maker/templates": "workspace:*",
+    "@inevoice/core": "workspace:*",
+    "@inevoice/templates": "workspace:*",
     "@pdf-lib/fontkit": "1.1.1",
     "@react-pdf/renderer": "4.5.1",
     "pdf-lib": "1.17.1",

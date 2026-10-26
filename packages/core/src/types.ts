@@ -16,10 +16,10 @@ export type SlotName = (typeof SLOT_ORDER)[number];
 
 /**
  * Stable variant identifiers. Owned by core rather than by
- * @invoice-maker/templates: these strings are persisted in IndexedDB and in JSON
+ * @inevoice/templates: these strings are persisted in IndexedDB and in JSON
  * exports, so they are part of the data model, and the schema needs the closed
  * set to validate an import. Adding a variant means adding it here first — the
- * two registries in @invoice-maker/templates are typed against this union and
+ * two registries in @inevoice/templates are typed against this union and
  * will fail to compile until they implement it.
  */
 export const VARIANT_IDS = [

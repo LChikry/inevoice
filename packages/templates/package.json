@@ -1,5 +1,5 @@
 {
-  "name": "@invoice-maker/templates",
+  "name": "@inevoice/templates",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -11,7 +11,7 @@
     "./editor.css": "./src/html/editor.css"
   },
   "dependencies": {
-    "@invoice-maker/core": "workspace:*",
+    "@inevoice/core": "workspace:*",
     "@react-pdf/renderer": "4.5.1",
     "react": "19.2.8"
   },

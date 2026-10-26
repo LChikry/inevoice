@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { currencyInfo, formatDate, type Lang } from "@invoice-maker/core";
+import { currencyInfo, formatDate, type Lang } from "@inevoice/core";
 import { color } from "../tokens";
 
 interface BaseProps {

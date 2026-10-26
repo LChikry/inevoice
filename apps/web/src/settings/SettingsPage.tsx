@@ -9,7 +9,7 @@ import {
   type Party,
   type Profile,
   type TermsPreset,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { saveProfile, useProfile } from "../data";
 import { navigate } from "../router";
 

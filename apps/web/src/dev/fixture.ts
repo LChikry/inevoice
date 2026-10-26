@@ -8,7 +8,7 @@ import {
   type Invoice,
   type LineItem,
   type Profile,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { replaceAllData } from "../data";
 import { makePdf, type FixturePage } from "./minimalPdf";
 

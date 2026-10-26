@@ -6,8 +6,8 @@ import {
   type SlotName,
   type Template,
   type VariantId,
-} from "@invoice-maker/core";
-import { VARIANTS_BY_SLOT, VARIANT_LABELS, type EditorApi } from "@invoice-maker/templates";
+} from "@inevoice/core";
+import { VARIANTS_BY_SLOT, VARIANT_LABELS, type EditorApi } from "@inevoice/templates";
 import { deleteTemplate, saveTemplate, useTemplates } from "../data";
 import { useUi } from "../ui/Dialogs";
 

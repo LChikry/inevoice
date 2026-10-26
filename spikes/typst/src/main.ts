@@ -1,4 +1,4 @@
-import { currencyInfo, type Invoice, type LineItem, type Party } from "@invoice-maker/core";
+import { currencyInfo, type Invoice, type LineItem, type Party } from "@inevoice/core";
 import { patchRoot } from "@myriaddreamin/typst.ts/dist/esm/render/svg/patch.mjs";
 import inter400 from "../../../packages/templates/assets/fonts/Inter-400.ttf?url";
 import inter500 from "../../../packages/templates/assets/fonts/Inter-500.ttf?url";

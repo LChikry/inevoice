@@ -6,7 +6,7 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
         "--filter",
-        "@invoice-maker/web",
+        "@inevoice/web",
         "dev",
         "--port",
         "5173",
@@ -19,7 +19,7 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
         "--filter",
-        "@invoice-maker/spike-typst",
+        "@inevoice/spike-typst",
         "dev"
       ],
       "port": 5180

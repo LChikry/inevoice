@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Invoice } from "@invoice-maker/core";
+import type { Invoice } from "@inevoice/core";
 import { countInvoicePages } from "../pdf/pdfJobs";
 
 export interface Pagination {

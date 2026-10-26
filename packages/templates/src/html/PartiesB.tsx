@@ -1,4 +1,4 @@
-import { t, termsPresetLabel, type Party, type TermsPreset } from "@invoice-maker/core";
+import { t, termsPresetLabel, type Party, type TermsPreset } from "@inevoice/core";
 import { color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { ClientLink } from "./ClientLink";

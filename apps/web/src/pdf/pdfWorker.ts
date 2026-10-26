@@ -1,5 +1,5 @@
 import "./workerShim";
-import { exportInvoiceFiles, invoicePageCount } from "@invoice-maker/pdf";
+import { exportInvoiceFiles, invoicePageCount } from "@inevoice/pdf";
 import type { PdfJobs } from "./protocol";
 import type { JobReply, JobRequest } from "./workerClient";
 

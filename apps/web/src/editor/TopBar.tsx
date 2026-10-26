@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { oversizeWarning } from "@invoice-maker/core";
-import type { PdfExportMode } from "@invoice-maker/pdf";
-import type { EditorApi } from "@invoice-maker/templates";
+import { oversizeWarning } from "@inevoice/core";
+import type { PdfExportMode } from "@inevoice/pdf";
+import type { EditorApi } from "@inevoice/templates";
 import { deleteInvoice, exportInvoiceJSON, flushInvoice, useSaveStatus } from "../data";
 import { navigate } from "../router";
 import { useUi } from "../ui/Dialogs";

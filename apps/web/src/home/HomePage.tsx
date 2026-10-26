@@ -6,7 +6,7 @@ import {
   oversizeWarning,
   type Client,
   type Invoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import {
   countClientInvoices,
   createInvoice,

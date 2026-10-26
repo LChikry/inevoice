@@ -8,7 +8,7 @@ import {
   SCHEMA_VERSION,
   type Client,
   type Invoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { DexieAdapter } from "./dexie";
 import {
   splitAnnexBytes,

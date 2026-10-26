@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
-import type { SaveState } from "@invoice-maker/storage";
+import type { AnnexBytes, Client, Invoice, Profile, Template } from "@inevoice/core";
+import type { SaveState } from "@inevoice/storage";
 import { invoiceSaver, loadAnnexBytes } from "./invoiceSaver";
 import { keys } from "./keys";
 import { storage } from "./storage";

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
 import { expect, it } from "vitest";
-import type { Invoice } from "@invoice-maker/core";
+import type { Invoice } from "@inevoice/core";
 import { lodzInvoice } from "../src/fixture";
 import { invoiceView } from "../src/view";
 

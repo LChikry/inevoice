@@ -1,4 +1,4 @@
-import { newAnnex, newInvoice, type Invoice, type LineItem, type Profile } from "@invoice-maker/core";
+import { newAnnex, newInvoice, type Invoice, type LineItem, type Profile } from "@inevoice/core";
 
 /**
  * LS-001 as `apps/web/src/dev/fixture.ts` builds it: 26 lines, a 7.5 %

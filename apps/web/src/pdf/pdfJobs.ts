@@ -1,5 +1,5 @@
-import type { Invoice, PortableInvoice } from "@invoice-maker/core";
-import type { ExportedFile, PdfExportMode } from "@invoice-maker/pdf";
+import type { Invoice, PortableInvoice } from "@inevoice/core";
+import type { ExportedFile, PdfExportMode } from "@inevoice/pdf";
 import { latestOnly } from "./latestOnly";
 import type { PdfJobs } from "./protocol";
 import { createWorkerClient } from "./workerClient";

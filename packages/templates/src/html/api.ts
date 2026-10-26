@@ -8,7 +8,7 @@ import type {
   Party,
   Patch,
   TermsChoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import type { ComponentType } from "react";
 
 /**

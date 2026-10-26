@@ -1,4 +1,4 @@
-import type { AnnexBytes, Client, Invoice, Profile, Template } from "@invoice-maker/core";
+import type { AnnexBytes, Client, Invoice, Profile, Template } from "@inevoice/core";
 
 /**
  * The only storage surface apps may touch. Implementations: Dexie/IndexedDB

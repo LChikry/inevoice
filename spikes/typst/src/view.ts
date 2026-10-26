@@ -12,7 +12,7 @@ import {
   termsPresetLabel,
   type Invoice,
   type Party,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 
 /**
  * The invoice as the Typst template reads it: every string already formatted

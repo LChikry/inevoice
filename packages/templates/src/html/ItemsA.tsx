@@ -1,4 +1,4 @@
-import { citedLetters, formatMoney, lineAmount, t } from "@invoice-maker/core";
+import { citedLetters, formatMoney, lineAmount, t } from "@inevoice/core";
 import { color, font, itemsTable, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { CitationPicker } from "./CitationPicker";

@@ -5,7 +5,7 @@ import {
   type Invoice,
   type LineItem,
   type Profile,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { renderInvoicePdf } from "./index";
 
 /**

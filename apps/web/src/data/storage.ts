@@ -1,3 +1,3 @@
-import { DexieAdapter, type StorageAdapter } from "@invoice-maker/storage";
+import { DexieAdapter, type StorageAdapter } from "@inevoice/storage";
 
 export const storage: StorageAdapter = new DexieAdapter();

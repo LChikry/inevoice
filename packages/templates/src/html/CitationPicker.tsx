@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { annexLetter } from "@invoice-maker/core";
+import { annexLetter } from "@inevoice/core";
 import type { EditorApi } from "./api";
 
 /** Small "cite" affordance opening a multi-select of the invoice's annexes. */

@@ -17,8 +17,8 @@ import {
   type Invoice,
   type Party,
   type TermsChoice,
-} from "@invoice-maker/core";
-import type { EditorApi } from "@invoice-maker/templates";
+} from "@inevoice/core";
+import type { EditorApi } from "@inevoice/templates";
 import {
   flushInvoice,
   nextNumberFor,

@@ -3,7 +3,7 @@ import {
   CURRENCIES,
   PINNED_CURRENCIES,
   currencyDisplayName,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 
 interface Props {
   value: string;

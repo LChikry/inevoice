@@ -1,11 +1,11 @@
 {
-  "name": "invoice-maker",
+  "name": "inevoice",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @invoice-maker/web dev",
-    "build": "pnpm --filter @invoice-maker/web build",
+    "dev": "pnpm --filter @inevoice/web dev",
+    "build": "pnpm --filter @inevoice/web build",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p apps/web && pnpm -r --parallel exec tsc --noEmit"

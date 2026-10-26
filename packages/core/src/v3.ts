@@ -1,5 +1,5 @@
 // The v3 data model — record, design references, assets, the issued record and
-// the operation log's shape — reachable as `@invoice-maker/core/v3`.
+// the operation log's shape — reachable as `@inevoice/core/v3`.
 //
 // A separate entry, not part of the root export, because v2 is still the model
 // the running app uses and both define `Client`, `ClientSchema`,

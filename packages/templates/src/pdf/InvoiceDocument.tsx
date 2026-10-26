@@ -5,7 +5,7 @@ import {
   showTaxColumn,
   SLOT_ORDER,
   type Invoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import type { VariantRegistry } from "../variantSpec";
 import { color, font, page } from "../tokens";
 import { PdfFooterA } from "./FooterA";

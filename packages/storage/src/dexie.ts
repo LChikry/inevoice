@@ -6,7 +6,7 @@ import {
   type Invoice,
   type Profile,
   type Template,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { planAnnexBytes, type StorageAdapter } from "./adapter";
 import {
   splitAnnexBytes,

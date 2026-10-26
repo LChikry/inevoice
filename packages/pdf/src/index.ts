@@ -3,8 +3,8 @@
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
 import { PDFDocument } from "pdf-lib";
 import { createElement, type ReactElement } from "react";
-import { annexLabel, type Invoice, type PortableInvoice } from "@invoice-maker/core";
-import { InvoiceDocument, registerFonts } from "@invoice-maker/templates/pdf";
+import { annexLabel, type Invoice, type PortableInvoice } from "@inevoice/core";
+import { InvoiceDocument, registerFonts } from "@inevoice/templates/pdf";
 import { annexBundle, mergeWithAnnexes, type AnnexDocument } from "./merge";
 
 export { mergeWithAnnexes, annexBundle, type AnnexDocument } from "./merge";

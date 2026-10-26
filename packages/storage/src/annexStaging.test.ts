@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newInvoice, type Annex, type AnnexBytes, type Invoice } from "@invoice-maker/core";
+import { newInvoice, type Annex, type AnnexBytes, type Invoice } from "@inevoice/core";
 import { createAnnexStaging } from "./annexStaging";
 
 const INVOICE = newInvoice();

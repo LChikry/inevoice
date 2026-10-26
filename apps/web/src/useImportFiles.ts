@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { mergeImportReports, summarizeImport, type ImportReport } from "@invoice-maker/core";
+import { mergeImportReports, summarizeImport, type ImportReport } from "@inevoice/core";
 import { importBackup } from "./data";
 import { useUi } from "./ui/Dialogs";
 

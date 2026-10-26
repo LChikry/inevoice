@@ -1,4 +1,4 @@
-import { t, type Party } from "@invoice-maker/core";
+import { t, type Party } from "@inevoice/core";
 import { color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { AddAffordance, AreaField, TextField } from "./fields";

@@ -1,4 +1,4 @@
-import { t, type Party } from "@invoice-maker/core";
+import { t, type Party } from "@inevoice/core";
 import { font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { ClientLink } from "./ClientLink";

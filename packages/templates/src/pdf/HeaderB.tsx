@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { t } from "@invoice-maker/core";
+import { t } from "@inevoice/core";
 import { color, font, space } from "../tokens";
 import type { PdfCtx } from "./common";
 

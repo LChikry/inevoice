@@ -1,4 +1,4 @@
-import type { SlotName, VariantId } from "@invoice-maker/core";
+import type { SlotName, VariantId } from "@inevoice/core";
 import type { VariantRegistry } from "../variantSpec";
 import type { HtmlVariant } from "./api";
 import { FooterA } from "./FooterA";

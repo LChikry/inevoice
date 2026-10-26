@@ -1,4 +1,4 @@
-import type { ImportPlan, ImportReport } from "@invoice-maker/core";
+import type { ImportPlan, ImportReport } from "@inevoice/core";
 import { storage } from "./storage";
 
 export interface ApplyOptions {

@@ -1,6 +1,6 @@
 import { Text, View } from "@react-pdf/renderer";
 import type { Style } from "@react-pdf/types";
-import type { Invoice, InvoiceTotals } from "@invoice-maker/core";
+import type { Invoice, InvoiceTotals } from "@inevoice/core";
 import type { ComponentType } from "react";
 import { color, font, rule } from "../tokens";
 

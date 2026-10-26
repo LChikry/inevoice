@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { formatDate, t, termsPresetLabel } from "@invoice-maker/core";
+import { formatDate, t, termsPresetLabel } from "@inevoice/core";
 import { font } from "../tokens";
 import { PdfMicro, type PdfCtx } from "./common";
 

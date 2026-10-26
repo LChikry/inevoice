@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { annexLetter, BANK_FIELDS, t } from "@invoice-maker/core";
+import { annexLetter, BANK_FIELDS, t } from "@inevoice/core";
 import { bankGrid, color, font, space } from "../tokens";
 import { PdfMicro, hairlineTop, type PdfCtx } from "./common";
 

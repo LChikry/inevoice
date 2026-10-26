@@ -8,7 +8,7 @@ import {
   type Client,
   type Invoice,
   type Template,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { MissingAnnexBytesError, type StorageAdapter } from "./adapter";
 import { DexieAdapter } from "./dexie";
 import { InMemoryAdapter } from "./memory";

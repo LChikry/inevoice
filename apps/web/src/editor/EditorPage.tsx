@@ -1,5 +1,5 @@
-import { DEFAULT_SLOTS, SLOT_ORDER } from "@invoice-maker/core";
-import { htmlVariants, tokens } from "@invoice-maker/templates";
+import { DEFAULT_SLOTS, SLOT_ORDER } from "@inevoice/core";
+import { htmlVariants, tokens } from "@inevoice/templates";
 import { navigate } from "../router";
 import { AnnexPanel } from "./AnnexPanel";
 import { TopBar } from "./TopBar";

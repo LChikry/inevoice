@@ -1,5 +1,5 @@
 import { Text, View } from "@react-pdf/renderer";
-import { citedLetters, formatMoney, formatMoneyPlain, lineAmount, t } from "@invoice-maker/core";
+import { citedLetters, formatMoney, formatMoneyPlain, lineAmount, t } from "@inevoice/core";
 import { color, font, itemsTable, space } from "../tokens";
 import { PdfMicro, hairlineBottom, hairlineTop, type PdfCtx } from "./common";
 

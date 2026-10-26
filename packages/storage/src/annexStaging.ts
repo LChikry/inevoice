@@ -1,4 +1,4 @@
-import type { AnnexBytes, Invoice } from "@invoice-maker/core";
+import type { AnnexBytes, Invoice } from "@inevoice/core";
 
 /**
  * Where a newly attached annex's bytes wait for the save that first lists it.

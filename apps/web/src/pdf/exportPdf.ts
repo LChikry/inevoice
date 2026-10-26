@@ -1,5 +1,5 @@
-import type { PdfExportMode } from "@invoice-maker/pdf";
-import type { Invoice } from "@invoice-maker/core";
+import type { PdfExportMode } from "@inevoice/pdf";
+import type { Invoice } from "@inevoice/core";
 import { downloadAllBytes, loadAnnexBytes } from "../data";
 import { renderExport } from "./pdfJobs";
 

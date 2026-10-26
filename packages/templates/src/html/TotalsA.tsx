@@ -1,4 +1,4 @@
-import { formatMoney, t } from "@invoice-maker/core";
+import { formatMoney, t } from "@inevoice/core";
 import { color, font, space } from "../tokens";
 import type { EditorApi } from "./api";
 import { AddAffordance, MoneyField, NumField } from "./fields";

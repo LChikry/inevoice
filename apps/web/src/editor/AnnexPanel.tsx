@@ -4,8 +4,8 @@ import {
   base64Size,
   oversizeWarning,
   type AnnexBytes,
-} from "@invoice-maker/core";
-import type { EditorApi } from "@invoice-maker/templates";
+} from "@inevoice/core";
+import type { EditorApi } from "@inevoice/templates";
 import { useAnnexBytes } from "../data";
 import { useUi } from "../ui/Dialogs";
 import { firstPageThumbnail } from "./thumbnail";

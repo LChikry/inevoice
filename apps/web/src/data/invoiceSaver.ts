@@ -1,5 +1,5 @@
-import type { Invoice } from "@invoice-maker/core";
-import { createAnnexStaging, createAutosaver } from "@invoice-maker/storage";
+import type { Invoice } from "@inevoice/core";
+import { createAnnexStaging, createAutosaver } from "@inevoice/storage";
 import { queryClient } from "./client";
 import { keys } from "./keys";
 import { storage } from "./storage";

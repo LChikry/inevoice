@@ -16,7 +16,7 @@ import {
   type PortableInvoice,
   type Profile,
   type Template,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import { applyImportPlan, type ApplyOptions } from "./applier";
 import { queryClient } from "./client";
 import { downloadText } from "./download";

@@ -1,5 +1,5 @@
-import type { Invoice, PortableInvoice } from "@invoice-maker/core";
-import type { ExportedFile, PdfExportMode } from "@invoice-maker/pdf";
+import type { Invoice, PortableInvoice } from "@inevoice/core";
+import type { ExportedFile, PdfExportMode } from "@inevoice/pdf";
 
 /**
  * What the PDF worker can be asked to do. Types only — importing this pulls

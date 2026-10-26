@@ -1,5 +1,5 @@
 {
-  "name": "@invoice-maker/web",
+  "name": "@inevoice/web",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -10,10 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@invoice-maker/core": "workspace:*",
-    "@invoice-maker/pdf": "workspace:*",
-    "@invoice-maker/storage": "workspace:*",
-    "@invoice-maker/templates": "workspace:*",
+    "@inevoice/core": "workspace:*",
+    "@inevoice/pdf": "workspace:*",
+    "@inevoice/storage": "workspace:*",
+    "@inevoice/templates": "workspace:*",
     "@tanstack/react-query": "5.101.4",
     "immer": "11.1.15",
     "pdfjs-dist": "6.1.200",

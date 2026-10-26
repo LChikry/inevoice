@@ -11,7 +11,7 @@ import {
   type Invoice,
   type LineItem,
   type PortableInvoice,
-} from "@invoice-maker/core";
+} from "@inevoice/core";
 import {
   exportInvoiceFiles,
   invoicePageCount,

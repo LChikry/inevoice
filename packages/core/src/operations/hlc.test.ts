@@ -221,6 +221,20 @@ describe("the clock cannot stop or be pulled away (R6)", () => {
     expect(endOfTime.ok).toBe(false);
   });
 
+  it("says what a refusal means: fixing the fast clock now does not bring its stamps back (S4)", () => {
+    // Device B ran a year fast, edited, then had its clock set right: its HLC
+    // stays a year ahead, so A keeps refusing B's changes whatever the clocks
+    // now say. The reason must not promise that setting a clock right helps.
+    let b = tickHlc({ ms: now - 1000, counter: 0 }, now + 365 * 24 * hour);
+    b = tickHlc(b, now + 60_000);
+    const r = receiveHlc({ ms: now, counter: 0 }, b, now + 30 * 24 * hour);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).not.toMatch(/one of the two clocks is wrong/);
+    expect(r.reason).toMatch(/more than an hour ahead/);
+    expect(r.reason).toMatch(/does not bring/);
+  });
+
   it("accepts a remote clock exactly at the allowed drift", () => {
     const r = receiveHlc({ ms: now, counter: 0 }, { ms: now + MAX_DRIFT_MS, counter: 3 }, now);
     expect(r).toEqual({ ok: true, clock: { ms: now + MAX_DRIFT_MS, counter: 4 } });

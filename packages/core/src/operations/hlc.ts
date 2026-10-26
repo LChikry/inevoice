@@ -43,11 +43,15 @@ export const MAX_HLC_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
  * a remote clock a year fast would stamp every later local edit a year in
  * the future, and each would win every last-writer-wins conflict for that
  * year. Such a remote is **refused**, not clamped: clamping would accept the
- * operation under a stamp it never had. The sync layer surfaces the refusal
- * ("this device's clock and the other's differ by more than an hour") so the
- * user can fix the wrong one. An hour is far wider than the error of any
- * device that sets its clock from the network, and narrow enough that a
- * stamp from the future can win a conflict for at most an hour.
+ * operation under a stamp it never had. An hour is far wider than the error
+ * of any device that sets its clock from the network, and narrow enough that
+ * a stamp from the future can win a conflict for at most an hour.
+ *
+ * A refusal is not cured by setting a clock right. A device whose wall clock
+ * once ran fast keeps its HLC where the fast clock took it — a logical clock
+ * never goes back — so its changes stay ahead, and stay refused, until its
+ * real time catches up. Recovering them (accepting on the user's
+ * confirmation, or re-stamping them) is the sync layer's job (task M4).
  */
 export const MAX_DRIFT_MS = 60 * 60 * 1000;
 
@@ -128,8 +132,10 @@ export function receiveHlc(
     return {
       ok: false,
       reason:
-        "The other device's clock is more than an hour ahead of this one's; " +
-        "one of the two clocks is wrong.",
+        "This change is stamped more than an hour ahead of this device's clock: " +
+        "the device that made it had a clock running fast. Setting that clock " +
+        "right now does not bring its stamps back, so the change has to be " +
+        "confirmed or re-stamped before it is applied.",
     };
   }
   const r: Hlc = remote;

@@ -510,6 +510,14 @@ ever lost; tabs that cannot collide.
   both ends.
 - `apps/web/src/data/` keeps its domain-shaped hooks but subscribes to the
   engine; TanStack Query is removed.
+- **Clocks that ran ahead** (from M1). `receiveHlc` refuses a change stamped
+  more than an hour ahead of this device's clock, and setting the fast
+  device's clock right does not cure it: its HLC never goes back, so its
+  changes stay ahead until its real time catches up. Give such changes a
+  recovery path — accept on the user's confirmation, or re-stamp them — and
+  run records' `lastChange` stamps through the same drift rule as operations:
+  a schema-valid stamp in the year 9999 would otherwise win every
+  last-writer-wins comparison forever.
 **Done when.** In the browser pane: edits survive killing the tab immediately
 after typing; Ctrl/Cmd+Z undoes an edit, a line deletion and a client link, and
 Shift+Ctrl/Cmd+Z redoes them; two tabs show each other's edits within a frame

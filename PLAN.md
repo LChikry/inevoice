@@ -527,13 +527,26 @@ reused, and numbering splits by client.
   same changeset, and a second number or sequence with `unique`, naming the
   document that has it — retry on that. It parses issued records but never
   compares their totals with `computeTotals`: calling `freezeIssuedRecord`
-  is issuing's. Since decision 20, what issue must check also includes the
-  business's numbering code (absent on a converted business), legal name
-  and country, and `BankAccountSchema` for the account a document prints. A
-  document's `provenance.number` (a v2 number) is never a v3 number: never
-  allocate from it or compare with it. A converted v2 invoice whose
-  provenance says `final` was sent under its v2 number: issuing it gives
-  it a new one, which the user must be told before confirming.
+  is issuing's, and a test must show issue calls it — `parseIssuedRecord`
+  brands a record too, so a record made that way would also be accepted.
+  Since decision 20, the checks the model no longer makes are issue's:
+  - the business's numbering code (absent on a converted business), its
+    legal name and the parties' countries;
+  - `BankAccountSchema` for the account a document prints (a converted
+    business's accounts are as typed: an IBAN with spaces);
+  - the form of the seller's and buyer's emails where they are printed or
+    exchanged — as a warning the user can override, since v2 kept any
+    text there;
+  - **lines converted from v2 at 0% carry category `Z`** (the conversion's
+    choice: it claims only the rate v2 printed). Issue asks the user to
+    confirm `Z`, or pick the category that applies (exempt, reverse
+    charge…), for every such line of a document with `provenance`.
+  The number of address lines is not issue's: an export folds the lines
+  past its format's limit (C2). A document's `provenance.number` (a v2
+  number) is never a v3 number: never allocate from it or compare with it.
+  A converted v2 invoice whose provenance says `final` was sent under its
+  v2 number: issuing it gives it a new one, which the user must be told
+  before confirming.
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage
 rejects the second, the engine retries with the next number), fiscal-year
 rollover, the 16-character limit, credit notes. In the running app (after PV3,
@@ -630,9 +643,18 @@ ever lost; tabs that cannot collide.
   say so, or lock it out. The change feed is per adapter instance: other
   tabs need the engine's own channel (one engine per origin). The port
   replaces a record on put: last-writer-wins is the engine's to apply
-  before writing. Use the port's `deviceId()` for clock stamps. Inside a
-  Dexie transaction, read and write through the transaction (`tx.table`),
-  never the database (`v3/database.ts` says why).
+  before writing. Changesets applied through one adapter commit in call
+  order, so the engine need not wait for one `apply` before the next; two
+  tabs have no such order — one engine per origin gives it. The open calls
+  `onBlocked` while another connection holds the database, for Q0's move
+  and for the v4 → v5 upgrade alike (a tab of today's build that does not
+  let go): show Q0's "Waiting for another tab" screen for both; the open
+  goes on by itself. A converted invoice may name a client that is not
+  there (not converted, or never in the v2 data): group it as the buyer it
+  names, not under a missing client. Use the port's `deviceId()` for clock
+  stamps. Inside a Dexie transaction, read and write through the
+  transaction (`tx.table`), never the database (`v3/database.ts` says why;
+  the type now refuses it).
 **Done when.** In the browser pane: edits survive killing the tab immediately
 after typing; Ctrl/Cmd+Z undoes an edit, a line deletion and a client link, and
 Shift+Ctrl/Cmd+Z redoes them; two tabs show each other's edits within a frame
@@ -673,7 +695,16 @@ string in memory — large backups can crash on V8's string size limit.
   or keep both. It is also the way out of a migration whose `v2Changed` is
   set (v2 rows saved after the conversion): import those rows, matching by
   id what the migration already converted rather than duplicating it.
-  Template presets still have no v3 home.
+  Template presets still have no v3 home. The port hashes a changeset's
+  assets one at a time, but reads each whole to hash it (Web Crypto has no
+  incremental digest): flat memory for a 200 MB backup holding one large
+  asset needs an incremental SHA-256 here.
+  **Before any task drops the v2 tables** (and Q0's move with them): three
+  kinds of data live only there — the rows the conversion skipped (its
+  report lists them), the rows a v2 build saved after it (`v2Changed`), and
+  the template presets. Each is carried first (this importer, P1's saved
+  designs) or the user resolves it in the app; dropping the tables before
+  deletes the only copy, silently.
 **Done when.** A 200 MB backup exports and re-imports with flat memory (measure
 heap before/after); round-trip tests pass; the owner's current backup imports
 with a report. Verified through the UI in the browser pane.
@@ -1091,6 +1122,11 @@ Factur-X/ZUGFeRD (EN 16931 profile) with the Factur-X XMP extension schema;
 validate with veraPDF and a Factur-X validator (e.g. Mustang). On the web this
 needs the typst.ts `pdfStandard` option (P3). Verify France's and Germany's
 current requirements from official sources before starting.
+*From M3 (decision 20):* an address holds as many lines as were typed;
+EN 16931 has three street lines (BT-35, BT-36, BT-162): fold the rest into
+the third, and say so on export. A converted address is all lines — no
+city, postcode or country split out — which issuing under EN 16931 asks
+the user to complete.
 **Open question from M1:** BR-CO-17 rounds each VAT category's tax once, from
 its taxable amount, while the totals (`CONTEXT.md` › *Totals*, kept from v2)
 round each line's tax; the VAT breakdown can differ from the line taxes by a
@@ -1129,8 +1165,9 @@ measured, what could not be verified, follow-ups.
   *Conversion decisions* (each at its site in `fromV2/convert.ts`, and in
   the report's `rules`): v2 invoices become drafts with `provenance`
   `{ from: "v2", number?, status }`; `paid` becomes one payment dated the
-  day the invoice was last saved (UTC), the last day it can have been
-  entered; tax rates become `S` above 0% and `Z` at 0% (`Z` says only the
+  day the invoice was last saved, the last day it can have been entered
+  (since round 1: in the device's time zone, and never before the issue
+  date); tax rates become `S` above 0% and `Z` at 0% (`Z` says only the
   rate v2 printed; exempt, reverse charge and out of scope each claim a
   reason v2 never kept); lines get unit `C62`; slots become one of four
   design ids (P1's text); annexes become `application/pdf` assets by
@@ -1182,19 +1219,27 @@ measured, what could not be verified, follow-ups.
   invoices of 26 lines with their annexes: 197 ms. A later open of that
   converted library, the v2 rows fingerprinted for `v2Changed`: 16.6 ms
   (the worked example: 1.6 ms). Mutations (each run
-  against the v3 storage and conversion tests): 41 of 43 fail at least one
-  test — schemas, issued immutability, issue with its record, uniqueness
-  (rules, IndexedDB's indexes and the memory adapter's own), assets
-  referenced and verified, the amount bound (with stored payments, on a
-  document's own put), tombstones only, append-only operations, assets in
-  use, duplicate writes, the memory queue, issued records parsed on read,
-  tombstoned drafts out of lists, one transaction per changeset and per
-  migration write, the migration's re-checks (record, v3 records, v2 rows)
-  and its record written with the records, and the conversion's rules.
-  Two survive, equivalent in their end state: the migration's first look
+  against the v3 storage and conversion tests): of the implementer's 43, 41
+  failed at least one test — schemas, issued immutability, an issued
+  document without its record, uniqueness (rules, IndexedDB's indexes and
+  the memory adapter's own), annex and issued-record assets referenced,
+  bytes verified, the amount bound (with stored payments, on a document's
+  own put), tombstones only, append-only operations, an asset a document
+  names in use, duplicate writes, the memory queue, issued records parsed
+  on read, tombstoned drafts out of lists, one transaction per changeset
+  and per migration write, the migration's re-checks (record, v3 records,
+  v2 rows) and its record written with the records, the conversion's rules.
+  Two survived, equivalent in their end state: the migration's first look
   for v3 records (its write refuses the same; the look saves hashing), and
   the conversion's per-invoice dedupe of assets (the output is keyed by
-  hash as well).
+  hash as well). *Corrected in review round 1:* that list claimed more than
+  the tests held. The review's own 23 mutations found seven that no test
+  failed — a payment moved off a document still counted there (R1) or its
+  old document not checked (R2), an issued record's fonts not counted as
+  using their assets (R3), an issued record accepted beside its document
+  put as a draft (R4), the operations' range end made inclusive (R9), an
+  invalid client link kept (R11), and the call-order defect (R20; round 1's
+  K1). Each but R9 now fails a test (below); R9 is equivalent.
   *Not verified.* No browser: everything ran on fake-indexeddb in Node.
   Real IndexedDB's Blob storage, durability and transaction timing, and
   Dexie's zone tracking in a browser, are argued, not observed; no 4×
@@ -1208,6 +1253,58 @@ measured, what could not be verified, follow-ups.
   20. P1: the four design ids. DT2: the contract suite and `planChangeset`.
   The task that drops the v2 tables also retires Q0's move and
   `migrated:v2`'s `v2Changed` check (README invariants 19, 23).
+  *Review round 1 (same day).* An independent review confirmed the
+  migration lossless on the worked example as the app saves it, exactly
+  once across concurrent tabs, safe at every failure point, the v2 tables
+  never written, and the transaction fix good past 3,000 writes; it found
+  two major defects and several smaller items, all fixed with a test that
+  failed first, or that the review's mutation fails. K1 (major): an asset's
+  bytes were hashed before its changeset joined the line, so a later
+  changeset with nothing to hash committed first and an older edit
+  overwrote a newer one; each adapter now lines changesets up from the
+  call, hashing included (one asset at a time), and `apply`'s doc states
+  the order. K2 (major): tests for an issued record's PDF and fonts in use,
+  and for an issued record beside its document put as a draft. K3: the
+  adapter's own v4 → v5 upgrade, blocked by another connection, now calls
+  `onBlocked` (on the event, or after the deadline when none comes), not
+  only Q0's move. K4: a client link to a client not converted, or not in
+  the v2 data, is kept and noted; one v3 cannot use is dropped and noted.
+  K5: each check decision 20 moved has its task — M2 (numbering code,
+  names, countries, the printed account, email form, and confirming `Z`
+  on converted 0% lines), C2 (address lines past three). K6: README
+  invariant 23 and M5's text say what lives only in the v2 tables
+  (skipped rows, rows saved after the conversion, template presets) and
+  must be carried before they are dropped. K7: unknown keys at every depth
+  (`from.vat`, `items.0.unit`, `footer.bank.label`…) and terms holding
+  both a preset and text, or neither, are noted. K8: the profile is read
+  part by part, so one bad part (`defaultTerms: {}`) no longer empties the
+  business; invoices' parties, footer and terms likewise. K9: a payment is
+  dated the later of the issue date and the day the invoice was last
+  saved, in the time zone the conversion is given (the migration passes
+  the device's), else UTC, as its note says. Nits: an annex left out says
+  which letters move up; a second row with an id seen already is
+  reported, the first kept; `Scope` is Dexie's `Transaction`, so reading
+  through the database inside a transaction does not compile; the
+  conversion's properties run over libraries the v2 schemas accept, with
+  an oracle (invoices v3 certainly holds are all made); the migration's
+  worked example is made with `newInvoice`/`newAnnex` and saved through
+  today's `DexieAdapter`; `rules.ts` says why a document may name a
+  missing business or client and a payment may be on a tombstoned draft
+  (sync delivers them in any order).
+  *Found in the round.* Rewriting the readers declared the parts read on
+  their own `z.unknown()`, which zod 4 makes a required key, so every
+  invoice with no terms would have been skipped; the review's probes
+  caught it before it was committed, and the oracle property now fails on
+  it. The K3 fix first exported two names from `dexie.ts`, which changed
+  the main bundle (`index-OKUg4CTe.js`, 10 bytes smaller) in commit
+  fbf813d; the next commit restored `dexie.ts` exactly.
+  *Measured.* Gate green: 46 test files, 743 tests. Main bundle
+  `index-D1mY0czG.js` 505.89 kB / 153.97 kB gzip, unchanged (except at
+  fbf813d). The review's R1, R2, R3, R3b (an issued record's PDF not
+  counted as a use), R4, R11 and R20 (re-expressed as its inverse — the
+  hashing moved back ahead of the line — in each adapter) each fail a test
+  now. Timings were not re-measured: the changes are to ordering and
+  reading, not to the paths measured above.
 
 - **2026-10-26 — Q0, rename to Inevoice.** Packages `@invoice-maker/*` →
   `@inevoice/*` and the root `invoice-maker` → `inevoice`, with every import,

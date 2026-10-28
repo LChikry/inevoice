@@ -221,17 +221,22 @@ In the code since M3; nothing in the app imports it yet.
     (`tx.table`), never the database (`db.table`). Dexie follows the current
     transaction across `await`s for only 100 microtask hops with no Dexie
     promise among them; the rules await many, and past that a call on `db`
-    runs outside the transaction, which then commits early. It compiles and
-    passes small tests: the contract suite's run of 250 clients is what
-    catches it.
+    runs outside the transaction, which then commits early. It passes small
+    tests: the contract suite's run of 250 clients is what catches it, and
+    the reads and writes the rules and the migration make take a
+    `Transaction` (`Scope`), so passing the database does not compile.
 23. **`migrated:v2` in `v3_meta` is the only proof the v2 tables were
     converted.** It is written in the transaction that writes the converted
     records, with the report and a fingerprint of the rows converted; a
     database with it is never converted again, one with v3 records and no
     record is never converted into. Deleting it, with the v3 records, is how
     a conversion is redone. A later open compares the fingerprint and
-    reports `v2Changed` when a v2 build saved since. The task that drops the
-    v2 tables drops this check, and Q0's move, with them.
+    reports `v2Changed` when a v2 build saved since. **The v2 tables are
+    the only copy of three things**: the rows the conversion skipped (the
+    report lists them), the rows a v2 build saved after it (`v2Changed`),
+    and the template presets. No task may drop the tables before each is
+    carried into v3 (M5's importer, P1's saved designs) or resolved by the
+    user; that task then drops this check, and Q0's move, with them.
 
 ## Testing
 

@@ -2,7 +2,7 @@ import type Dexie from "dexie";
 import { convertV2, type AnnexFile, type MigrationReport } from "@inevoice/core/from-v2";
 import { assetHash, type Id } from "@inevoice/core/v3";
 import { fingerprint, type DatabaseRows } from "../migrations";
-import { META_STORE, STORES, storedIn, V3_STORES, writePlan } from "./database";
+import { META_STORE, STORES, storedIn, V3_STORES, writePlan, type Scope } from "./database";
 import type { Write } from "./port";
 import { planChangeset, type Hashes } from "./rules";
 
@@ -112,15 +112,15 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     // 1. Read.
     const seen = await guarded(() =>
-      db.transaction("r", tables, async () => {
-        const record = await recordIn(db);
+      db.transaction("r", tables, async (tx) => {
+        const record = await recordIn(tx);
         if (record) {
           // Read only to compare: a fingerprint, never a conversion.
-          const v2Changed = fingerprint(await readRows(db, v2Tables)) !== record.fingerprint;
+          const v2Changed = fingerprint(await readRows(tx, v2Tables)) !== record.fingerprint;
           return { state: "done" as const, report: record.report, v2Changed };
         }
-        if (await occupied(db)) return { state: "refused" as const, reason: OCCUPIED };
-        return { state: "read" as const, rows: await readRows(db, v2Tables) };
+        if (await occupied(tx)) return { state: "refused" as const, reason: OCCUPIED };
+        return { state: "read" as const, rows: await readRows(tx, v2Tables) };
       }),
     );
     if (seen.state !== "read") return seen;
@@ -154,21 +154,21 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
 
     // 3. Write, if nothing changed meanwhile.
     const written = await guarded(() =>
-      db.transaction("rw", tables, async () => {
-        const record = await recordIn(db);
+      db.transaction("rw", tables, async (tx) => {
+        const record = await recordIn(tx);
         // Another tab converted these same rows first (or rows it read: the
         // next open compares them).
         if (record) return { state: "done" as const, report: record.report, v2Changed: false };
-        if (await occupied(db)) return { state: "refused" as const, reason: OCCUPIED };
-        if (fingerprint(await readRows(db, v2Tables)) !== prepared.print) return { state: "changed" as const };
-        const plan = await planChangeset({ writes: prepared.writes }, storedIn(db), prepared.hashes);
-        await writePlan(db, plan);
+        if (await occupied(tx)) return { state: "refused" as const, reason: OCCUPIED };
+        if (fingerprint(await readRows(tx, v2Tables)) !== prepared.print) return { state: "changed" as const };
+        const plan = await planChangeset({ writes: prepared.writes }, storedIn(tx), prepared.hashes);
+        await writePlan(tx, plan);
         const stored: MigrationRecord = {
           report: prepared.report,
           fingerprint: prepared.print,
           convertedAt: new Date().toISOString(),
         };
-        await db.table(META_STORE).put({ key: MIGRATION_KEY, value: stored });
+        await tx.table(META_STORE).put({ key: MIGRATION_KEY, value: stored });
         return { state: "converted" as const, report: prepared.report };
       }),
     );
@@ -188,12 +188,12 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function recordIn(db: Dexie): Promise<MigrationRecord | undefined> {
+async function recordIn(db: Scope): Promise<MigrationRecord | undefined> {
   const row = (await db.table(META_STORE).get(MIGRATION_KEY)) as { value: MigrationRecord } | undefined;
   return row?.value;
 }
 
-async function occupied(db: Dexie): Promise<boolean> {
+async function occupied(db: Scope): Promise<boolean> {
   for (const store of Object.values(STORES)) {
     if ((await db.table(store).count()) > 0) return true;
   }
@@ -201,7 +201,7 @@ async function occupied(db: Dexie): Promise<boolean> {
 }
 
 /** Every row of `tables`, each in primary-key order: what the fingerprint compares. */
-async function readRows(db: Dexie, tables: readonly string[]): Promise<Record<string, unknown[]>> {
+async function readRows(db: Scope, tables: readonly string[]): Promise<Record<string, unknown[]>> {
   const rows: Record<string, unknown[]> = {};
   for (const table of tables) rows[table] = await db.table(table).toArray();
   return rows satisfies DatabaseRows;

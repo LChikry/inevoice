@@ -306,6 +306,40 @@ describe("opening a database written by today's build", () => {
   });
 });
 
+describe("a library the size of a real one", () => {
+  // 150 copies of LS-001, each paid and with its two annexes: the migration
+  // writes every document, then every payment, in one transaction — the
+  // shape that once made the IndexedDB adapter's transaction commit early.
+  it("converts whole in one open", { timeout: 60000 }, async () => {
+    const name = fresh();
+    const rows = fixture();
+    const [ls001] = rows.invoices;
+    const copies = Array.from({ length: 150 }, (_, i) => ({ ...ls001!, id: `inv-copy-${i}`, number: `LS-${100 + i}` }));
+    await seedV4(name, {
+      ...rows,
+      invoices: [...rows.invoices, ...copies],
+      annexBlobs: [
+        ...rows.annexBlobs,
+        ...copies.flatMap((c, i) => [
+          { invoiceId: c.id, annexId: "survey", data: pdf(i % 7, 1) },
+          { invoiceId: c.id, annexId: "timesheet", data: pdf(i % 7, 2) },
+        ]),
+      ],
+    });
+    const store = new IndexedDbStorage(name);
+    const { migration } = await store.open();
+    expect(migration.state === "converted" && migration.report.made).toEqual({
+      businesses: 1,
+      clients: 2,
+      documents: 153,
+      payments: 151,
+      assets: 16,
+    });
+    expect((await store.listPayments("inv-copy-149")).map((p) => p.amount)).toEqual([250000]);
+    store.close();
+  });
+});
+
 describe("opening an empty database", () => {
   it("converts nothing, makes no business, and records that it is done", async () => {
     const name = fresh();
@@ -486,6 +520,33 @@ describe("v2 rows written while the conversion runs", () => {
     expect((await store.open()).migration.state).toBe("converted");
     expect((await store.get("documents", "inv-late"))?.provenance).toEqual({ from: "v2", number: "LATE-1", status: "draft" });
     expect((await store.listDocuments()).length).toBe(4);
+    store.close();
+  });
+});
+
+describe("v3 records written while the conversion runs", () => {
+  it("are never merged into: the write finds them, and converts nothing", async () => {
+    const name = fresh();
+    await seedV4(name, fixture());
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let wrote = false;
+    const mine = { id: "c-mine", name: "Mine", addresses: [], contacts: [], taxIds: [], createdAt: "2026-10-28T00:00:00.000Z", lastChange: { hlc: { ms: 1, counter: 0 }, deviceId: "d" } };
+    // Something else writes a v3 record between this open's read and its write.
+    vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
+      if (!wrote) {
+        wrote = true;
+        const db = libraryDB(name);
+        await db.open();
+        await db.table(STORES.clients).put(mine);
+        db.close();
+      }
+      return digest(algorithm, data);
+    });
+
+    const store = new IndexedDbStorage(name);
+    expect((await store.open()).migration.state).toBe("refused");
+    expect(await store.listClients()).toEqual([mine]);
+    expect(await store.listDocuments()).toEqual([]);
     store.close();
   });
 });

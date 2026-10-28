@@ -130,9 +130,9 @@ export class IndexedDbStorage implements StoragePort {
     const db = await this.db();
     // Before the transaction: awaiting Web Crypto inside one would let it commit.
     const hashes = await hashAssetWrites(changeset);
-    const changes = await db.transaction("rw", V3_STORES, async () => {
-      const plan = await planChangeset(changeset, storedIn(db), hashes);
-      await writePlan(db, plan);
+    const changes = await db.transaction("rw", V3_STORES, async (tx) => {
+      const plan = await planChangeset(changeset, storedIn(tx), hashes);
+      await writePlan(tx, plan);
       return plan.changes;
     });
     // IndexedDB completes readwrite transactions over the same stores in the
@@ -229,9 +229,9 @@ export class IndexedDbStorage implements StoragePort {
 
   async getAsset(hash: AssetHash): Promise<{ asset: Asset; bytes: Blob } | undefined> {
     const db = await this.db();
-    return db.transaction("r", [STORES.assets, BYTES_STORE], async () => {
-      const asset = (await db.table(STORES.assets).get(hash)) as Asset | undefined;
-      const row = (await db.table(BYTES_STORE).get(hash)) as { bytes: Blob } | undefined;
+    return db.transaction("r", [STORES.assets, BYTES_STORE], async (tx) => {
+      const asset = (await tx.table(STORES.assets).get(hash)) as Asset | undefined;
+      const row = (await tx.table(BYTES_STORE).get(hash)) as { bytes: Blob } | undefined;
       return asset && row ? { asset, bytes: row.bytes } : undefined;
     });
   }

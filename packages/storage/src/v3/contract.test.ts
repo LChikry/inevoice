@@ -197,6 +197,35 @@ describe.each(adapters)("%s", (_name, make) => {
       expect(codes(problems)).toEqual(["malformed", "malformed", "malformed", "malformed"]);
     });
 
+    // Found measuring the migration. Dexie follows its transaction across
+    // `await`s for at most 100 microtask hops after each Dexie promise, and
+    // the rules check a client, a business or a payment on its own without
+    // reading anything — so a run of more than a hundred of them in one
+    // changeset left the IndexedDB adapter's next read outside its
+    // transaction, which then committed early (PrematureCommitError). The
+    // migration writes all of a library's payments in a row.
+    it("applies changesets of many records of one kind in a row, as one", { timeout: 30000 }, async () => {
+      const clients: Write[] = Array.from({ length: 250 }, (_, i) => ({
+        op: "put",
+        table: "clients",
+        record: client(`c${i}`),
+      }));
+      expect((await store.apply({ writes: clients })).changes).toHaveLength(250);
+      const documents: Write[] = Array.from({ length: 150 }, (_, i) => ({
+        op: "put",
+        table: "documents",
+        record: draft(`doc${i}`),
+      }));
+      const payments: Write[] = Array.from({ length: 150 }, (_, i) => ({
+        op: "put",
+        table: "payments",
+        record: payment(`p${i}`, `doc${i}`, 100),
+      }));
+      expect((await store.apply({ writes: [...documents, ...payments] })).changes).toHaveLength(300);
+      expect((await store.listClients()).length).toBe(250);
+      expect((await store.listPayments("doc149")).length).toBe(1);
+    });
+
     it("accepts an empty changeset, which changes nothing", async () => {
       expect((await put()).changes).toEqual([]);
     });
@@ -308,10 +337,11 @@ describe.each(adapters)("%s", (_name, make) => {
     });
 
     it("commits only one of two issues of the same number made at once", async () => {
-      const outcomes = await Promise.allSettled([
-        put(...(await issueWrites(draft("doc1"), 1))),
-        put(...(await issueWrites(draft("doc2"), 1))),
-      ]);
+      // Both changesets ready, and their PDFs stored, first: with nothing to
+      // hash, the two applies start in the same tick and really overlap.
+      const [a, b] = await Promise.all([issueWrites(draft("doc1"), 1), issueWrites(draft("doc2"), 1)]);
+      await put(a[0]!, b[0]!);
+      const outcomes = await Promise.allSettled([put(...a.slice(1)), put(...b.slice(1))]);
       expect(outcomes.map((o) => o.status).sort()).toEqual(["fulfilled", "rejected"]);
       const refused = outcomes.find((o) => o.status === "rejected") as PromiseRejectedResult;
       expect(refused.reason).toBeInstanceOf(ChangesetRejected);

@@ -1,4 +1,4 @@
-import Dexie from "dexie";
+import Dexie, { type Table as DexieTable } from "dexie";
 import type { Document, Id, Payment } from "@inevoice/core/v3";
 import { InvoiceDB } from "../dexie";
 import type { Table } from "./port";
@@ -85,14 +85,30 @@ function declareV3Version(db: Dexie): void {
   });
 }
 
-/** What the rules read, through `db` — inside the transaction `apply` opened. */
-export function storedIn(db: Dexie): Stored {
+/**
+ * Where reads and writes go. Inside a transaction, always the transaction
+ * itself (the callback's `tx`), never the database: Dexie finds the current
+ * transaction of a call on `db.table(…)` by following it across `await`s,
+ * and gives up after 100 microtask hops with no Dexie promise among them
+ * (its `ZONE_ECHO_LIMIT`). The rules check a client, a business or a
+ * payment without reading anything, so a changeset with more than a hundred
+ * of them in a row — the migration writes all of a library's payments in a
+ * row — sent the next read outside the transaction, which then had nothing
+ * left to do, committed, and was reported as `PrematureCommitError`. Found
+ * while measuring the migration; the contract suite has the case. A table
+ * taken from the transaction (`tx.table`) is bound to it, whatever was
+ * awaited.
+ */
+export type Scope = { table(name: string): DexieTable };
+
+/** What the rules read, through `scope` — the transaction `apply` opened. */
+export function storedIn(db: Scope): Stored {
   return {
     get: (table, id) => db.table(STORES[table]).get(id),
     paymentsOf: (documentId) =>
       db.table(STORES.payments).where("documentId").equals(documentId).toArray() as Promise<Payment[]>,
     issuedWith: async (key) => {
-      const docs = db.table<Document, string>(STORES.documents);
+      const docs = db.table(STORES.documents) as DexieTable<Document, string>;
       const found =
         key.key === "number"
           ? await docs.where(NUMBER_KEY).equals([key.businessId, key.number]).first()
@@ -119,8 +135,8 @@ export function storedIn(db: Dexie): Stored {
   };
 }
 
-/** Writes a plan through `db`, inside the caller's transaction. */
-export async function writePlan(db: Dexie, plan: Plan): Promise<void> {
+/** Writes a plan through `db` — the caller's transaction. */
+export async function writePlan(db: Scope, plan: Plan): Promise<void> {
   const byTable = new Map<Table, unknown[]>();
   for (const { table, value } of plan.puts) {
     const list = byTable.get(table) ?? [];
@@ -141,8 +157,8 @@ export async function writePlan(db: Dexie, plan: Plan): Promise<void> {
  * transaction, so two tabs opening a fresh database at once agree on one id.
  */
 export async function ensureDeviceId(db: Dexie): Promise<Id> {
-  return db.transaction("rw", META_STORE, async () => {
-    const meta = db.table<{ key: string; value: unknown }, string>(META_STORE);
+  return db.transaction("rw", META_STORE, async (tx) => {
+    const meta = tx.table(META_STORE) as DexieTable<{ key: string; value: unknown }, string>;
     const row = await meta.get(DEVICE_KEY);
     if (typeof row?.value === "string") return row.value;
     const id = crypto.randomUUID();

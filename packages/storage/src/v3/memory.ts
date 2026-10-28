@@ -50,15 +50,7 @@ import { byText, documentMatches, inRange } from "./queries";
  *   return clones. A caller's object is never the stored one.
  */
 export class MemoryStorage implements StoragePort {
-  private readonly tables = new Map<Table, Map<string, unknown>>(TABLES.map((t) => [t, new Map()]));
-  private readonly bytes = new Map<AssetHash, Blob>();
-  /**
-   * The unique indexes on issued documents — number, and sequence in series
-   * and fiscal year — as the storage's own structure: key → document id.
-   * The rules check uniqueness to say which document conflicts; this is
-   * checked again as the plan is applied, so no rule can store a duplicate.
-   */
-  private readonly unique = new Map<string, Id>();
+  private readonly store = new MemoryTables();
   private queue: Promise<unknown> = Promise.resolve();
   private seq = 0;
   private readonly feed = new ChangeFeed();
@@ -76,39 +68,13 @@ export class MemoryStorage implements StoragePort {
     const run = this.queue.then(async () => {
       this.ensureOpen();
       const plan = await planChangeset(changeset, this.stored(), hashes);
-      return this.commit(plan);
+      this.store.commit(plan);
+      const commit: Commit = { seq: ++this.seq, changes: plan.changes };
+      this.feed.emit(commit);
+      return structuredClone(commit);
     });
     this.queue = run.catch(() => undefined);
     return run;
-  }
-
-  /** Applies a plan in one step, then tells the feed. */
-  private commit(plan: Plan): Commit {
-    const unique = new Map(this.unique);
-    for (const { table, id, value } of plan.puts) {
-      if (table !== "documents") continue;
-      const doc = value as Document;
-      if (doc.status !== "issued") continue;
-      for (const key of uniqueKeys(doc).map(uniqueKeyString)) {
-        const holder = unique.get(key);
-        if (holder !== undefined && holder !== id) {
-          throw new Error(`Unique index: ${key} is document ${holder}'s; not storing document ${id}`);
-        }
-        unique.set(key, id);
-      }
-    }
-
-    for (const { table, id, value } of plan.puts) this.table(table).set(id, value);
-    for (const { hash, bytes } of plan.bytes) this.bytes.set(hash, bytes);
-    for (const { table, id } of plan.deletes) {
-      this.table(table).delete(id);
-      this.bytes.delete(id);
-    }
-    for (const [key, id] of unique) this.unique.set(key, id);
-
-    const commit: Commit = { seq: ++this.seq, changes: plan.changes };
-    this.feed.emit(commit);
-    return structuredClone(commit);
   }
 
   /** What the rules read: the committed state, which no other changeset changes meanwhile. */
@@ -117,7 +83,7 @@ export class MemoryStorage implements StoragePort {
       get: async (table, id) => this.table(table).get(id),
       paymentsOf: async (documentId) =>
         this.values<Payment>("payments").filter((p) => p.documentId === documentId),
-      issuedWith: async (key) => this.unique.get(uniqueKeyString(key)),
+      issuedWith: async (key) => this.store.unique.get(uniqueKeyString(key)),
       assetUsers: async (hash) => {
         const users: Array<{ table: Table; id: string }> = [];
         for (const table of ["documents", "issuedRecords"] as const) {
@@ -202,7 +168,7 @@ export class MemoryStorage implements StoragePort {
   async getAsset(hash: AssetHash): Promise<{ asset: Asset; bytes: Blob } | undefined> {
     this.ensureOpen();
     const asset = this.table("assets").get(hash) as Asset | undefined;
-    const bytes = this.bytes.get(hash);
+    const bytes = this.store.bytes.get(hash);
     return asset && bytes ? { asset: structuredClone(asset), bytes } : undefined;
   }
 
@@ -224,9 +190,7 @@ export class MemoryStorage implements StoragePort {
   }
 
   private table(table: Table): Map<string, unknown> {
-    const map = this.tables.get(table);
-    if (map === undefined) throw new Error(`No table called "${String(table)}"`);
-    return map;
+    return this.store.table(table);
   }
 
   private values<T>(table: Table): T[] {
@@ -239,5 +203,50 @@ export class MemoryStorage implements StoragePort {
       .filter((r) => includeDeleted || r.deletedAt === undefined)
       .sort((a, b) => byText(a.id, b.id))
       .map((r) => structuredClone(r));
+  }
+}
+
+/**
+ * The memory adapter's storage: its tables, the asset bytes, and the unique
+ * indexes on issued documents — number, and sequence in series and fiscal
+ * year — as its own structure, key → document id. `commit` applies a plan
+ * in one synchronous step, or nothing: it checks those indexes first, as
+ * IndexedDB's unique indexes do, so not even a plan the rules got wrong can
+ * store a second document with a taken number. (The rules check uniqueness
+ * too, to say which document conflicts; through the port this check is
+ * never reached, which is why it has a test of its own.)
+ */
+export class MemoryTables {
+  private readonly tables = new Map<Table, Map<string, unknown>>(TABLES.map((t) => [t, new Map()]));
+  readonly bytes = new Map<AssetHash, Blob>();
+  readonly unique = new Map<string, Id>();
+
+  table(table: Table): Map<string, unknown> {
+    const map = this.tables.get(table);
+    if (map === undefined) throw new Error(`No table called "${String(table)}"`);
+    return map;
+  }
+
+  commit(plan: Plan): void {
+    const unique = new Map(this.unique);
+    for (const { table, id, value } of plan.puts) {
+      if (table !== "documents") continue;
+      const doc = value as Document;
+      if (doc.status !== "issued") continue;
+      for (const key of uniqueKeys(doc).map(uniqueKeyString)) {
+        const holder = unique.get(key);
+        if (holder !== undefined && holder !== id) {
+          throw new Error(`Unique index: ${key} is document ${holder}'s; not storing document ${id}`);
+        }
+        unique.set(key, id);
+      }
+    }
+    for (const { table, id, value } of plan.puts) this.table(table).set(id, value);
+    for (const { hash, bytes } of plan.bytes) this.bytes.set(hash, bytes);
+    for (const { table, id } of plan.deletes) {
+      this.table(table).delete(id);
+      this.bytes.delete(id);
+    }
+    for (const [key, id] of unique) this.unique.set(key, id);
   }
 }

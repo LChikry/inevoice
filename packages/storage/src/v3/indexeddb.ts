@@ -70,6 +70,8 @@ export class IndexedDbStorage implements StoragePort {
   private opening: Promise<{ db: Dexie; result: OpenResult }> | undefined;
   private device: Id | undefined;
   private seq = 0;
+  /** The changesets applied, one after the other, in call order. */
+  private queue: Promise<unknown> = Promise.resolve();
   private readonly feed = new ChangeFeed();
   private closed = false;
 
@@ -127,20 +129,25 @@ export class IndexedDbStorage implements StoragePort {
   }
 
   async apply(changeset: Changeset): Promise<Commit> {
-    const db = await this.db();
-    // Before the transaction: awaiting Web Crypto inside one would let it commit.
-    const hashes = await hashAssetWrites(changeset);
-    const changes = await db.transaction("rw", V3_STORES, async (tx) => {
-      const plan = await planChangeset(changeset, storedIn(tx), hashes);
-      await writePlan(tx, plan);
-      return plan.changes;
+    // In line from the call on. Hashing has to happen before the transaction
+    // opens — awaiting Web Crypto inside one lets it commit — and it takes
+    // time, so without the line a later changeset with nothing to hash would
+    // open its transaction, and commit, first. One at a time is also what
+    // numbers commits, and tells the feed, in commit order.
+    const run = this.queue.then(async () => {
+      const db = await this.db();
+      const hashes = await hashAssetWrites(changeset);
+      const changes = await db.transaction("rw", V3_STORES, async (tx) => {
+        const plan = await planChangeset(changeset, storedIn(tx), hashes);
+        await writePlan(tx, plan);
+        return plan.changes;
+      });
+      const commit: Commit = { seq: ++this.seq, changes };
+      this.feed.emit(commit);
+      return structuredClone(commit);
     });
-    // IndexedDB completes readwrite transactions over the same stores in the
-    // order they committed, and each one's promise resolves on its completion,
-    // so numbering here numbers commits in commit order.
-    const commit: Commit = { seq: ++this.seq, changes };
-    this.feed.emit(commit);
-    return structuredClone(commit);
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
   async get<T extends Table>(table: T, id: string): Promise<Tables[T] | undefined> {

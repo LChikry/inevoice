@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assetHash } from "@inevoice/core/v3";
 import {
   business,
   bytesOf,
@@ -245,6 +246,33 @@ describe.each(adapters)("%s", (_name, make) => {
         expect((await store.listPayments("doc149")).length).toBe(1);
       },
     );
+
+    // Found in review: the bytes of an asset were hashed before the changeset
+    // took its place in line, so a later changeset with nothing to hash
+    // committed first, and the older edit overwrote the newer one.
+    it("commits changesets in the order apply was called, whatever they carry", async () => {
+      await put({ op: "put", table: "documents", record: draft("doc1") });
+      const big = new Uint8Array(200_000);
+      big[0] = 7;
+      const asset = {
+        hash: await assetHash(big),
+        mediaType: "application/pdf" as const,
+        size: big.byteLength,
+      };
+      const titled = (title: string) => draft("doc1", { lines: [line("l1", { title })] });
+      const older = store.apply({
+        writes: [
+          { op: "put", table: "assets", record: asset, bytes: new Blob([big.buffer as ArrayBuffer]) },
+          { op: "put", table: "documents", record: titled("older edit") },
+        ],
+      });
+      const newer = store.apply({
+        writes: [{ op: "put", table: "documents", record: titled("newer edit") }],
+      });
+      const [a, b] = await Promise.all([older, newer]);
+      expect([a.seq, b.seq]).toEqual([2, 3]);
+      expect((await store.get("documents", "doc1"))!.lines[0]!.title).toBe("newer edit");
+    });
 
     it("accepts an empty changeset, which changes nothing", async () => {
       expect((await put()).changes).toEqual([]);

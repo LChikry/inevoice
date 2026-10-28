@@ -98,22 +98,21 @@ export type Hashes = ReadonlyMap<number, { hash: AssetHash; size: number }>;
 /**
  * Hashes the bytes of every asset a changeset puts. Web Crypto cannot run
  * inside an IndexedDB transaction — awaiting it lets the transaction commit
- * — so every adapter calls this before opening one. Never throws: a write
- * whose bytes are not a Blob is left out, and the rules refuse it.
+ * — so every adapter calls this before opening one. One asset at a time, so
+ * only one is in memory at once. Never throws: a write whose bytes are not a
+ * Blob is left out, and the rules refuse it.
  */
 export async function hashAssetWrites(changeset: unknown): Promise<Hashes> {
   const hashes = new Map<number, { hash: AssetHash; size: number }>();
   const writes = writesOf(changeset);
   if (writes === undefined) return hashes;
-  await Promise.all(
-    writes.map(async (w, i) => {
-      const bytes =
-        isObject(w) && w["op"] === "put" && w["table"] === "assets" ? w["bytes"] : undefined;
-      if (!(bytes instanceof Blob)) return;
-      const data = new Uint8Array(await bytes.arrayBuffer());
-      hashes.set(i, { hash: await assetHash(data), size: data.byteLength });
-    }),
-  );
+  for (const [i, w] of writes.entries()) {
+    const bytes =
+      isObject(w) && w["op"] === "put" && w["table"] === "assets" ? w["bytes"] : undefined;
+    if (!(bytes instanceof Blob)) continue;
+    const data = new Uint8Array(await bytes.arrayBuffer());
+    hashes.set(i, { hash: await assetHash(data), size: data.byteLength });
+  }
   return hashes;
 }
 

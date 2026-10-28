@@ -40,10 +40,11 @@ import { byText, documentMatches, inRange } from "./queries";
  * whole contract — the rules are `planChangeset`'s, shared with every other
  * adapter — and stands for a transaction the way a database would:
  *
- * - **One changeset at a time.** `apply` queues behind the one before it, so
- *   the rules of one changeset never read a state another is half-way
- *   through; that is what makes the second of two concurrent issues of one
- *   number see the first.
+ * - **One changeset at a time, in call order.** `apply` queues behind the one
+ *   called before it — hashing its assets included — so the rules of one
+ *   changeset never read a state another is half-way through (the second of
+ *   two concurrent issues of one number sees the first), and changesets
+ *   commit in the order they were applied.
  * - **All or nothing.** The rules read only; the plan they return is applied
  *   in one synchronous step, which nothing can interrupt.
  * - **Copies in and out.** Stored records are the rules' parsed copies; reads
@@ -63,10 +64,12 @@ export class MemoryStorage implements StoragePort {
 
   async apply(changeset: Changeset): Promise<Commit> {
     this.ensureOpen();
-    // Outside the queue, as a database adapter hashes outside its transaction.
-    const hashes = await hashAssetWrites(changeset);
+    // In line from the call on, hashing included: a changeset with assets to
+    // hash must not be overtaken by a later one with none (see
+    // `StoragePort.apply`'s ordering).
     const run = this.queue.then(async () => {
       this.ensureOpen();
+      const hashes = await hashAssetWrites(changeset);
       const plan = await planChangeset(changeset, this.stored(), hashes);
       this.store.commit(plan);
       const commit: Commit = { seq: ++this.seq, changes: plan.changes };

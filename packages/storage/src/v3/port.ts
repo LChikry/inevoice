@@ -51,6 +51,13 @@ export interface StoragePort {
    * `ChangesetRejected` (nothing written) when any write breaks a rule, and
    * with the backend's own error when the transaction itself fails (nothing
    * written either).
+   *
+   * **In call order**: of two changesets applied through one adapter, the one
+   * applied first commits first (and has the lower `seq`), whatever either
+   * carries — a changeset whose assets take time to hash is not overtaken
+   * by a later one, so an older edit never lands on top of a newer one.
+   * Callers need not wait for one `apply` before the next. Across adapters
+   * (other tabs) there is no such order: the engine's (M4).
    */
   apply(changeset: Changeset): Promise<Commit>;
 

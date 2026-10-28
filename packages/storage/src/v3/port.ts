@@ -205,13 +205,15 @@ export interface OperationRange {
 
 /**
  * Why one write of a changeset was refused. Every problem names the write
- * (its index in the changeset), the record (table and id) and why, in a
+ * (its index in the changeset), the record (table and id; "" where the
+ * write did not say) and why, in a
  * message a log or a user can read; `code` says which rule, and the fields
  * beside it the details a caller can act on.
  */
 export type Problem = {
   write: number;
-  table: Table;
+  /** The table as the write named it: a malformed write may name one that does not exist. */
+  table: string;
   id: string;
   message: string;
 } & ProblemDetail;

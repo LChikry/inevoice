@@ -1,0 +1,243 @@
+import {
+  compareHlc,
+  compareOperations,
+  parseIssuedRecord,
+  type Asset,
+  type AssetHash,
+  type Business,
+  type Client,
+  type Document,
+  type Id,
+  type IssuedDocument,
+  type Operation,
+  type Payment,
+} from "@inevoice/core/v3";
+import { ChangeFeed } from "./feed";
+import {
+  TABLES,
+  UnreadableRecord,
+  type Changeset,
+  type Commit,
+  type DocumentQuery,
+  type OperationRange,
+  type StoragePort,
+  type Table,
+  type Tables,
+} from "./port";
+import {
+  hashAssetWrites,
+  namesAsset,
+  planChangeset,
+  uniqueKeys,
+  uniqueKeyString,
+  type Plan,
+  type Stored,
+} from "./rules";
+import { byText, documentMatches, inRange } from "./queries";
+
+/**
+ * The in-memory adapter: tests, and anywhere with no database. It keeps the
+ * whole contract — the rules are `planChangeset`'s, shared with every other
+ * adapter — and stands for a transaction the way a database would:
+ *
+ * - **One changeset at a time.** `apply` queues behind the one before it, so
+ *   the rules of one changeset never read a state another is half-way
+ *   through; that is what makes the second of two concurrent issues of one
+ *   number see the first.
+ * - **All or nothing.** The rules read only; the plan they return is applied
+ *   in one synchronous step, which nothing can interrupt.
+ * - **Copies in and out.** Stored records are the rules' parsed copies; reads
+ *   return clones. A caller's object is never the stored one.
+ */
+export class MemoryStorage implements StoragePort {
+  private readonly tables = new Map<Table, Map<string, unknown>>(TABLES.map((t) => [t, new Map()]));
+  private readonly bytes = new Map<AssetHash, Blob>();
+  /**
+   * The unique indexes on issued documents — number, and sequence in series
+   * and fiscal year — as the storage's own structure: key → document id.
+   * The rules check uniqueness to say which document conflicts; this is
+   * checked again as the plan is applied, so no rule can store a duplicate.
+   */
+  private readonly unique = new Map<string, Id>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private seq = 0;
+  private readonly feed = new ChangeFeed();
+  private closed = false;
+  private readonly device: Id;
+
+  constructor(options: { deviceId?: Id } = {}) {
+    this.device = options.deviceId ?? crypto.randomUUID();
+  }
+
+  async apply(changeset: Changeset): Promise<Commit> {
+    this.ensureOpen();
+    // Outside the queue, as a database adapter hashes outside its transaction.
+    const hashes = await hashAssetWrites(changeset);
+    const run = this.queue.then(async () => {
+      this.ensureOpen();
+      const plan = await planChangeset(changeset, this.stored(), hashes);
+      return this.commit(plan);
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Applies a plan in one step, then tells the feed. */
+  private commit(plan: Plan): Commit {
+    const unique = new Map(this.unique);
+    for (const { table, id, value } of plan.puts) {
+      if (table !== "documents") continue;
+      const doc = value as Document;
+      if (doc.status !== "issued") continue;
+      for (const key of uniqueKeys(doc).map(uniqueKeyString)) {
+        const holder = unique.get(key);
+        if (holder !== undefined && holder !== id) {
+          throw new Error(`Unique index: ${key} is document ${holder}'s; not storing document ${id}`);
+        }
+        unique.set(key, id);
+      }
+    }
+
+    for (const { table, id, value } of plan.puts) this.table(table).set(id, value);
+    for (const { hash, bytes } of plan.bytes) this.bytes.set(hash, bytes);
+    for (const { table, id } of plan.deletes) {
+      this.table(table).delete(id);
+      this.bytes.delete(id);
+    }
+    for (const [key, id] of unique) this.unique.set(key, id);
+
+    const commit: Commit = { seq: ++this.seq, changes: plan.changes };
+    this.feed.emit(commit);
+    return structuredClone(commit);
+  }
+
+  /** What the rules read: the committed state, which no other changeset changes meanwhile. */
+  private stored(): Stored {
+    return {
+      get: async (table, id) => this.table(table).get(id),
+      paymentsOf: async (documentId) =>
+        this.values<Payment>("payments").filter((p) => p.documentId === documentId),
+      issuedWith: async (key) => this.unique.get(uniqueKeyString(key)),
+      assetUsers: async (hash) => {
+        const users: Array<{ table: Table; id: string }> = [];
+        for (const table of ["documents", "issuedRecords"] as const) {
+          for (const [id, record] of this.table(table)) {
+            if (namesAsset(table, record, hash)) users.push({ table, id });
+          }
+        }
+        return users;
+      },
+    };
+  }
+
+  async get<T extends Table>(table: T, id: string): Promise<Tables[T] | undefined> {
+    this.ensureOpen();
+    const raw = this.table(table).get(id);
+    if (raw === undefined) return undefined;
+    if (table === "issuedRecords") {
+      const parsed = parseIssuedRecord(raw);
+      if (!parsed.ok) throw new UnreadableRecord(table, id, parsed.error);
+      return parsed.record as Tables[T];
+    }
+    return structuredClone(raw) as Tables[T];
+  }
+
+  async listBusinesses(options: { includeDeleted?: boolean } = {}): Promise<Business[]> {
+    return this.live<Business>("businesses", options.includeDeleted);
+  }
+
+  async listClients(options: { includeDeleted?: boolean } = {}): Promise<Client[]> {
+    return this.live<Client>("clients", options.includeDeleted);
+  }
+
+  async listDocuments(query: DocumentQuery = {}): Promise<Document[]> {
+    this.ensureOpen();
+    return this.values<Document>("documents")
+      .filter((d) => documentMatches(d, query))
+      .sort((a, b) => byText(a.issueDate, b.issueDate) || byText(a.id, b.id))
+      .map((d) => structuredClone(d));
+  }
+
+  async listIssued(businessId: Id, series: Id, fiscalYear: number): Promise<IssuedDocument[]> {
+    this.ensureOpen();
+    return this.values<Document>("documents")
+      .filter(
+        (d): d is IssuedDocument =>
+          d.status === "issued" &&
+          d.businessId === businessId &&
+          d.series === series &&
+          d.fiscalYear === fiscalYear,
+      )
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((d) => structuredClone(d));
+  }
+
+  async listPayments(documentId: Id, options: { includeDeleted?: boolean } = {}): Promise<Payment[]> {
+    this.ensureOpen();
+    return this.values<Payment>("payments")
+      .filter((p) => p.documentId === documentId && (options.includeDeleted || p.deletedAt === undefined))
+      .sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id))
+      .map((p) => structuredClone(p));
+  }
+
+  async listOperations(documentId: Id, range: OperationRange = {}): Promise<Operation[]> {
+    this.ensureOpen();
+    const ops = this.values<Operation>("operations")
+      .filter((o) => o.documentId === documentId && inRange(o.hlc, range, compareHlc))
+      .sort(compareOperations);
+    return (range.limit === undefined ? ops : ops.slice(0, Math.max(0, range.limit))).map((o) =>
+      structuredClone(o),
+    );
+  }
+
+  async hasAsset(hash: AssetHash): Promise<boolean> {
+    this.ensureOpen();
+    return this.table("assets").has(hash);
+  }
+
+  async putAsset(asset: Asset, bytes: Blob): Promise<void> {
+    await this.apply({ writes: [{ op: "put", table: "assets", record: asset, bytes }] });
+  }
+
+  async getAsset(hash: AssetHash): Promise<{ asset: Asset; bytes: Blob } | undefined> {
+    this.ensureOpen();
+    const asset = this.table("assets").get(hash) as Asset | undefined;
+    const bytes = this.bytes.get(hash);
+    return asset && bytes ? { asset: structuredClone(asset), bytes } : undefined;
+  }
+
+  async deviceId(): Promise<Id> {
+    this.ensureOpen();
+    return this.device;
+  }
+
+  subscribe(listener: (commit: Commit) => void): () => void {
+    return this.feed.subscribe(listener);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  private ensureOpen(): void {
+    if (this.closed) throw new Error("This storage is closed");
+  }
+
+  private table(table: Table): Map<string, unknown> {
+    const map = this.tables.get(table);
+    if (map === undefined) throw new Error(`No table called "${String(table)}"`);
+    return map;
+  }
+
+  private values<T>(table: Table): T[] {
+    return [...this.table(table).values()] as T[];
+  }
+
+  private live<T extends { id: string; deletedAt?: string }>(table: Table, includeDeleted = false): T[] {
+    this.ensureOpen();
+    return this.values<T>(table)
+      .filter((r) => includeDeleted || r.deletedAt === undefined)
+      .sort((a, b) => byText(a.id, b.id))
+      .map((r) => structuredClone(r));
+  }
+}

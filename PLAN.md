@@ -645,11 +645,19 @@ ever lost; tabs that cannot collide.
   replaces a record on put: last-writer-wins is the engine's to apply
   before writing. Changesets applied through one adapter commit in call
   order, so the engine need not wait for one `apply` before the next; two
-  tabs have no such order — one engine per origin gives it. The open calls
-  `onBlocked` while another connection holds the database, for Q0's move
-  and for the v4 → v5 upgrade alike (a tab of today's build that does not
-  let go): show Q0's "Waiting for another tab" screen for both; the open
-  goes on by itself. A converted invoice may name a client that is not
+  tabs have no such order — one engine per origin gives it. The price: a
+  changeset carrying a large asset holds up every later one on the adapter
+  until it is hashed (review measured 60 ms on IndexedDB, 90 ms in memory,
+  behind a 50 MB asset, against 0.5 ms alone) — acceptable because the
+  engine holds edits in memory and shows them at once, and only their
+  commit waits; the engine must not make the UI wait on `apply`. The open
+  calls `onBlocked` while another connection holds the database, for Q0's
+  move and for the v4 → v5 upgrade alike (a tab of today's build that does
+  not let go): show Q0's waiting screen for both; the open goes on by
+  itself. Its deadline also fires for an open that is only slow (a large
+  v1 → v4 upgrade), as Q0's does, so the screen must not claim another
+  tab is open when it cannot know: "Still opening — if Inevoice is open
+  in another tab or window, close it." A converted invoice may name a client that is not
   there (not converted, or never in the v2 data): group it as the buyer it
   names, not under a missing client. Use the port's `deviceId()` for clock
   stamps. Inside a Dexie transaction, read and write through the
@@ -695,7 +703,9 @@ string in memory — large backups can crash on V8's string size limit.
   or keep both. It is also the way out of a migration whose `v2Changed` is
   set (v2 rows saved after the conversion): import those rows, matching by
   id what the migration already converted rather than duplicating it.
-  Template presets still have no v3 home. The port hashes a changeset's
+  Template presets still have no v3 home. Pass `timeZone` (the user's,
+  as the migration passes the device's) to `convertV2`, or every payment
+  is dated in UTC. The port hashes a changeset's
   assets one at a time, but reads each whole to hash it (Web Crypto has no
   incremental digest): flat memory for a 200 MB backup holding one large
   asset needs an incremental SHA-256 here.
@@ -1298,6 +1308,13 @@ measured, what could not be verified, follow-ups.
   it. The K3 fix first exported two names from `dexie.ts`, which changed
   the main bundle (`index-OKUg4CTe.js`, 10 bytes smaller) in commit
   fbf813d; the next commit restored `dexie.ts` exactly.
+  *Not true of every commit.* The gate was not green at b977e0e: the
+  property test it added failed in the reviewer's gate run of that commit
+  (seed 26743097), generating the invoice id `constructor`, a reserved key
+  v3 rightly refuses, among ids meant to be ones v3 holds. My runs of it
+  had passed by chance. 7426d85 fixed the generator (its clean ids are
+  prefixed). So "the gate green before every commit" held for every
+  commit of M3 but b977e0e.
   *Measured.* Gate green: 46 test files, 743 tests. Main bundle
   `index-D1mY0czG.js` 505.89 kB / 153.97 kB gzip, unchanged (except at
   fbf813d). The review's R1, R2, R3, R3b (an issued record's PDF not
@@ -1305,6 +1322,19 @@ measured, what could not be verified, follow-ups.
   hashing moved back ahead of the line — in each adapter) each fail a test
   now. Timings were not re-measured: the changes are to ordering and
   reading, not to the paths measured above.
+  *Review round 2 (same day).* The reviewer re-checked round 1 and judged
+  M3 ready to merge: every mutation but R9 fails a test, R9 is
+  equivalent, and a diff of the old and new readers over 3,000 generated
+  libraries found nothing but the intended fixes. Closed: the b977e0e
+  gate failure above (L1); K1's head-of-line cost recorded in
+  `StoragePort.apply` and M4's text, with why it is acceptable (L2);
+  M5's importer passes `timeZone` (L3); a zone the conversion cannot use
+  is reported as not recognised, UTC used, and a zone it can is named
+  canonically (L4, tested); `hashAssetWrites` rejects on a Blob it cannot
+  read, and the line survives it (L5, a contract test); the open's
+  deadline also fires for an open that is only slow, so M4's screen must
+  not claim another tab (L6). Gate green: 46 test files, 746 tests; main
+  bundle `index-D1mY0czG.js` 505.89 kB / 153.97 kB gzip.
 
 - **2026-10-26 — Q0, rename to Inevoice.** Packages `@invoice-maker/*` →
   `@inevoice/*` and the root `invoice-maker` → `inevoice`, with every import,

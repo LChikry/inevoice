@@ -58,6 +58,13 @@ export interface StoragePort {
    * by a later one, so an older edit never lands on top of a newer one.
    * Callers need not wait for one `apply` before the next. Across adapters
    * (other tabs) there is no such order: the engine's (M4).
+   *
+   * The cost of that order: a changeset carrying a large asset holds up
+   * every later changeset on the adapter until its bytes are hashed —
+   * measured in review at 60 ms (IndexedDB) and 90 ms (memory) behind a
+   * 50 MB asset, against 0.5 ms alone. That is acceptable because the
+   * engine holds the user's edits in memory and shows them at once; only
+   * their commit waits, and a large asset (a PDF being attached) is rare.
    */
   apply(changeset: Changeset): Promise<Commit>;
 

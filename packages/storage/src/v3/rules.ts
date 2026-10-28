@@ -260,6 +260,12 @@ export async function planChangeset(
     switch (table) {
       case "documents": {
         const doc = entry.value as Document;
+        // Its business and its client are not looked up, on purpose: a
+        // document holds both as snapshots and renders without them, and
+        // sync (or an import) may deliver a document before the business or
+        // client record it came from — or after the client was tombstoned.
+        // Refusing it would lose the document; grouping by a client that is
+        // not there is the views' to show (as Unregistered or by name).
         await missingAssets(doc.annexes.map((a) => a.assetHash));
         if (doc.status === "issued") {
           const record = byKey.get(`issuedRecords\u0000${id}`)?.value as
@@ -294,6 +300,10 @@ export async function planChangeset(
       }
       case "payments": {
         const payment = entry.value as Payment;
+        // Its document must be there — the bound needs it — but may be a
+        // tombstoned draft: a payment recorded on another device before the
+        // draft was deleted here still arrives by sync, and is money that
+        // moved. It counts for the draft's totals like any live payment.
         if ((await after("documents", payment.documentId)) === undefined) {
           refuse(
             { code: "missingRecord", missing: { table: "documents", id: payment.documentId } },

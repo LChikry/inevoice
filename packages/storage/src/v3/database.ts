@@ -1,4 +1,4 @@
-import Dexie, { type Table as DexieTable } from "dexie";
+import Dexie, { type Table as DexieTable, type Transaction } from "dexie";
 import type { Document, Id, Payment } from "@inevoice/core/v3";
 import { InvoiceDB } from "../dexie";
 import type { Table } from "./port";
@@ -97,9 +97,10 @@ function declareV3Version(db: Dexie): void {
  * left to do, committed, and was reported as `PrematureCommitError`. Found
  * while measuring the migration; the contract suite has the case. A table
  * taken from the transaction (`tx.table`) is bound to it, whatever was
- * awaited.
+ * awaited. Typed as the transaction, so passing the database instead does
+ * not compile.
  */
-export type Scope = { table(name: string): DexieTable };
+export type Scope = Transaction;
 
 /** What the rules read, through `scope` — the transaction `apply` opened. */
 export function storedIn(db: Scope): Stored {

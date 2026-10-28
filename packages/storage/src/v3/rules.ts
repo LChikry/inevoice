@@ -99,8 +99,10 @@ export type Hashes = ReadonlyMap<number, { hash: AssetHash; size: number }>;
  * Hashes the bytes of every asset a changeset puts. Web Crypto cannot run
  * inside an IndexedDB transaction — awaiting it lets the transaction commit
  * — so every adapter calls this before opening one. One asset at a time, so
- * only one is in memory at once. Never throws: a write whose bytes are not a
- * Blob is left out, and the rules refuse it.
+ * only one is in memory at once. A write whose bytes are not a Blob is left
+ * out, and the rules refuse it. It rejects when a Blob cannot be read (its
+ * file gone, say): `apply` then rejects with that error, nothing written,
+ * and the changesets queued behind it go on.
  */
 export async function hashAssetWrites(changeset: unknown): Promise<Hashes> {
   const hashes = new Map<number, { hash: AssetHash; size: number }>();

@@ -672,6 +672,29 @@ describe("the paid amount", () => {
     ]);
   });
 
+  it("is dated in the zone's canonical name, and a zone it cannot use is reported, UTC used", () => {
+    const late = invoice("inv-x", {
+      updatedAt: "2026-10-20T16:30:00.000Z",
+      items: [item("a")],
+      paid: 100,
+    });
+    const noteOf = (out: ReturnType<typeof convert>) =>
+      out.report.notes.find((n) => n.id === "inv-x" && n.message.startsWith("Paid"))!.message;
+
+    const lower = convertV2(rows({ invoices: [late] }), { ...OPTIONS, timeZone: "asia/tokyo" });
+    expect(lower.payments.map((p) => p.date)).toEqual(["2026-10-21"]);
+    expect(noteOf(lower)).toContain("(Asia/Tokyo)");
+
+    for (const zone of ["Mars/Olympus", ""]) {
+      const out = convertV2(rows({ invoices: [late] }), { ...OPTIONS, timeZone: zone });
+      expect(
+        out.payments.map((p) => p.date),
+        zone,
+      ).toEqual(["2026-10-20"]);
+      expect(noteOf(out), zone).toContain(`the zone "${zone}" was not recognised; UTC was used`);
+    }
+  });
+
   it("becomes one payment, dated the day the invoice was last saved, which the report says", () => {
     const out = convert();
     expect(out.payments).toEqual([

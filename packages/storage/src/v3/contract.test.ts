@@ -279,6 +279,26 @@ describe.each(adapters)("%s", (_name, make) => {
       expect((await store.get("documents", "doc1"))!.lines[0]!.title).toBe("newer edit");
     });
 
+    it("rejects a changeset whose asset bytes cannot be read, and the ones after still apply", async () => {
+      class Unreadable extends Blob {
+        override arrayBuffer(): Promise<ArrayBuffer> {
+          return Promise.reject(new Error("the file is gone"));
+        }
+      }
+      const pdf = await pdfAsset(70);
+      const lost = store.apply({
+        writes: [
+          { op: "put", table: "assets", record: pdf.asset, bytes: new Unreadable([]) },
+          { op: "put", table: "clients", record: client("c1") },
+        ],
+      });
+      const next = store.apply({ writes: [{ op: "put", table: "clients", record: client("c2") }] });
+      await expect(lost).rejects.toThrow("the file is gone");
+      expect((await next).changes).toEqual([{ table: "clients", id: "c2", op: "put" }]);
+      expect(await store.get("clients", "c1")).toBeUndefined();
+      expect(await store.hasAsset(pdf.asset.hash)).toBe(false);
+    });
+
     it("accepts an empty changeset, which changes nothing", async () => {
       expect((await put()).changes).toEqual([]);
     });

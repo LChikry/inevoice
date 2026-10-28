@@ -80,8 +80,9 @@ export interface ConversionOptions {
   businessId: Id;
   /**
    * The IANA time zone of the person converting (`Europe/Paris`): a payment's
-   * date is the day, there, that the invoice was last saved. Absent, or not
-   * one `Intl` knows: UTC, which the report says.
+   * date is the day, there, that the invoice was last saved. Absent: UTC.
+   * One `Intl` does not know (or empty): UTC too, and each payment's note
+   * says the zone was not recognised.
    */
   timeZone?: string;
 }
@@ -1062,26 +1063,32 @@ function bankAccount(
 }
 
 /**
- * The calendar day of `iso` in `timeZone`, and the zone it was read in —
- * UTC when none is given or `Intl` does not know the one given.
+ * The calendar day of `iso` in `timeZone`, and how the note names the zone:
+ * by `Intl`'s canonical name (`asia/tokyo` reads as `Asia/Tokyo`), or, for
+ * a zone `Intl` refuses (unknown, empty), as refused — the day is then UTC's,
+ * and the note says so rather than passing UTC off as the zone asked for.
  */
 function dayIn(iso: string, timeZone: string | undefined): { day: string; zone: string } {
-  if (timeZone !== undefined) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(new Date(iso));
-      const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-      const day = `${part("year")}-${part("month")}-${part("day")}`;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return { day, zone: timeZone };
-    } catch {
-      // Not a zone this runtime knows: UTC, and the note says so.
-    }
+  const utc = iso.slice(0, 10);
+  if (timeZone === undefined) return { day: utc, zone: "UTC" };
+  try {
+    const format = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const parts = format.formatToParts(new Date(iso));
+    const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    const day = `${part("year")}-${part("month")}-${part("day")}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return { day, zone: format.resolvedOptions().timeZone };
+  } catch {
+    // A zone `Intl` does not know: refused below.
   }
-  return { day: iso.slice(0, 10), zone: "UTC" };
+  return {
+    day: utc,
+    zone: `UTC: the zone ${JSON.stringify(timeZone)} was not recognised; UTC was used`,
+  };
 }
 
 /**

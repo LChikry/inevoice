@@ -228,8 +228,8 @@ export async function planChangeset(
     const refuse = (detail: ProblemDetail, message: string) =>
       problems.push({ write, table, id, message, ...detail } as Problem);
 
-    const missingAssets = async (hashes: Iterable<AssetHash>) => {
-      for (const hash of new Set(hashes)) {
+    const missingAssets = async (named: Iterable<AssetHash>) => {
+      for (const hash of new Set(named)) {
         if (!(await assetThere(hash))) {
           refuse({ code: "missingAsset", hash }, `Names an asset that is not stored: ${hash}`);
         }

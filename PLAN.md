@@ -1179,7 +1179,9 @@ measured, what could not be verified, follow-ups.
   read and parsed 0.08 ms; one payment applied, bound checked, 0.36 ms. One
   changeset of all of that: 363 ms. Opening a v4 database holding the
   worked example, with its upgrade and migration: 6.5 ms median; 200
-  invoices of 26 lines with their annexes: 197 ms. Mutations (each run
+  invoices of 26 lines with their annexes: 197 ms. A later open of that
+  converted library, the v2 rows fingerprinted for `v2Changed`: 16.6 ms
+  (the worked example: 1.6 ms). Mutations (each run
   against the v3 storage and conversion tests): 41 of 43 fail at least one
   test — schemas, issued immutability, issue with its record, uniqueness
   (rules, IndexedDB's indexes and the memory adapter's own), assets

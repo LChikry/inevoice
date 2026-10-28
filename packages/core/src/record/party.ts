@@ -7,9 +7,9 @@ import { NAMED_TAX_ID_SCHEMES, type TaxIdScheme } from "./tax";
  * The pieces a party is made of — address, contact, tax identifiers, bank
  * account — each in two strengths:
  *
- * - **Saved** (on a business or a client record): every rule that holds for a
- *   real counterparty is enforced — an address has its country, text is not
- *   blank, an IBAN's check digits are right.
+ * - **Saved** (on a business or a client record): text is not blank, and a
+ *   contact has a way to reach someone. A business's bank accounts and every
+ *   party's completeness are not checked here (task M3, below).
  * - **Draft** (a party snapshot or a payment account on a document): whatever
  *   the page can hold while someone is typing — a buyer with no name yet, an
  *   address with no country, a tax identifier whose value is still empty, an
@@ -22,34 +22,46 @@ import { NAMED_TAX_ID_SCHEMES, type TaxIdScheme } from "./tax";
  *
  * Structure is never relaxed: closed code lists, unknown keys and wrong types
  * are refused at both strengths, because no editor produces them.
+ *
+ * Saved strength was stricter until task M3, whose migration converts what
+ * the v2 editor saved — and it saved an address as free text with no country,
+ * a profile with no name, an email field holding whatever was typed, an IBAN
+ * with spaces. A conversion may neither invent a country nor drop a field,
+ * so those rules moved to where they are needed: an address's country and
+ * the parties' names to issuing (M2, under the active jurisdiction), a bank
+ * account's identifiers to issuing too (`BankAccountSchema`), the number of
+ * address lines to the export that folds them (C2), an email's form to
+ * whatever sends mail to it.
  */
-
-const MAX_ADDRESS_LINES = 3; // EN 16931: BT-35, BT-36, BT-162 (and BT-50, BT-51, BT-163).
 
 /** A postal address on a saved record. */
 export interface Address {
-  /** Street lines, in order; at most three. */
+  /**
+   * Street lines, in order, as many as were typed. EN 16931 has three
+   * (BT-35, BT-36, BT-162; BT-50, BT-51, BT-163): an export folds the rest.
+   */
   lines: string[];
   city?: string;
   postalCode?: string;
   /** Region, state or province, as written (EN 16931 keeps it free text). */
   subdivision?: string;
-  country: CountryCode;
+  /** Absent: not known yet. Issuing under rules that need it asks for it. */
+  country?: CountryCode;
 }
 
-/** A postal address on a document draft: anything may still be missing. */
-export type DraftAddress = Omit<Address, "country"> & { country?: CountryCode };
+/** A postal address on a document draft: anything may still be missing, or blank. */
+export type DraftAddress = Address;
 
 export const AddressSchema = z.strictObject({
-  lines: z.array(NonBlankSchema).max(MAX_ADDRESS_LINES),
+  lines: z.array(NonBlankSchema),
   city: NonBlankSchema.exactOptional(),
   postalCode: NonBlankSchema.exactOptional(),
   subdivision: NonBlankSchema.exactOptional(),
-  country: CountryCodeSchema,
+  country: CountryCodeSchema.exactOptional(),
 });
 
 export const DraftAddressSchema = z.strictObject({
-  lines: z.array(z.string()).max(MAX_ADDRESS_LINES),
+  lines: z.array(z.string()),
   city: z.string().exactOptional(),
   postalCode: z.string().exactOptional(),
   subdivision: z.string().exactOptional(),
@@ -63,12 +75,11 @@ export interface Contact {
   phone?: string;
 }
 
-// Unicode local parts and domains: people's addresses are not all ASCII.
-const EmailSchema = z.email({ pattern: z.regexes.unicodeEmail });
-
+// The email is the text that was typed, not checked as an address (see the
+// note on strengths above): v2's forms took anything, and so does a page.
 export const contactShape = {
   name: NonBlankSchema.exactOptional(),
-  email: EmailSchema.exactOptional(),
+  email: NonBlankSchema.exactOptional(),
   phone: NonBlankSchema.exactOptional(),
 };
 

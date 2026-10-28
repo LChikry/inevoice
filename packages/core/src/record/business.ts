@@ -4,8 +4,8 @@ import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
 import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
 import {
   AddressSchema,
-  BankAccountSchema,
   ContactSchema,
+  DraftBankAccountSchema,
   TaxIdListSchema,
   type Address,
   type BankAccount,
@@ -39,7 +39,10 @@ import { TermsSchema, type Terms } from "./terms";
  */
 export interface Business {
   id: Id;
-  /** The registered name (EN 16931 BT-27). */
+  /**
+   * The registered name (EN 16931 BT-27). May be blank until the business
+   * issues: v2's profile may have no name, and a conversion invents none.
+   */
   legalName: string;
   /** The name it trades under, when that differs (BT-28). Absent: the legal name is used. */
   displayName?: string;
@@ -47,6 +50,11 @@ export interface Business {
   taxIds: TaxId[];
   contact?: Contact;
   website?: string;
+  /**
+   * Held as typed — an IBAN with spaces, a BIC in lower case — like a
+   * document's payment account, which is copied from one of these. Issuing
+   * applies `BankAccountSchema` to the account a document prints (M2).
+   */
   bankAccounts: BankAccount[];
   defaults: BusinessDefaults;
   /** The day each fiscal year starts on. Series restart on it. */
@@ -80,6 +88,10 @@ export interface BusinessDefaults {
   paperSize: PaperSize;
   /** The account new documents print, one of `bankAccounts`. Absent: none is printed. */
   bankAccountId?: Id;
+  /** The thank-you line new documents start with, in its three states (`Document.thankYou`). */
+  thankYou?: string;
+  /** The footer text new documents start with (legal mentions, a reminder). */
+  footerText?: string;
 }
 
 /** A day of the year with no year: `{ month: 4, day: 1 }` is 1 April. */
@@ -94,8 +106,11 @@ export interface MonthDay {
  * (task M2).
  */
 export interface NumberingConfig {
-  /** The business's prefix in every number: `ACME` in `ACME-26-0001`. */
-  code: string;
+  /**
+   * The business's prefix in every number: `ACME` in `ACME-26-0001`. Absent:
+   * not chosen yet — v2 had none to convert — and issuing asks for it.
+   */
+  code?: string;
   series: Series[];
 }
 
@@ -143,7 +158,7 @@ const SeriesSchema = z.strictObject({
 
 const NumberingConfigSchema = z
   .strictObject({
-    code: NumberPartSchema(16, "The numbering code"),
+    code: NumberPartSchema(16, "The numbering code").exactOptional(),
     series: z.array(SeriesSchema),
   })
   .superRefine((n, ctx) => {
@@ -164,18 +179,20 @@ const BusinessDefaultsSchema = z.strictObject({
   designId: DesignIdSchema,
   paperSize: PaperSizeSchema,
   bankAccountId: IdSchema.exactOptional(),
+  thankYou: z.string().exactOptional(),
+  footerText: z.string().exactOptional(),
 });
 
 export const BusinessSchema = z
   .strictObject({
     id: IdSchema,
-    legalName: NonBlankSchema,
+    legalName: z.string(),
     displayName: NonBlankSchema.exactOptional(),
     address: AddressSchema,
     taxIds: TaxIdListSchema,
     contact: ContactSchema.exactOptional(),
     website: NonBlankSchema.exactOptional(),
-    bankAccounts: z.array(BankAccountSchema),
+    bankAccounts: z.array(DraftBankAccountSchema),
     defaults: BusinessDefaultsSchema,
     fiscalYearStart: MonthDaySchema,
     numbering: NumberingConfigSchema,

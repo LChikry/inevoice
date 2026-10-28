@@ -15,18 +15,27 @@ const ok = (schema: { safeParse(v: unknown): { success: boolean } }, v: unknown)
 describe("addresses (EN 16931 BG-5 / BG-8)", () => {
   const paris = { lines: ["12 rue de la Paix"], city: "Paris", postalCode: "75002", country: "FR" };
 
-  it("a saved address needs its country and no blank parts", () => {
+  // Changed in M3 (D5): a saved address needed its country. Every v2 address
+  // is free text with no country, and inventing one is not a conversion, so
+  // the country is checked where a jurisdiction needs it — at issue (M2).
+  it("a saved address has no blank parts, and may have no country yet", () => {
     expect(ok(AddressSchema, paris)).toBe(true);
     expect(ok(AddressSchema, { lines: [], country: "MA" })).toBe(true);
     const { country: _, ...noCountry } = paris;
-    expect(ok(AddressSchema, noCountry)).toBe(false);
+    expect(ok(AddressSchema, noCountry)).toBe(true);
+    expect(ok(AddressSchema, { lines: ["Rabat, Morocco"] })).toBe(true);
+    expect(ok(AddressSchema, { ...paris, country: "UK" })).toBe(false);
     expect(ok(AddressSchema, { ...paris, lines: [""] })).toBe(false);
     expect(ok(AddressSchema, { ...paris, city: " " })).toBe(false);
   });
 
-  it("has at most three lines, as EN 16931 does", () => {
-    expect(ok(AddressSchema, { ...paris, lines: ["a", "b", "c"] })).toBe(true);
-    expect(ok(AddressSchema, { ...paris, lines: ["a", "b", "c", "d"] })).toBe(false);
+  // Changed in M3 (D5): at most three lines, as EN 16931 has. A v2 address is
+  // a textarea of any length; an export folds the lines past its format's
+  // limit (C2), the way issuing checks what else a format needs.
+  it("has as many lines as were typed, saved or on a draft", () => {
+    const five = ["a", "b", "c", "d", "e"];
+    expect(ok(AddressSchema, { ...paris, lines: five })).toBe(true);
+    expect(ok(DraftAddressSchema, { lines: [...five, ""] })).toBe(true);
   });
 
   it("on a draft may be half typed, but never names an unknown country", () => {
@@ -66,11 +75,15 @@ describe("tax identifiers", () => {
 });
 
 describe("contacts", () => {
-  it("need at least one way to reach someone, and a real email", () => {
+  // Changed in M3 (D5): the email had to be a real address. v2's forms save
+  // whatever was typed in the field, and a conversion must not drop it; the
+  // address is checked where mail is sent from it, not where it is stored.
+  it("need at least one way to reach someone, with no blank parts", () => {
     expect(ok(ContactSchema, { email: "compta@exämple.fr" })).toBe(true);
     expect(ok(ContactSchema, { name: "Accounts", phone: "+212 5 22 00 00 00" })).toBe(true);
+    expect(ok(ContactSchema, { email: "billing at kestrel" })).toBe(true);
     expect(ok(ContactSchema, {})).toBe(false);
-    expect(ok(ContactSchema, { email: "not an email" })).toBe(false);
+    expect(ok(ContactSchema, { email: " " })).toBe(false);
   });
 });
 

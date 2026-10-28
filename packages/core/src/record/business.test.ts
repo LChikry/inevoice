@@ -52,10 +52,40 @@ describe("BusinessSchema", () => {
     expect(issues(business())).toEqual([]);
   });
 
-  it("requires a legal name and a country — a business is a real legal entity", () => {
-    expect(issues(business({ legalName: " " }))).toEqual([expect.stringMatching(/^legalName/)]);
-    const noCountry = { ...business(), address: { lines: [], city: "Paris" } };
-    expect(issues(noCountry)).toEqual([expect.stringMatching(/^address.country/)]);
+  // Changed in M3 (D5): a legal name and a country were required. v2's
+  // profile may have neither — its address is free text, its name optional —
+  // and converting it must neither invent them nor drop the business. What
+  // issuing needs (both, under EN 16931) is checked at issue (M2), as for a
+  // document's seller.
+  it("may lack its legal name and its country until it issues", () => {
+    expect(issues(business({ legalName: "" }))).toEqual([]);
+    expect(issues({ ...business(), address: { lines: ["Rabat, Morocco"] } })).toEqual([]);
+    expect(issues({ ...business(), address: { lines: [], country: "UK" } })).toEqual([
+      expect.stringMatching(/^address.country/),
+    ]);
+  });
+
+  // New in M3 (D5): v2's profile holds its bank details as typed, IBAN with
+  // spaces included. Saved accounts are held at draft strength, as a
+  // document's payment account is; issuing applies BankAccountSchema (M2).
+  it("holds its bank accounts as they were typed", () => {
+    const typed = { id: "acc1", holder: "", iban: "MA64 0111 0000 0000 0000 0000 123", bic: "bcpomamc" };
+    expect(issues(business({ bankAccounts: [typed], defaults: { ...business().defaults, bankAccountId: "acc1" } }))).toEqual([]);
+    expect(issues(business({ bankAccounts: [{ ...typed, sortCode: "1" } as never] }))).not.toEqual([]);
+  });
+
+  // New in M3 (D5): v2 has no numbering code; a converted business has none
+  // until the user sets one, which issuing asks for (M2).
+  it("may have no numbering code yet, but never a malformed one", () => {
+    expect(issues(business({ numbering: { series: [] } }))).toEqual([]);
+    expect(issues(business({ numbering: { code: "", series: [] } }))).not.toEqual([]);
+  });
+
+  // New in M3 (D4): v2's profile holds the thank-you line and the footer text
+  // new invoices start with; a business's defaults hold them now.
+  it("starts new documents with its thank-you line and footer text", () => {
+    const defaults = { ...business().defaults, thankYou: "", footerText: "SARL au capital de 10 000 MAD" };
+    expect(issues(business({ defaults }))).toEqual([]);
   });
 
   it("starts its fiscal year on a day every year has", () => {
@@ -137,9 +167,9 @@ describe("sellerSnapshot", () => {
       ok: false,
       error: expect.stringMatching(/^defaults.bankAccountId: /),
     });
-    expect(sellerSnapshot({ ...b, legalName: "" })).toEqual({
+    expect(sellerSnapshot({ ...b, createdAt: "yesterday" })).toEqual({
       ok: false,
-      error: expect.stringMatching(/^legalName: /),
+      error: expect.stringMatching(/^createdAt: /),
     });
     expect(sellerSnapshot(null as never).ok).toBe(false);
   });

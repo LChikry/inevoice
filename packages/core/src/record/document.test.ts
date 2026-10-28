@@ -109,6 +109,38 @@ describe("a draft", () => {
   });
 });
 
+// New in M3 (D4): a document converted from v2 keeps the v2 invoice's number
+// and status as provenance — never as a v3 number, which only issuing gives.
+describe("provenance", () => {
+  const fromV2 = { from: "v2", number: "AI-001", status: "final" } as const;
+
+  it("keeps a v2 invoice's number and status on the draft it became", () => {
+    expect(check(draftInvoice({ provenance: fromV2 }))).toEqual([]);
+    expect(check(draftInvoice({ provenance: { from: "v2", status: "draft" } }))).toEqual([]);
+  });
+
+  it("holds the v2 number as it was typed, which no v3 number need resemble", () => {
+    const typed = { ...fromV2, number: "facture n° 12 / mars" };
+    expect(check(draftInvoice({ provenance: typed }))).toEqual([]);
+  });
+
+  it("is not a number: a draft with provenance still has none", () => {
+    const doc = draftInvoice({ provenance: fromV2 });
+    expect(DocumentSchema.parse(doc)).not.toHaveProperty("number");
+    expect(check({ ...doc, number: "AI-001" })).not.toEqual([]);
+  });
+
+  it("stays on the document once it is issued", () => {
+    expect(check(issuedInvoice({ provenance: fromV2 }))).toEqual([]);
+  });
+
+  it("names only what it knows", () => {
+    expect(check(draftInvoice({ provenance: { ...fromV2, status: "sent" } as never }))).not.toEqual([]);
+    expect(check(draftInvoice({ provenance: { ...fromV2, from: "v1" } as never }))).not.toEqual([]);
+    expect(check(draftInvoice({ provenance: { ...fromV2, acronym: "AI" } as never }))).not.toEqual([]);
+  });
+});
+
 describe("the payment account on a document", () => {
   it("holds what the page can hold while it is typed or pasted", () => {
     const accounts = {

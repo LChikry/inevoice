@@ -703,6 +703,27 @@ describe.each(adapters)("%s", (_name, make) => {
       ).toEqual(["amountBound"]);
     });
 
+    it("refuse a payment moved off a document when that document's balance passes the bound", async () => {
+      // Total 9 × 10^14 less 2 × 10^14 paid and a 2 × 10^14 refund: moving the
+      // payment to another document leaves this one 11 × 10^14 due.
+      const big = draft("doc1", {
+        lines: [line("l1", { unitPrice: 9 * 10 ** 14, tax: { category: "Z", rate: "0" } })],
+      });
+      await put(
+        { op: "put", table: "documents", record: big },
+        { op: "put", table: "documents", record: draft("doc2") },
+        { op: "put", table: "payments", record: payment("in", "doc1", 2 * 10 ** 14) },
+        { op: "put", table: "payments", record: payment("out", "doc1", -2 * 10 ** 14) },
+      );
+      expect(
+        await refusal(store, {
+          writes: [{ op: "put", table: "payments", record: payment("in", "doc2", 2 * 10 ** 14) }],
+        }),
+      ).toEqual([
+        expect.objectContaining({ code: "amountBound", message: expect.stringContaining("doc1") }),
+      ]);
+    });
+
     it("are recorded against an issued document too: they arrive after issue", async () => {
       await put(...(await issueWrites(draft(), 1)));
       await put({ op: "put", table: "payments", record: payment("p1", "doc1", 12000) });

@@ -265,7 +265,8 @@ export class IndexedDbStorage implements StoragePort {
     if (range.limit !== undefined && range.limit <= 0) return [];
     // `[documentId, ms, counter]` sorts before every operation at that clock
     // (a key that is a prefix of another sorts first), so it is the start of
-    // `from` included and the end of `to` excluded.
+    // `from` included and the end of `to` excluded — whichever way the bound
+    // itself is counted, since no operation's key is only that prefix.
     const lower = range.from ? [documentId, range.from.ms, range.from.counter] : [documentId];
     const upper = range.to
       ? [documentId, range.to.ms, range.to.counter]

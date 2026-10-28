@@ -48,9 +48,14 @@ packages/core        domain model, money, numbering, schemas, import policy
                      by the app: record/ (business, client, document, lines,
                      payments, totals, EN 16931 map), design/, assets/, issued/,
                      operations/ (op log shape, hybrid logical clock)
+  src/fromV2.ts      v2 → v3 conversion, as `@inevoice/core/from-v2`: the
+                     one module that reads both models
 packages/storage     StorageAdapter port + Dexie / in-memory adapters,
                      autosave and annex staging, the move from the
                      database's pre-rename name
+  src/v3/            the v3 port, as `@inevoice/storage/v3` — not yet used by
+                     the app: port.ts, rules.ts (every rule, once), memory and
+                     IndexedDB adapters, the migration of the v2 tables
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
 packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
 apps/web             the application
@@ -75,7 +80,10 @@ the part they protect — when a task removes one, it removes it here too.
 2. **Only `apps/web/src/data/` touches storage.** Views never import Dexie or
    `StorageAdapter`; domain assembly ("deleting a client moves its invoices")
    lives above the port, in `data/commands.ts`, so every backend gets it free.
-   The port guards only the consistency of its own rows.
+   The port guards only the consistency of its own rows. The v3 port
+   (`StoragePort`) will be touched only by the engine (M4); it guards the
+   model's rules itself (invariant 21), and domain assembly — which records
+   a command writes — stays the engine's.
 3. **`@tanstack/react-query` is imported only under `apps/web/src/data/`.**
    The data module's interface is domain-shaped (`useInvoice(id)` →
    `{ invoice, loading, notFound }`), so the cache can be replaced without
@@ -124,8 +132,10 @@ In the code since M1; nothing in the app imports it yet.
 
 13. **v3 stays behind its own entry.** The root export never re-exports it,
     and v3's own modules import nothing from v2 (only its tests do, to compare
-    with it). The first task that imports v3 into the app checks
-    `dist/assets/index-*.js`: today it is not in the bundle at all.
+    with it). The conversion between them is the third entry,
+    `@inevoice/core/from-v2`, and only it imports both; storage's v3 port is
+    `@inevoice/storage/v3`. The first task that imports v3 into the app
+    checks `dist/assets/index-*.js`: today it is not in the bundle at all.
 14. **Decimals never pass through `Number`** on a money path. Quantities,
     rates and percentages are canonical decimal strings, read with `toScaled`;
     `Number(line.quantity)` compiles and brings binary floating point back.
@@ -180,11 +190,48 @@ In the code since M1; nothing in the app imports it yet.
     the move — is kept as it is, and the app says so once per load. So the old
     name is the one hit a search for it should find in code, and a rename
     sweep must leave it alone. It goes, with the move, only once no build
-    that wrote it can still be in use, or when M3's migration takes over
-    reading it — never silently: removing it early does not fail, it shows
-    an empty app over data that is still on disk. `clearAll` keeps
-    `moved-from:*` records: without them the old database would be copied
-    into the emptied one again, or kept for good.
+    that wrote it can still be in use — never silently: removing it early
+    does not fail, it shows an empty app over data that is still on disk.
+    The v3 adapter runs this same move first, unchanged
+    (`moveFormerDatabase`), then its migration (invariant 23). `clearAll`
+    keeps `moved-from:*` records: without them the old database would be
+    copied into the emptied one again, or kept for good.
+
+### The v3 storage port (`@inevoice/storage/v3`)
+
+In the code since M3; nothing in the app imports it yet.
+
+20. **The v3 tables are Dexie version 5 of `"inevoice"`, beside the v2
+    tables, and only M4 opens it there.** Their stores are prefixed `v3_`
+    (`clients` is v2's, and a store cannot be renamed). Opening it at v5
+    converts the v2 rows (invariant 23), after which anything a v2 build
+    still writes — and it can: its Dexie opens a later version's database
+    as it is — lands in tables v3 no longer reads. So until the engine moves
+    the app over (M4), only tests open a database at v5; the app's
+    `DexieAdapter` stays at v4. The v3 code only ever reads the v2 tables.
+21. **Every rule of `apply` is in `v3/rules.ts`, once.** An adapter supplies
+    reads of what it stores (`Stored`) and writes the plan `planChangeset`
+    returns, in the same transaction; it never checks a rule itself, or two
+    backends drift. The rules hold whatever writes: the engine, sync, an
+    import. Issued records are parsed by `IssuedRecordSchema`, never
+    compared with `computeTotals` — `freezeIssuedRecord` is issuing's
+    (invariant 16). Asset bytes are hashed before a transaction opens:
+    awaiting Web Crypto inside one lets it commit.
+22. **Inside a Dexie transaction, read and write through the transaction**
+    (`tx.table`), never the database (`db.table`). Dexie follows the current
+    transaction across `await`s for only 100 microtask hops with no Dexie
+    promise among them; the rules await many, and past that a call on `db`
+    runs outside the transaction, which then commits early. It compiles and
+    passes small tests: the contract suite's run of 250 clients is what
+    catches it.
+23. **`migrated:v2` in `v3_meta` is the only proof the v2 tables were
+    converted.** It is written in the transaction that writes the converted
+    records, with the report and a fingerprint of the rows converted; a
+    database with it is never converted again, one with v3 records and no
+    record is never converted into. Deleting it, with the v3 records, is how
+    a conversion is redone. A later open compares the fingerprint and
+    reports `v2Changed` when a v2 build saved since. The task that drops the
+    v2 tables drops this check, and Q0's move, with them.
 
 ## Testing
 
@@ -200,6 +247,18 @@ browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
   connection in the way (a blocked upgrade, writes through a connection that
   blocks the delete), an empty or a full new database already there, and
   two tabs at once.
+- `packages/storage/src/v3/contract.test.ts` is the v3 port's contract: every
+  case runs against every adapter in its `adapters` list, through
+  `StoragePort` alone — a new adapter (SQLite, DT2) is added there.
+  `migration.test.ts` opens databases built the way v2 builds built them
+  (the worked example, empty, v1, a 150-invoice library, MGA, rows v3
+  cannot hold) and fails the conversion at each step: while hashing, inside
+  its write, with v2 rows or v3 records written meanwhile, two tabs at once,
+  and through the move from the pre-rename name. Each data-guarding rule
+  was checked by mutation (the M3 log lists them).
+- `packages/core/src/fromV2/convert.test.ts` converts the worked example's
+  rows and holds each conversion rule; a property test feeds it arbitrary
+  rows (it never throws, and everything it makes parses).
 - `packages/pdf/src/export.test.ts` renders the real document in Node, merges
   real annexes and reads the result back with pdf.js — page order, citations,
   banners, glyph outlines. It writes what it rendered to

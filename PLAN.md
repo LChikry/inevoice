@@ -63,7 +63,7 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | done |
 | M2 | Invoice series, issuing, credit notes | M1 | todo |
-| M3 | Storage port v3, IndexedDB + memory adapters | M1 | todo |
+| M3 | Storage port v3, IndexedDB + memory adapters | M1 | done |
 | M4 | The engine: off the UI thread, op log, undo | M3 | todo |
 | M5 | Portable package, backup, import from v2 | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
@@ -254,6 +254,39 @@ it, write it here as an amendment.
     payments arrive after it is issued); a mutable "payments" carve-out in the
     issued record (one exception to "issued is immutable" that every storage
     adapter, the engine and sync would each have to remember).
+
+18. **The v3 tables live beside the v2 ones, in the same IndexedDB
+    database** (2026-10-28, M3). `"inevoice"` gains them at Dexie version 5
+    (`v3_businesses`, `v3_documents`…), on top of v2's versions 1–4, so any
+    database an older build left reaches them through the existing
+    upgrades, and the migration can re-check the v2 rows and write the v3
+    records in one transaction. Prefixed because `clients` is taken and
+    IndexedDB cannot rename a store. The v2 tables are only read until a
+    later task drops them. Rejected: a second database (the migration's
+    re-check and write could not be one transaction, and it would be
+    another name to move); folding Q0's move into the migration (the move
+    is tested against everything older builds left; it runs first,
+    unchanged).
+19. **v2 → v3 is one pure conversion, in core, and a v2 invoice becomes a
+    draft** (2026-10-28, M3). `convertV2` (`@inevoice/core/from-v2`, the one
+    module that reads both models) serves the migration and M5's importer.
+    A v2 invoice has no stored PDF and no issued record, so it cannot be an
+    issued document: it becomes a draft keeping its v2 number and status as
+    `provenance`, which nothing reads as a v3 number. Every row becomes a
+    record its schema accepts or is listed in the migration report with the
+    reason. Rejected: converting "final" invoices to issued ones with their
+    v2 numbers (no PDF to store, and v2 numbers break decision 4's rules);
+    dropping the v2 number (it is what the client was sent).
+20. **Saved records hold what the v2 editor saved; completeness is
+    issuing's** (2026-10-28, M3). M1 had a saved address require its
+    country, a business its legal name, a contact a valid email, a
+    business's bank accounts the full account rules. v2 saved free-text
+    addresses with no country, a profile with no name, emails as typed and
+    IBANs with spaces, and a conversion may neither invent a value nor drop
+    one. So those rules moved to where a jurisdiction needs them — issue
+    (M2) — as the document's own already had. Rejected: placeholder
+    values; a country guessed from the address text; leaving such records
+    unconverted.
 
 ## Open decisions — Owner
 
@@ -489,6 +522,18 @@ reused, and numbering splits by client.
   credited. Partial credits must also be checked against the rounding of a
   negative half (toward +∞: 0.5 × −5 → −2, where +5 gives +3), which the
   totals keep from v2.
+- **From M3.** The port refuses an issued document written without its
+  issued record (and that record's PDF and fonts as stored assets) in the
+  same changeset, and a second number or sequence with `unique`, naming the
+  document that has it — retry on that. It parses issued records but never
+  compares their totals with `computeTotals`: calling `freezeIssuedRecord`
+  is issuing's. Since decision 20, what issue must check also includes the
+  business's numbering code (absent on a converted business), legal name
+  and country, and `BankAccountSchema` for the account a document prints. A
+  document's `provenance.number` (a v2 number) is never a v3 number: never
+  allocate from it or compare with it. A converted v2 invoice whose
+  provenance says `final` was sent under its v2 number: issuing it gives
+  it a new one, which the user must be told before confirming.
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage
 rejects the second, the engine retries with the next number), fiscal-year
 rollover, the 16-character limit, credit notes. In the running app (after PV3,
@@ -536,6 +581,14 @@ hash.
     and a v3 payment needs one — choose it and say so in the migration report.
 **Done when.** The contract suite passes on both adapters, including atomicity
 (a changeset with one bad write leaves nothing behind) and the migration test.
+**As built** (2026-10-28). `@inevoice/storage/v3`: `StoragePort` —
+`apply(changeset)` (puts, tombstones, deletes of unused assets), reads by id
+and by indexed query, assets by hash, the device id, a change feed. The rules
+are one module (`rules.ts`), which plans a changeset against an adapter's
+stored rows; `MemoryStorage` and `IndexedDbStorage` only store plans. The
+migration runs in `IndexedDbStorage.open`, after Q0's move; the conversion is
+`convertV2` in `@inevoice/core/from-v2` (decisions 18–20). Nothing in the app
+uses any of it yet: M4 wires it.
 
 ### M4 — The engine: off the UI thread, op log, undo
 
@@ -564,6 +617,22 @@ ever lost; tabs that cannot collide.
   run records' `lastChange` stamps through the same drift rule as operations:
   a schema-valid stamp in the year 9999 would otherwise win every
   last-writer-wins comparison forever.
+- **From M3.** The engine opens `new IndexedDbStorage()` (no name:
+  `"inevoice"`, moving the pre-rename database first), the first production
+  code to open the database at v5. Its `open()` result needs the screens
+  Q0's move has: `MigrationError` full-screen with Try again (nothing was
+  changed); the migration report shown once, its `skipped` and `notes`
+  (rows not converted stay in the v2 tables); `refused` (v3 records with no
+  migration record — never merged into); `v2Changed` (a tab still running a
+  v2 build saved after the conversion: what it saved is not in v3; M5 has
+  the way out). Once v5 exists, a v2 build's tab still opens the database
+  (Dexie opens a later version as it is) and writes only the v2 tables:
+  say so, or lock it out. The change feed is per adapter instance: other
+  tabs need the engine's own channel (one engine per origin). The port
+  replaces a record on put: last-writer-wins is the engine's to apply
+  before writing. Use the port's `deviceId()` for clock stamps. Inside a
+  Dexie transaction, read and write through the transaction (`tx.table`),
+  never the database (`v3/database.ts` says why).
 **Done when.** In the browser pane: edits survive killing the tab immediately
 after typing; Ctrl/Cmd+Z undoes an edit, a line deletion and a client link, and
 Shift+Ctrl/Cmd+Z redoes them; two tabs show each other's edits within a frame
@@ -596,6 +665,15 @@ string in memory — large backups can crash on V8's string size limit.
   report them: zod skips such a key silently in every object, so a document,
   payment or design snapshot holding one would otherwise lose it without a
   word (found in M1; only custom cells report it themselves).
+- **From M3.** The v2 importer is `convertV2` (`@inevoice/core/from-v2`):
+  give it the export's rows and each annex's bytes hashed, and write what it
+  returns through the port; it reports what it could not convert. It makes
+  a business from the export's profile under the id it is given: importing
+  into a library that has one must decide whether to update that business
+  or keep both. It is also the way out of a migration whose `v2Changed` is
+  set (v2 rows saved after the conversion): import those rows, matching by
+  id what the migration already converted rather than duplicating it.
+  Template presets still have no v3 home.
 **Done when.** A 200 MB backup exports and re-imports with flat memory (measure
 heap before/after); round-trip tests pass; the owner's current backup imports
 with a report. Verified through the UI in the browser pane.
@@ -630,6 +708,14 @@ with a report. Verified through the UI in the browser pane.
   `currencyExponent` returns `undefined` for a code that is not a currency,
   which the first formatter must handle. The curated units need French
   labels.
+- **From M3.** Converted documents name four design ids, one per layout v2
+  could produce: `classic` (header/A, parties/A), `columns` (header/B,
+  parties/B), `classic-with-columns-parties` (header/A, parties/B) and
+  `columns-with-classic-parties` (header/B, parties/A); items, totals and
+  footer had one variant each. Ship a starter design under each id, or map
+  the two mixed ones to `classic`/`columns` in a migration that says so.
+  Converted lines carry unit `C62` ("one"): v2 printed no unit, so the
+  designs at parity print none for it either.
 **Done when.** Tests pass; for each starter design, a screenshot of today's PDF
 beside the Typst PDF shows the same layout (differences listed in the log, not
 hidden).
@@ -842,6 +928,13 @@ unflagged, else `better-sqlite3` with electron-rebuild — record it) passing th
 M3 contract suite; WAL mode; the library in the app's data folder; daily
 snapshots with SQLite's backup API to a backup folder, keeping N; issued PDFs
 also written to a user-chosen folder (`Invoices/2026/ACME-26-0001.pdf`).
+*From M3:* the suite is `packages/storage/src/v3/contract.test.ts`; add the
+adapter to its `adapters` list. Implement `Stored` (rules.ts) over the
+connection, call `planChangeset` and write its plan inside one transaction
+(`BEGIN IMMEDIATE`), hashing assets before it; issued documents get `UNIQUE`
+constraints on (business, series, fiscal year, sequence) and (business,
+number), as the IndexedDB indexes are. There is no v2 data on desktop to
+migrate.
 **Done when.** Contract suite green on SQLite; killing the app mid-write leaves
 a consistent database; a snapshot restores; issued PDFs appear in the folder.
 
@@ -1023,6 +1116,96 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-10-28 — M3, storage port v3.** `@inevoice/storage/v3`: the port
+  (`StoragePort`), its rules once (`rules.ts`: each write alone, then
+  between records over the state the changeset would leave; every problem
+  reported, typed, in write order), `MemoryStorage` and `IndexedDbStorage`
+  (the v3 tables at Dexie v5 in the same database, decision 18), one
+  contract suite run against both, and the migration of today's data in
+  `IndexedDbStorage.open`, after Q0's move, unchanged. The conversion is
+  `convertV2` in `@inevoice/core/from-v2` (decision 19). Nothing in the app
+  imports any of it: the app still runs the v2 port at v4.
+  *Conversion decisions* (each at its site in `fromV2/convert.ts`, and in
+  the report's `rules`): v2 invoices become drafts with `provenance`
+  `{ from: "v2", number?, status }`; `paid` becomes one payment dated the
+  day the invoice was last saved (UTC), the last day it can have been
+  entered; tax rates become `S` above 0% and `Z` at 0% (`Z` says only the
+  rate v2 printed; exempt, reverse charge and out of scope each claim a
+  reason v2 never kept); lines get unit `C62`; slots become one of four
+  design ids (P1's text); annexes become `application/pdf` assets by
+  SHA-256, ids, titles and citations kept, the same bytes stored once
+  (an untitled annex whose file is stored under another name takes the
+  name v2 printed as its title); the profile becomes the business (`bank-1`
+  account as typed; thank-you line and footer text as new defaults; no
+  numbering code), made only when a profile or an invoice needs one;
+  clients keep their ids, acronyms are noted, not carried; templates are
+  reported and stay in the v2 table; MGA and MRU amounts ×20, and any total
+  v3 computes differently from v2 is noted; clock stamps name this device
+  at the invoice's `updatedAt`, the client's `createdAt`, the conversion's
+  time for the profile. No currency v2 knows is missing from v3's list (the
+  two sets are equal; only MGA and MRU's minor units differ). A row v3
+  cannot hold — a quantity with more than six decimals, a rate with more
+  than four, an id v3 refuses, an amount past ±10^15 — is skipped whole and
+  reported; never rounded.
+  *Model changes* (decision 20, M1 tests changed with the reason in each):
+  a saved address may lack its country and has any number of lines (so has
+  a draft one); a saved contact's email is the text typed; a business's
+  legal name may be blank, its bank accounts are held at draft strength and
+  its numbering code may be unset; its defaults gain `thankYou` and
+  `footerText`; a document gains `provenance`.
+  *Hard deletes:* only an asset no record names (garbage). Everything else
+  is tombstoned or, issued, kept.
+  *Found.* The IndexedDB adapter's transaction committed early
+  (`PrematureCommitError`) once a changeset had more than about a hundred
+  clients, businesses or payments in a row — the migration of a
+  150-invoice library failed. Dexie follows its transaction across `await`s
+  for at most 100 microtask hops with no Dexie promise among them, and the
+  rules check those records without a read; reads and writes now go through
+  the transaction's own tables (`tx.table`). The contract suite and the
+  migration tests have the case, each red before the fix. A v2 build's
+  Dexie opens the v5 database as it is and keeps writing its v2 tables
+  (probed), so the migration re-checks the v2 rows in its write and a later
+  open reports `v2Changed`.
+  *Measured* (Node 22, fake-indexeddb, unthrottled, Apple M1 Pro). Gate:
+  45 test files, 719 tests; main bundle unchanged, `index-D1mY0czG.js`
+  505.89 kB / 153.97 kB gzip. `apply` of a 50-line draft: IndexedDB 0.66 ms
+  median (p95 0.79), memory 0.36 ms; an edit with its operation, IndexedDB
+  0.86 ms (p95 1.95). At 1,000 documents (300 issued, 1,000 payments):
+  documents by client 1.13 ms (100 results), by issue-date month 0.91 ms
+  (84), by status 3.18 ms (300), every document 8.75 ms, Unregistered (a
+  scan) 8.85 ms; one series' issued documents 4.18 ms (300); a document's
+  payments 0.03 ms; 100 operations by clock range 0.93 ms; an issued record
+  read and parsed 0.08 ms; one payment applied, bound checked, 0.36 ms. One
+  changeset of all of that: 363 ms. Opening a v4 database holding the
+  worked example, with its upgrade and migration: 6.5 ms median; 200
+  invoices of 26 lines with their annexes: 197 ms. Mutations (each run
+  against the v3 storage and conversion tests): 41 of 43 fail at least one
+  test — schemas, issued immutability, issue with its record, uniqueness
+  (rules, IndexedDB's indexes and the memory adapter's own), assets
+  referenced and verified, the amount bound (with stored payments, on a
+  document's own put), tombstones only, append-only operations, assets in
+  use, duplicate writes, the memory queue, issued records parsed on read,
+  tombstoned drafts out of lists, one transaction per changeset and per
+  migration write, the migration's re-checks (record, v3 records, v2 rows)
+  and its record written with the records, and the conversion's rules.
+  Two survive, equivalent in their end state: the migration's first look
+  for v3 records (its write refuses the same; the look saves hashing), and
+  the conversion's per-invoice dedupe of assets (the output is keyed by
+  hash as well).
+  *Not verified.* No browser: everything ran on fake-indexeddb in Node.
+  Real IndexedDB's Blob storage, durability and transaction timing, and
+  Dexie's zone tracking in a browser, are argued, not observed; no 4×
+  throttled timing. The `code-review` skill was not run (it works through
+  sub-agents, which this session was told not to use); the diff was
+  reviewed by hand and a separate review follows.
+  *Follow-ups.* M4: wire `IndexedDbStorage`, show the migration's outcome
+  and report, keep v2-build tabs from writing unseen (task text amended).
+  M5: `convertV2` for v2 imports, the way out of `v2Changed`, an import
+  into a library that has a business. M2: what issue checks since decision
+  20. P1: the four design ids. DT2: the contract suite and `planChangeset`.
+  The task that drops the v2 tables also retires Q0's move and
+  `migrated:v2`'s `v2Changed` check (README invariants 19, 23).
 
 - **2026-10-26 — Q0, rename to Inevoice.** Packages `@invoice-maker/*` →
   `@inevoice/*` and the root `invoice-maker` → `inevoice`, with every import,

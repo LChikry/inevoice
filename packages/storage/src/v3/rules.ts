@@ -468,6 +468,12 @@ async function checkAlone(
       return { ok: true, staged: { value: parsed.value } };
     }
     case "issuedRecords":
+      // Parsed with `IssuedRecordSchema` — its totals checked against
+      // themselves — and never compared with `computeTotals`: that
+      // comparison is `freezeIssuedRecord`'s, made once, by whatever issues
+      // (the engine, M2). The port cannot tell an issue on this device from
+      // a record issued elsewhere under older totals rules (sync, import),
+      // and refusing those would make records that were sent unstorable.
       if ((await stored.get("issuedRecords", id)) !== undefined) return ISSUED;
       return { ok: true, staged: { value: parsed.value } };
     case "operations":

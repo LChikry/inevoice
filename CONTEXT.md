@@ -80,7 +80,8 @@ deleted; only presets the user saved are stored.
 so; a database written by an older build is converted when opened.
 
 **Draft / final** — an invoice's status. Final is a soft lock today (one click
-unlocks it). **Being replaced** by issuing (see Planned).
+unlocks it). **Being replaced** by issuing (see Planned). Converted to v3, a
+final invoice becomes a draft whose **provenance** says it was final.
 
 ### The v3 model
 
@@ -102,8 +103,11 @@ export needs, and `EN16931_UNMAPPED` the terms with no home yet and why.
 **Business** — the issuer: the user's own legal entity (legal name, optional
 display name, address, tax identifiers, bank accounts), the defaults a new
 document starts with (currency, language, terms, design, paper size, bank
-account), its fiscal-year start and its numbering configuration. Replaces
-the profile. A user may have more than one.
+account, thank-you line, footer text), its fiscal-year start and its
+numbering configuration. Replaces the profile. A user may have more than
+one. It holds what was typed — a legal name may still be blank, an address
+may have no country, a bank account is kept as typed, the numbering code may
+be unset — and issuing checks what a jurisdiction needs of it.
 
 **Seller** / **buyer** — the business and the client **as a document holds
 them**: copied when the document is made, so editing either never rewrites a
@@ -115,7 +119,8 @@ be issued is the active jurisdiction's rule, checked at issue.
 **Client** (v3) — a saved billing counterparty, as in v2, with no **acronym**:
 it left with the acronym sequence. Holds lists of addresses and contacts (the
 first of each is what a new document copies), tax identifiers, and a default
-currency and language.
+currency and language. An address may have no country yet, and a contact's
+email is the text typed.
 
 **Tax identifier** — `{ scheme, value }` over a closed list of schemes (VAT
 number, SIREN, SIRET, ICE, IF, EIN…). Each scheme fills a known EN 16931 term:
@@ -154,6 +159,8 @@ annex, cited separately, sharing one stored asset.
 **Asset** — a binary the user brought in or the app produced: a logo, a font,
 an annex PDF, an issued PDF. Named by the SHA-256 of its bytes (lower-case
 hex), stored once, never modified. Records hold the hash, never the bytes.
+The only record ever removed outright, and only once no record names it
+(garbage, such as the PDF of an annex taken off a draft).
 
 **Design reference** / **design snapshot** — a document names its design by
 id, so changing the design restyles every draft that uses it. Issuing freezes
@@ -189,13 +196,53 @@ the device id, so every device picks the same winner. There is no separate
 **Tombstone** — `deletedAt` on a deleted business, client, draft or payment.
 The record stays, so that a device syncing later learns of the deletion
 instead of restoring it; a deleted payment counts for nothing. Issued
-documents have none: they are never deleted.
+documents have none: they are never deleted. Storage refuses to remove any
+of these outright.
+
+**Provenance** — on a document converted from a v2 invoice: `from: "v2"`,
+the v2 number as it was typed, and the v2 status (draft or final). Never a
+v3 number: nothing allocates from it, compares with it or makes it unique;
+an issued document gets its number from its series alone.
 
 **Amount bound** — every amount a document computes (each line, share and
 tax, the totals, the balance) stays within ±10^15 minor units, so every
 amount is an exact JS number. The document schema checks all but the paid
 amount and the balance, which depend on the payments; recording a payment
 checks those.
+
+### The v3 storage port
+
+In the code (`@inevoice/storage/v3`, task M3); nothing in the app uses it
+until the engine does (M4).
+
+**Storage port** (v3) — `StoragePort`: everything the engine may know about
+where records live. Adapters: in memory, IndexedDB, and SQLite to come; one
+contract suite holds them equal. Not v2's `StorageAdapter`.
+
+**Changeset** — the writes applied together, all or nothing, in one
+transaction: puts of whole records, tombstones, and deletes (of unused
+assets only). A record is written at most once in one.
+
+**Refusal** — a changeset storage would not apply (`ChangesetRejected`),
+with every **problem** it found: which write, which record, why (a schema's
+path and message, the document that already has a number, the missing
+asset…). Nothing of a refused changeset is written.
+
+**Change feed** — what storage tells its subscribers after each commit:
+which records changed, in commit order, never for a refused changeset. One
+adapter's own commits only; other tabs are the engine's to connect.
+
+**Device id** — this device's id, kept with its data, which every clock
+stamp it makes names.
+
+**Migration** (v2 → v3) — opening a database a v2 build wrote converts its v2
+tables into v3 records once, keeping the v2 tables as they were. What it
+could not convert stays in the v2 tables and is in the **migration report**:
+what was read and made, every row **skipped** and why, the **notes** — what
+a converted row needed that v2 did not settle, such as a payment's date —
+and the rules every conversion applies. The **migration record** holds the
+report; written with the converted records, it is what says the migration
+happened.
 
 ## Rules the code keeps
 

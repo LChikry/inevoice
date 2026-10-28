@@ -1,7 +1,17 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Client, Invoice, LineItem, Profile, Template } from "@inevoice/core";
+import {
+  computeTotals as v2Totals,
+  newAnnex,
+  newInvoice,
+  partyFromClient,
+  type Client,
+  type Invoice,
+  type LineItem,
+  type Profile,
+  type Template,
+} from "@inevoice/core";
 import { assetHash, computeTotals, DocumentSchema } from "@inevoice/core/v3";
 import { DexieAdapter } from "../dexie";
 import { bytesOf } from "./fixtures";
@@ -65,8 +75,15 @@ function invoice(id: string, partial: Partial<Invoice> = {}): Invoice {
   };
 }
 
-/** The data `__seedFixture()` seeds (apps/web/src/dev/fixture.ts), as a v4 build stores it. */
-function fixture() {
+/**
+ * The worked example `__seedFixture()` seeds (apps/web/src/dev/fixture.ts),
+ * made with core's own builders as the app makes it — `newInvoice` copies the
+ * profile's seller, bank and terms (with the due date they set), `newAnnex`
+ * names each annex — and written by today's build's adapter
+ * (`seedWorkedExample`), so the rows are the ones the app stores. Invoice and
+ * client ids are fixed so the cases can name them; annex ids are newAnnex's.
+ */
+function workedExample() {
   const profile: Profile = {
     from: {
       name: "Kestrel Labs SARL",
@@ -101,66 +118,107 @@ function fixture() {
     createdAt: "2026-02-11T00:00:00.000Z",
     address: "Łódź, Poland",
   };
-  const survey = pdf(1, 2, 3);
-  const timesheet = pdf(9, 9);
+  const surveyData = pdf(1, 2, 3);
+  const timesheetData = pdf(9, 9);
+  const survey = newAnnex({
+    title: "Łódź site survey",
+    fileName: "site-survey.pdf",
+    data: surveyData,
+  });
+  const timesheet = newAnnex({
+    title: "Timesheet Q1",
+    fileName: "timesheet-q1.pdf",
+    data: timesheetData,
+  });
   const items = Array.from({ length: 26 }, (_, i) =>
     item(`run-${i + 1}`, {
       title: `Instrumentation run ${String(i + 1).padStart(2, "0")}`,
+      ...(i % 3 === 0 ? { description: "Includes calibration and on-site verification." } : {}),
       qty: 1 + (i % 4),
       unitPrice: 45000 + i * 1500,
       taxPct: i % 2 === 0 ? 20 : 0,
-      annexRefs: i === 0 ? ["survey"] : i === 3 ? ["survey", "timesheet"] : [],
+      annexRefs: i === 0 ? [survey.id] : i === 3 ? [survey.id, timesheet.id] : [],
     }),
   );
-  const ls001 = invoice("inv-ls001", {
+  const ls001 = newInvoice(profile, {
+    id: "inv-ls001",
     clientId: lodz.id,
     number: "LS-001",
-    billTo: { name: lodz.name, address: lodz.address! },
+    billTo: partyFromClient(lodz),
     items,
     discount: { kind: "pct", value: 7.5 },
     paid: 250000,
-    annexes: [
-      {
-        id: "survey",
-        title: "Łódź site survey",
-        fileName: "site-survey.pdf",
-        sizeBytes: survey.size,
-      },
-      {
-        id: "timesheet",
-        title: "Timesheet Q1",
-        fileName: "timesheet-q1.pdf",
-        sizeBytes: timesheet.size,
-      },
-    ],
+    annexes: [survey, timesheet],
   });
-  const credit = invoice("inv-ai001", {
+  const credit = newInvoice(profile, {
+    id: "inv-ai001",
     clientId: acme.id,
     number: "AI-001",
-    billTo: { name: acme.name },
+    billTo: partyFromClient(acme),
     items: [
       item("consult", { title: "Consulting, February", unitPrice: 320000, taxPct: 20 }),
       item("credit", { title: "Credit — cancelled workshop", unitPrice: -80000, taxPct: 20 }),
     ],
     discount: { kind: "fixed", value: 15000 },
+    // The user removed the thank-you line here, and added a legal mention.
+    footer: { ...profile.footer, note: "", extra: "SARL au capital de 10 000 MAD" },
   });
-  const oneOff = invoice("inv-wal001", {
+  const oneOff = newInvoice(profile, {
+    id: "inv-wal001",
     number: "WAL-001",
     billTo: { name: "Walk-in Client" },
     status: "final",
     items: [item("calibration", { title: "One-off calibration", unitPrice: 60000 })],
+    footer: { ...profile.footer, note: "Merci !" },
+    showTax: true,
   });
   const template: Template = { id: "t1", name: "Mine", slots: { ...SLOTS, header: "header/B" } };
   return {
-    invoices: [ls001, credit, oneOff],
-    annexBlobs: [
-      { invoiceId: ls001.id, annexId: "survey", data: survey },
-      { invoiceId: ls001.id, annexId: "timesheet", data: timesheet },
-    ],
+    profile,
     clients: [acme, lodz],
-    templates: [template],
-    kv: [{ key: "profile", value: profile }],
+    invoices: [ls001, credit, oneOff],
+    template,
+    survey,
+    timesheet,
+    bytes: new Map([
+      [
+        ls001.id,
+        new Map([
+          [survey.id, surveyData],
+          [timesheet.id, timesheetData],
+        ]),
+      ],
+    ]),
   };
+}
+
+/** Writes `invoices` (and whatever else is given) through today's build's own adapter. */
+async function seedThroughV2(
+  name: string,
+  data: {
+    profile?: Profile;
+    clients?: Client[];
+    invoices?: Invoice[];
+    bytes?: Map<string, Map<string, Blob>>;
+    templates?: Template[];
+  },
+): Promise<void> {
+  const v2 = new DexieAdapter(name);
+  if (data.profile) await v2.setProfile(data.profile);
+  for (const c of data.clients ?? []) await v2.putClient(c);
+  for (const inv of data.invoices ?? [])
+    await v2.putInvoice(inv, data.bytes?.get(inv.id) ?? new Map());
+  for (const t of data.templates ?? []) await v2.putTemplate(t);
+  // `DexieAdapter` has no close of its own (the app never needs one); its
+  // database is reached here for that only.
+  (await (v2 as unknown as { db(): Promise<Dexie> }).db()).close();
+}
+
+/** The worked example, saved as today's build saves it. */
+async function seedWorkedExample(name: string) {
+  const ex = workedExample();
+  await seedThroughV2(name, { ...ex, templates: [ex.template] });
+  return ex;
 }
 
 /** Create a database the way the v4 build created one, and fill it. */
@@ -204,8 +262,7 @@ const fresh = () => `v2db-${crypto.randomUUID()}`;
 describe("opening a database written by today's build", () => {
   it("converts the worked example into v3 records, and the report says what it did", async () => {
     const name = fresh();
-    const rows = fixture();
-    await seedV4(name, rows);
+    const ex = await seedWorkedExample(name);
 
     // A fixed zone: the payment's date is a day there.
     const store = new IndexedDbStorage(name, { timeZone: "UTC" });
@@ -224,7 +281,10 @@ describe("opening a database written by today's build", () => {
     const [business] = await store.listBusinesses();
     expect(business).toMatchObject({
       legalName: "Kestrel Labs SARL",
-      defaults: { currency: "MAD" },
+      address: { lines: ["Rabat, Morocco"] },
+      contact: { email: "billing@kestrellabs.example", phone: "+212 5 37 00 00 00" },
+      bankAccounts: [{ iban: "MA64 0111 0000 0000 0000 0000 123", bic: "BCPOMAMC" }],
+      defaults: { currency: "MAD", terms: { kind: "preset", preset: "net30" } },
     });
     expect((await store.listClients()).map((c) => c.name)).toEqual([
       "Acme Industries",
@@ -232,7 +292,7 @@ describe("opening a database written by today's build", () => {
     ]);
 
     const docs = await store.listDocuments();
-    expect(docs.map((d) => [d.id, d.status, d.provenance])).toEqual([
+    expect(docs.map((d) => [d.id, d.status, d.provenance]).sort()).toEqual([
       ["inv-ai001", "draft", { from: "v2", number: "AI-001", status: "draft" }],
       ["inv-ls001", "draft", { from: "v2", number: "LS-001", status: "draft" }],
       ["inv-wal001", "draft", { from: "v2", number: "WAL-001", status: "final" }],
@@ -245,21 +305,55 @@ describe("opening a database written by today's build", () => {
       "inv-wal001",
     ]);
 
+    // What newInvoice copied from the profile, as the app saved it.
+    const [v2ls, v2credit, v2oneOff] = ex.invoices;
     const ls = (await store.get("documents", "inv-ls001"))!;
+    expect(ls).toMatchObject({
+      issueDate: v2ls!.issueDate,
+      dueDate: v2ls!.dueDate,
+      terms: { kind: "preset", preset: "net30" },
+      seller: {
+        name: "Kestrel Labs SARL",
+        contact: { email: "billing@kestrellabs.example", phone: "+212 5 37 00 00 00" },
+      },
+      buyer: { clientId: "c-lodz", name: "Łódź Systems", address: { lines: ["Łódź, Poland"] } },
+      paymentAccount: { holder: "Kestrel Labs SARL", iban: "MA64 0111 0000 0000 0000 0000 123" },
+    });
+    expect(ls).not.toHaveProperty("thankYou");
     expect(ls.lines).toHaveLength(26);
-    expect(ls.lines[3]!.citations).toEqual(["survey", "timesheet"]);
+    expect(ls.lines[3]!.citations).toEqual([ex.survey.id, ex.timesheet.id]);
     expect(ls.lines[1]!.unitPrice).toBe(46500);
     const payments = await store.listPayments("inv-ls001");
-    expect(payments.map((p) => [p.amount, p.date])).toEqual([[250000, "2026-10-20"]]);
-    expect(computeTotals(ls, payments).paid).toBe(250000);
+    const savedDay = v2ls!.updatedAt.slice(0, 10);
+    const expectedDate = savedDay > v2ls!.issueDate ? savedDay : v2ls!.issueDate;
+    expect(payments.map((p) => [p.amount, p.date])).toEqual([[250000, expectedDate]]);
     const credit = (await store.get("documents", "inv-ai001"))!;
     expect(credit.lines.map((l) => l.unitPrice)).toEqual([320000, -80000]);
+    expect(credit).toMatchObject({ thankYou: "", footerText: "SARL au capital de 10 000 MAD" });
+    const oneOff = (await store.get("documents", "inv-wal001"))!;
+    expect(oneOff).toMatchObject({ thankYou: "Merci !", showTax: true });
+
+    // Every total as v2 computed it — what the PDFs that were sent showed.
+    for (const [v2, v3] of [
+      [v2ls!, ls],
+      [v2credit!, credit],
+      [v2oneOff!, oneOff],
+    ] as const) {
+      const was = v2Totals(v2);
+      const is = computeTotals(v3, await store.listPayments(v3.id));
+      expect([is.total, is.paid, is.balanceDue], v2.id).toEqual([
+        was.total,
+        was.paid,
+        was.balanceDue,
+      ]);
+    }
 
     // Annex bytes, stored by their hash, read back whole.
-    const [survey, timesheet] = rows.annexBlobs;
+    const surveyData = ex.bytes.get("inv-ls001")!.get(ex.survey.id)!;
+    const timesheetData = ex.bytes.get("inv-ls001")!.get(ex.timesheet.id)!;
     expect(ls.annexes.map((a) => a.assetHash)).toEqual([
-      await sha256(survey!.data),
-      await sha256(timesheet!.data),
+      await sha256(surveyData),
+      await sha256(timesheetData),
     ]);
     const stored = (await store.getAsset(ls.annexes[0]!.assetHash))!;
     expect(stored.asset).toMatchObject({
@@ -267,13 +361,13 @@ describe("opening a database written by today's build", () => {
       size: 7,
       originalName: "site-survey.pdf",
     });
-    expect(await bytesOf(stored.bytes)).toEqual(await bytesOf(survey!.data));
+    expect(await bytesOf(stored.bytes)).toEqual(await bytesOf(surveyData));
     store.close();
   });
 
   it("keeps every v2 table as it was, so today's build still opens it and a conversion can be redone", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    const ex = await seedWorkedExample(name);
     const before = v2Of(await rowsIn(name));
 
     const store = new IndexedDbStorage(name);
@@ -287,14 +381,14 @@ describe("opening a database written by today's build", () => {
       "inv-ls001",
       "inv-wal001",
     ]);
-    expect(await bytesOf((await today.getAnnexBytes("inv-ls001")).get("survey"))).toEqual([
+    expect(await bytesOf((await today.getAnnexBytes("inv-ls001")).get(ex.survey.id))).toEqual([
       0x25, 0x50, 0x44, 0x46, 1, 2, 3,
     ]);
   });
 
   it("converts once: the next open finds the record of it and reads the v2 tables no more", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const first = new IndexedDbStorage(name);
     const converted = await first.open();
     first.close();
@@ -312,7 +406,7 @@ describe("opening a database written by today's build", () => {
 
   it("says when today's build saved to the v2 tables after the conversion: what it saved is not in v3", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const first = new IndexedDbStorage(name);
     await first.open();
     first.close();
@@ -331,7 +425,7 @@ describe("opening a database written by today's build", () => {
 
   it("can be redone: with its record and the v3 records gone, the next open converts again", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const first = new IndexedDbStorage(name);
     await first.open();
     first.close();
@@ -361,24 +455,23 @@ describe("a library the size of a real one", () => {
   // shape that once made the IndexedDB adapter's transaction commit early.
   it("converts whole in one open", { timeout: 60000 }, async () => {
     const name = fresh();
-    const rows = fixture();
-    const [ls001] = rows.invoices;
+    const ex = await seedWorkedExample(name);
+    const [ls001] = ex.invoices;
     const copies = Array.from({ length: 150 }, (_, i) => ({
       ...ls001!,
       id: `inv-copy-${i}`,
       number: `LS-${100 + i}`,
     }));
-    await seedV4(name, {
-      ...rows,
-      invoices: [...rows.invoices, ...copies],
-      annexBlobs: [
-        ...rows.annexBlobs,
-        ...copies.flatMap((c, i) => [
-          { invoiceId: c.id, annexId: "survey", data: pdf(i % 7, 1) },
-          { invoiceId: c.id, annexId: "timesheet", data: pdf(i % 7, 2) },
+    const bytes = new Map(
+      copies.map((c, i) => [
+        c.id,
+        new Map([
+          [ex.survey.id, pdf(i % 7, 1)],
+          [ex.timesheet.id, pdf(i % 7, 2)],
         ]),
-      ],
-    });
+      ]),
+    );
+    await seedThroughV2(name, { invoices: copies, bytes });
     const store = new IndexedDbStorage(name);
     const { migration } = await store.open();
     expect(migration.state === "converted" && migration.report.made).toEqual({
@@ -535,7 +628,7 @@ function failFirstWrite(name: string, table: string): () => void {
 describe("a conversion that fails part-way", () => {
   it("between reading and writing (hashing the annexes): nothing is written, and the next open converts", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     const killed = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(() => {
       throw new Error("the tab was killed while hashing");
@@ -561,7 +654,7 @@ describe("a conversion that fails part-way", () => {
 
   it("in its write: the transaction is undone whole — not one record, no record of it — and the next open converts", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const restore = failFirstWrite(name, STORES.payments);
     const first = new IndexedDbStorage(name);
     const failure = await first.open().catch((err: unknown) => err);
@@ -582,7 +675,7 @@ describe("a conversion that fails part-way", () => {
 describe("v2 rows written while the conversion runs", () => {
   it("are not lost: the write sees they changed, and the conversion starts again from them", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     let wrote = false;
     // Today's build, in another tab, saves an invoice while this one hashes.
@@ -610,7 +703,7 @@ describe("v2 rows written while the conversion runs", () => {
 describe("v3 records written while the conversion runs", () => {
   it("are never merged into: the write finds them, and converts nothing", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     let wrote = false;
     const mine = {
@@ -645,7 +738,7 @@ describe("v3 records written while the conversion runs", () => {
 describe("two tabs opening at once", () => {
   it("convert once: one writes, the other finds it written", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const a = new IndexedDbStorage(name);
     const b = new IndexedDbStorage(name);
     const outcomes = await Promise.all([a.open(), b.open()]);
@@ -663,7 +756,7 @@ describe("two tabs opening at once", () => {
 describe("v3 records already there with no record of a conversion", () => {
   it("are never overwritten or merged into: nothing is converted, and the open says so", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const db = libraryDB(name);
     await db.open();
     const mine = {
@@ -713,7 +806,7 @@ describe("an upgrade to the v3 tables that another connection blocks", () => {
   // build holding the database left this open waiting with no word.
   it("is reported at once, and the open goes on by itself once that connection closes", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     vi.spyOn(console, "warn").mockImplementation(() => {}); // Dexie reports the block
     const holder = await holdOpen(name);
     const onBlocked = vi.fn();
@@ -730,7 +823,7 @@ describe("an upgrade to the v3 tables that another connection blocks", () => {
 
   it("is reported after the deadline when no blocked event reaches it", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const holder = await holdOpen(name);
     const first = new IndexedDbStorage(name); // its upgrade waits on the holder
@@ -750,7 +843,7 @@ describe("an upgrade to the v3 tables that another connection blocks", () => {
 
   it("is not reported when the open is only quick", async () => {
     const name = fresh();
-    await seedV4(name, fixture());
+    await seedWorkedExample(name);
     const onBlocked = vi.fn();
     const store = new IndexedDbStorage(name, { onBlocked });
     await store.open();
@@ -764,7 +857,7 @@ describe("a database still under the pre-rename name", () => {
   it("is moved first, by Q0's move, then converted", async () => {
     const from = `old-${crypto.randomUUID()}`;
     const to = fresh();
-    await seedV4(from, fixture());
+    await seedWorkedExample(from);
 
     const store = new IndexedDbStorage(to, { movesFrom: from });
     const opened = await store.open();
@@ -782,7 +875,7 @@ describe("a database still under the pre-rename name", () => {
   });
 
   it('by default is "invoice-maker", moved into "inevoice"', async () => {
-    await seedV4("invoice-maker", fixture());
+    await seedWorkedExample("invoice-maker");
     const store = new IndexedDbStorage();
     const opened = await store.open();
     expect(opened.moved?.former).toBe("deleted");

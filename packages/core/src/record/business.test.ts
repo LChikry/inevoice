@@ -175,6 +175,9 @@ describe("sellerSnapshot", () => {
       ok: false,
       error: expect.stringMatching(/^defaults.bankAccountId: /),
     });
+    // Changed in M3 (D5): this case was a blank legal name, which a business
+    // may now have (decision 20 — v2's profile may have none). Any field the
+    // schema still refuses shows the same: the reason, not an empty seller.
     expect(sellerSnapshot({ ...b, createdAt: "yesterday" })).toEqual({
       ok: false,
       error: expect.stringMatching(/^createdAt: /),

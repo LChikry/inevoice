@@ -260,7 +260,8 @@ describe("convertV2 over libraries v2 could have stored", () => {
   // holds exactly, amounts far inside the bound — every such invoice
   // converts, with a payment when something was paid.
   it("makes every invoice whose ids and numbers v3 holds, and its payment", () => {
-    const cleanId = fc.stringMatching(/^[A-Za-z0-9]{1,12}$/);
+    // Prefixed, so never a reserved key (`constructor`), which v3 rightly refuses.
+    const cleanId = fc.stringMatching(/^[A-Za-z0-9]{1,11}$/).map((s) => `i${s}`);
     const clean: fc.Arbitrary<Invoice> = invoice.chain(({ clientId: _client, ...inv }) =>
       fc
         .record({

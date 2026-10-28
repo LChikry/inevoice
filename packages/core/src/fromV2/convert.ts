@@ -63,7 +63,7 @@ export interface V2Rows<B> {
   annexFiles: ReadonlyMap<string, ReadonlyMap<string, AnnexFile<B>>>;
 }
 
-/** An annex's bytes as the caller read them: their SHA-256, their length, and the bytes themselves. */
+/** An annex's bytes as the caller read them: their SHA-256, their length, the bytes themselves. */
 export interface AnnexFile<B> {
   hash: AssetHash;
   size: number;
@@ -101,7 +101,13 @@ export interface MigrationReport {
   /** v2 rows read, by table (`annexes`: annex PDFs found). */
   read: { profile: number; clients: number; invoices: number; templates: number; annexes: number };
   /** v3 records made. */
-  made: { businesses: number; clients: number; documents: number; payments: number; assets: number };
+  made: {
+    businesses: number;
+    clients: number;
+    documents: number;
+    payments: number;
+    assets: number;
+  };
   /** v2 data that became no v3 record, and why. The v2 rows keep it. */
   skipped: ReportEntry[];
   /** What a converted row needed that v2 did not settle, or that v3 holds otherwise. */
@@ -121,28 +127,32 @@ export interface ReportEntry {
 
 /** The conversion's rules, as `report.rules` states them. */
 export const CONVERSION_RULES: readonly string[] = [
-  "Each v2 invoice becomes a v3 draft: v3 numbers a document only when it issues it, and a v2 invoice " +
-    "has no stored PDF to be issued with. Its v2 number and status (draft or final) are kept on it as " +
-    "provenance, which nothing reads as a v3 number.",
-  "A paid amount becomes one payment, dated the day the invoice was last saved (its updatedAt, in UTC): " +
-    "v2 kept no payment date, and that is the last day it can have been entered.",
-  "A line's tax rate becomes a VAT category with that rate: S (standard rate) above 0%, Z (zero rated) " +
-    "at 0%. Z says only what v2 printed, a rate of 0; exempt, reverse charge and outside the scope of VAT " +
-    "each claim a reason v2 never recorded. Choose another category before issuing where one applies.",
+  "Each v2 invoice becomes a v3 draft: v3 numbers a document only when it issues it, " +
+    "and a v2 invoice has no stored PDF to be issued with. Its v2 number and status " +
+    "(draft or final) are kept on it as provenance, which nothing reads as a v3 number.",
+  "A paid amount becomes one payment, dated the day the invoice was last saved (its " +
+    "updatedAt, in UTC): v2 kept no payment date, and that is the last day it can have " +
+    "been entered.",
+  "A line's tax rate becomes a VAT category with that rate: S (standard rate) above " +
+    "0%, Z (zero rated) at 0%. Z says only what v2 printed, a rate of 0; exempt, reverse " +
+    "charge and outside the scope of VAT each claim a reason v2 never recorded. Choose " +
+    "another category before issuing where one applies.",
   'v2 lines have no unit: each gets C62 ("one"), the UN/ECE code for a plain count.',
-  "Slots become the design they make up: header/A with parties/A is classic, header/B with parties/B is " +
-    "columns, header/A with parties/B is classic-with-columns-parties, header/B with parties/A is " +
-    "columns-with-classic-parties. An unknown variant takes its slot's default, as v2 does.",
-  "Annex PDFs become assets named by their SHA-256: the same file attached twice is stored once. Annex " +
-    "ids and titles, and every citation, are kept.",
-  "The profile becomes the business, with v2's defaults where it set none (USD, English, the classic " +
-    "design, A4); it has no numbering code until one is chosen, which issuing asks for. Client acronyms " +
-    "are not part of v3, whose numbering does not involve the client: each one is noted, and its v2 row " +
-    "keeps it.",
-  "Amounts in MGA and MRU are multiplied by 20: v2 counted fifths of the unit, v3 counts hundredths.",
-  "Every converted record carries a clock stamp from this device, at the last time v2 kept for it: an " +
-    "invoice's updatedAt, a client's createdAt (v2 kept no later one), and the conversion's own time for " +
-    "the profile, which kept none.",
+  "Slots become the design they make up: header/A with parties/A is classic, header/B " +
+    "with parties/B is columns, header/A with parties/B is classic-with-columns-parties, " +
+    "header/B with parties/A is columns-with-classic-parties. An unknown variant takes " +
+    "its slot's default, as v2 does.",
+  "Annex PDFs become assets named by their SHA-256: the same file attached twice is " +
+    "stored once. Annex ids and titles, and every citation, are kept.",
+  "The profile becomes the business, with v2's defaults where it set none (USD, " +
+    "English, the classic design, A4); it has no numbering code until one is chosen, " +
+    "which issuing asks for. Client acronyms are not part of v3, whose numbering does " +
+    "not involve the client: each one is noted, and its v2 row keeps it.",
+  "Amounts in MGA and MRU are multiplied by 20: v2 counted fifths of the unit, v3 " +
+    "counts hundredths.",
+  "Every converted record carries a clock stamp from this device, at the last time v2 " +
+    "kept for it: an invoice's updatedAt, a client's createdAt (v2 kept no later one), " +
+    "and the conversion's own time for the profile, which kept none.",
   "Template presets stay in the v2 tables: v3 has no saved designs yet.",
 ];
 
@@ -162,7 +172,9 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
       table: "profile",
       id: "profile",
       label: "Profile",
-      message: "There was no profile: the invoices' business starts empty, with v2's defaults (USD, English).",
+      message:
+        "There was no profile: the invoices' business starts empty, " +
+        "with v2's defaults (USD, English).",
     });
   }
 
@@ -197,7 +209,8 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
         notes.push(made.payment.note);
       } else {
         const message = made.payment.ok
-          ? `Its paid amount is not carried: payment id ${made.payment.payment.id} is another invoice's`
+          ? `Its paid amount is not carried: payment id ${made.payment.payment.id} ` +
+            "is another invoice's"
           : made.payment.message;
         skipped.push({ ...made.label, message });
       }
@@ -373,18 +386,32 @@ function convertProfile(
     createdAt: options.now,
     lastChange: stamp(options.now),
   };
-  const entry = (message: string): ReportEntry => ({ table: "profile", id: "profile", label: "Profile", message });
+  const entry = (message: string): ReportEntry => ({
+    table: "profile",
+    id: "profile",
+    label: "Profile",
+    message,
+  });
 
   if (raw === undefined) return empty;
   const parsed = V2ProfileSchema.safeParse(raw);
   if (!parsed.success) {
-    skipped.push(entry(`The profile could not be read (${issuesOf(parsed.error)}): the business starts empty.`));
+    skipped.push(
+      entry(
+        `The profile could not be read (${issuesOf(parsed.error)}): the business starts empty.`,
+      ),
+    );
     return empty;
   }
   const p = parsed.data;
   const currency = isCurrency(p.defaultCurrency) ? p.defaultCurrency : "USD";
   if (p.defaultCurrency !== undefined && currency !== p.defaultCurrency) {
-    notes.push(entry(`Its default currency ${p.defaultCurrency} is not one v3 knows: new documents start in USD.`));
+    notes.push(
+      entry(
+        `Its default currency ${p.defaultCurrency} is not one v3 knows: ` +
+          "new documents start in USD.",
+      ),
+    );
   }
   const account = bankAccount(p.footer.bank, "saved");
   const terms = convertTerms(p.defaultTerms);
@@ -410,7 +437,12 @@ function convertProfile(
   };
   const checked = BusinessSchema.safeParse(business);
   if (!checked.success) {
-    skipped.push(entry(`The profile does not make a v3 business (${issuesOf(checked.error)}): the business starts empty.`));
+    skipped.push(
+      entry(
+        `The profile does not make a v3 business (${issuesOf(checked.error)}): ` +
+          "the business starts empty.",
+      ),
+    );
     return empty;
   }
   return checked.data;
@@ -425,11 +457,22 @@ function convertClient(
   const id = stringField(raw, "id");
   const parsed = V2ClientSchema.safeParse(raw);
   if (!parsed.success) {
-    return { ok: false, entry: { table: "clients", id, label: id, message: `Not a client v2 wrote: ${issuesOf(parsed.error)}` } };
+    return {
+      ok: false,
+      entry: {
+        table: "clients",
+        id,
+        label: id,
+        message: `Not a client v2 wrote: ${issuesOf(parsed.error)}`,
+      },
+    };
   }
   const c = parsed.data;
   const label = c.name || c.id;
-  const refuse = (message: string) => ({ ok: false as const, entry: { table: "clients" as const, id: c.id, label, message } });
+  const refuse = (message: string) => ({
+    ok: false as const,
+    entry: { table: "clients" as const, id: c.id, label, message },
+  });
   if (!IdSchema.safeParse(c.id).success) return refuse(`Its id "${c.id}" cannot be a v3 id`);
 
   const address = savedAddress(c.address);
@@ -453,7 +496,9 @@ function convertClient(
           table: "clients" as const,
           id: c.id,
           label,
-          message: `Its acronym ${c.acronym} is not carried: v3 numbers by series, not by client. The v2 row keeps it.`,
+          message:
+            `Its acronym ${c.acronym} is not carried: v3 numbers by series, not by client. ` +
+            "The v2 row keeps it.",
         }
       : undefined;
   return { ok: true, client: checked.data, ...(note ? { note } : {}) };
@@ -485,7 +530,12 @@ function convertInvoice<B>(
   const parsed = V2InvoiceSchema.safeParse(raw);
   if (!parsed.success) {
     const message = `Not an invoice v2 wrote: ${issuesOf(parsed.error)}`;
-    return { ok: false, annexesFound: 0, notes: [], entry: { table: "invoices", id: rawId, label: rawId, message } };
+    return {
+      ok: false,
+      annexesFound: 0,
+      notes: [],
+      entry: { table: "invoices", id: rawId, label: rawId, message },
+    };
   }
   const inv = parsed.data;
   const label: Label = { table: "invoices", id: inv.id, label: inv.number || inv.id };
@@ -507,7 +557,10 @@ function convertInvoice<B>(
   const currency = inv.currency as CurrencyCode;
   // v2 counted MGA and MRU in fifths (dinero.js's base 5); v3 in hundredths.
   const factor = currency === "MGA" || currency === "MRU" ? 20 : 1;
-  if (factor !== 1) note(`Its amounts were in fifths of a unit, as v2 counted ${currency}: they are multiplied by 20.`);
+  if (factor !== 1)
+    note(
+      `Its amounts were in fifths of a unit, as v2 counted ${currency}: they are multiplied by 20.`,
+    );
 
   const unknown = Object.keys(raw as object).filter((k) => !INVOICE_KEYS.has(k));
   if (unknown.length > 0) note(`Fields no v2 build reads were left behind: ${unknown.join(", ")}.`);
@@ -523,23 +576,39 @@ function convertInvoice<B>(
     const name = a.title || a.fileName;
     const f = files?.get(a.id);
     if (f === undefined || !(f.size >= 1)) {
-      note(`Annex "${name}" has ${f ? "an empty PDF" : "no stored PDF"}: it is left out, with its citations.`);
+      note(
+        `Annex "${name}" has ${f ? "an empty PDF" : "no stored PDF"}: ` +
+          "it is left out, with its citations.",
+      );
       continue;
     }
     const first = stored.get(f.hash) ?? assets.find((x) => x.asset.hash === f.hash);
     const originalName = nonBlank(a.fileName);
     if (first === undefined) {
       assets.push({
-        asset: { hash: f.hash, mediaType: "application/pdf", size: f.size, ...(originalName ? { originalName } : {}) },
+        asset: {
+          hash: f.hash,
+          mediaType: "application/pdf",
+          size: f.size,
+          ...(originalName ? { originalName } : {}),
+        },
         bytes: f.bytes,
       });
     }
     let title = a.title;
     // v2 printed the file name of an untitled annex. Stored once, the bytes
     // keep the first file's name, so this one keeps the name v2 printed.
-    if (first && a.title.trim() === "" && originalName && first.asset.originalName !== originalName) {
+    if (
+      first &&
+      a.title.trim() === "" &&
+      originalName &&
+      first.asset.originalName !== originalName
+    ) {
       title = a.fileName;
-      note(`Annex "${a.fileName}" had no title and is the same file as "${first.asset.originalName ?? ""}": it is titled "${a.fileName}", as v2 printed it.`);
+      note(
+        `Annex "${a.fileName}" had no title and is the same file as ` +
+          `"${first.asset.originalName ?? ""}": it is titled "${a.fileName}", as v2 printed it.`,
+      );
     }
     annexes.push({ id: a.id, assetHash: f.hash, title });
   }
@@ -549,18 +618,27 @@ function convertInvoice<B>(
   const lines: Line[] = [];
   for (const [i, it] of inv.items.entries()) {
     const where = `line ${i + 1}`;
-    if (!IdSchema.safeParse(it.id).success) problems.push(`${where}'s id "${it.id}" cannot be a v3 id`);
+    if (!IdSchema.safeParse(it.id).success)
+      problems.push(`${where}'s id "${it.id}" cannot be a v3 id`);
     const quantity = decimal(it.qty, QuantitySchema);
     if (quantity === undefined) {
-      problems.push(`${where}'s quantity ${it.qty} is not one v3 holds (0 to 999999999, at most 6 decimals)`);
+      problems.push(
+        `${where}'s quantity ${it.qty} is not one v3 holds (0 to 999999999, at most 6 decimals)`,
+      );
     }
     const rate = decimal(it.taxPct, PercentSchema);
     if (rate === undefined) {
-      problems.push(`${where}'s tax rate ${it.taxPct}% is not one v3 holds (0 to 100, at most 4 decimals)`);
+      problems.push(
+        `${where}'s tax rate ${it.taxPct}% is not one v3 holds (0 to 100, at most 4 decimals)`,
+      );
     }
     const citations = [...new Set(it.annexRefs.filter((ref) => attached.has(ref)))];
     const dangling = it.annexRefs.filter((ref) => !listed.has(ref));
-    if (dangling.length > 0) note(`${where} cited annexes the invoice does not list, which v2 never printed: ${dangling.join(", ")}.`);
+    if (dangling.length > 0)
+      note(
+        `${where} cited annexes the invoice does not list, which v2 never printed: ` +
+          `${dangling.join(", ")}.`,
+      );
     if (quantity === undefined || rate === undefined) continue;
     lines.push({
       id: it.id,
@@ -578,7 +656,8 @@ function convertInvoice<B>(
   let discount: Discount | undefined;
   if (inv.discount?.kind === "pct") {
     const rate = decimal(inv.discount.value, PercentSchema);
-    if (rate === undefined) problems.push(`the discount ${inv.discount.value}% is not one v3 holds`);
+    if (rate === undefined)
+      problems.push(`the discount ${inv.discount.value}% is not one v3 holds`);
     else discount = { kind: "percent", rate };
   } else if (inv.discount?.kind === "fixed") {
     discount = { kind: "fixed", amount: inv.discount.value * factor };
@@ -586,7 +665,8 @@ function convertInvoice<B>(
 
   const designId = designFor(inv.slots, note);
   const seller = snapshot(inv.from);
-  const hasBuyer = inv.clientId !== undefined || Object.values(inv.billTo).some((v) => v !== undefined);
+  const hasBuyer =
+    inv.clientId !== undefined || Object.values(inv.billTo).some((v) => v !== undefined);
   let clientId = inv.clientId;
   if (clientId !== undefined && !IdSchema.safeParse(clientId).success) {
     note(`Its link to client "${clientId}" is dropped: that id cannot be a v3 id.`);
@@ -602,7 +682,9 @@ function convertInvoice<B>(
     status: "draft",
     businessId: business.id,
     seller,
-    ...(hasBuyer ? { buyer: { ...snapshot(inv.billTo), ...(clientId !== undefined ? { clientId } : {}) } } : {}),
+    ...(hasBuyer
+      ? { buyer: { ...snapshot(inv.billTo), ...(clientId !== undefined ? { clientId } : {}) } }
+      : {}),
     issueDate: inv.issueDate,
     ...(inv.dueDate !== undefined ? { dueDate: inv.dueDate } : {}),
     currency,
@@ -620,7 +702,11 @@ function convertInvoice<B>(
     paperSize: "a4",
     createdAt: inv.createdAt,
     lastChange: stamp(inv.updatedAt),
-    provenance: { from: "v2", ...(inv.number !== undefined ? { number: inv.number } : {}), status: inv.status },
+    provenance: {
+      from: "v2",
+      ...(inv.number !== undefined ? { number: inv.number } : {}),
+      status: inv.status,
+    },
   };
   const checked = DocumentSchema.safeParse(document);
   if (!checked.success) {
@@ -629,7 +715,14 @@ function convertInvoice<B>(
   }
   const converted = checked.data as DraftDocument;
 
-  const result: InvoiceResult<B> = { ok: true, annexesFound, notes, label, document: converted, assets };
+  const result: InvoiceResult<B> = {
+    ok: true,
+    annexesFound,
+    notes,
+    label,
+    document: converted,
+    assets,
+  };
   if (inv.paid !== undefined && inv.paid !== 0) {
     result.payment = paymentFor(inv, converted, factor, stamp);
   }
@@ -645,11 +738,22 @@ function paymentFor(
   const amount = (inv.paid ?? 0) * factor;
   const date = inv.updatedAt.slice(0, 10);
   const id = `${inv.id.slice(0, 59)}-paid`;
-  const parsed = PaymentSchema.safeParse({ id, documentId: inv.id, amount, date, lastChange: stamp(inv.updatedAt) });
+  const parsed = PaymentSchema.safeParse({
+    id,
+    documentId: inv.id,
+    amount,
+    date,
+    lastChange: stamp(inv.updatedAt),
+  });
   const shown = amountText(amount, doc.currency);
-  if (!parsed.success) return { ok: false, message: `Its paid amount ${shown} is not carried: ${issuesOf(parsed.error)}` };
+  if (!parsed.success)
+    return {
+      ok: false,
+      message: `Its paid amount ${shown} is not carried: ${issuesOf(parsed.error)}`,
+    };
   const over = amountBoundProblem(doc, [parsed.data]);
-  if (over) return { ok: false, message: `Its paid amount ${shown} is not carried: ${over.message}` };
+  if (over)
+    return { ok: false, message: `Its paid amount ${shown} is not carried: ${over.message}` };
   return {
     ok: true,
     payment: parsed.data,
@@ -657,7 +761,9 @@ function paymentFor(
       table: "invoices",
       id: inv.id,
       label: inv.number || inv.id,
-      message: `Paid ${shown} becomes a payment dated ${date}, the day the invoice was last saved: v2 kept no date for it.`,
+      message:
+        `Paid ${shown} becomes a payment dated ${date}, the day the invoice was last saved: ` +
+        "v2 kept no date for it.",
     },
   };
 }
@@ -668,7 +774,11 @@ function paymentFor(
  * not (MGA and MRU under a percentage or a fractional quantity, README
  * invariant 17). `undefined` when they agree.
  */
-function totalChanged(raw: unknown, doc: DraftDocument, payments: readonly Payment[]): string | undefined {
+function totalChanged(
+  raw: unknown,
+  doc: DraftDocument,
+  payments: readonly Payment[],
+): string | undefined {
   const factor = doc.currency === "MGA" || doc.currency === "MRU" ? 20 : 1;
   let before: { total: number; balanceDue: number };
   try {
@@ -680,7 +790,8 @@ function totalChanged(raw: unknown, doc: DraftDocument, payments: readonly Payme
   const was = before.total * factor;
   if (was === after.total && before.balanceDue * factor === after.balanceDue) return undefined;
   return (
-    `v2 showed a total of ${amountText(was, doc.currency)}; v3 computes ${amountText(after.total, doc.currency)}` +
+    `v2 showed a total of ${amountText(was, doc.currency)}; ` +
+    `v3 computes ${amountText(after.total, doc.currency)}` +
     (factor !== 1 ? ` (v2's arithmetic in ${doc.currency} was not exact).` : ".")
   );
 }
@@ -693,10 +804,16 @@ function designFor(slots: Record<string, unknown>, note: (message: string) => vo
   const variant = (slot: SlotName): string => {
     const value = slots[slot];
     if (typeof value === "string" && known.has(value)) return value;
-    note(`Its ${slot} variant ${String(value)} is not one v2 knows: it takes the default, ${DEFAULT_SLOTS[slot]}.`);
+    note(
+      `Its ${slot} variant ${String(value)} is not one v2 knows: ` +
+        `it takes the default, ${DEFAULT_SLOTS[slot]}.`,
+    );
     return DEFAULT_SLOTS[slot];
   };
-  const chosen = Object.fromEntries(SLOT_ORDER.map((slot) => [slot, variant(slot)])) as Record<SlotName, string>;
+  const chosen = Object.fromEntries(SLOT_ORDER.map((slot) => [slot, variant(slot)])) as Record<
+    SlotName,
+    string
+  >;
   const header = chosen.header === "header/B" ? "B" : "A";
   const parties = chosen.parties === "parties/B" ? "B" : "A";
   if (header === "A") return parties === "A" ? "classic" : "classic-with-columns-parties";
@@ -742,7 +859,10 @@ function savedContact(p: V2Party): Contact | undefined {
  * anything. On a saved record a blank field is dropped; on a document
  * (`draft`) it is kept, as the page showed it.
  */
-function bankAccount(bank: V2Bank | undefined, strength: "saved" | "draft"): BankAccount | undefined {
+function bankAccount(
+  bank: V2Bank | undefined,
+  strength: "saved" | "draft",
+): BankAccount | undefined {
   if (bank === undefined) return undefined;
   const keep = (v: string | undefined) => (strength === "draft" ? v : nonBlank(v));
   const fields = {
@@ -753,7 +873,9 @@ function bankAccount(bank: V2Bank | undefined, strength: "saved" | "draft"): Ban
     accountNumber: keep(bank.accountNumber),
   };
   const holder = keep(bank.accountName);
-  const anything = [holder, ...Object.values(fields)].some((v) => v !== undefined && v.trim() !== "");
+  const anything = [holder, ...Object.values(fields)].some(
+    (v) => v !== undefined && v.trim() !== "",
+  );
   if (!anything) return undefined;
   const account: BankAccount = { id: "bank-1", holder: holder ?? "" };
   for (const [key, value] of Object.entries(fields)) {
@@ -773,7 +895,10 @@ function convertTerms(t: z.infer<typeof V2TermsSchema> | undefined): Terms | und
  * `undefined` when `schema` refuses it (too many digits, out of range).
  * Never rounds: a v2 quantity v3 cannot hold exactly is not converted.
  */
-export function decimal(n: number, schema: { safeParse(v: unknown): { success: boolean } }): string | undefined {
+export function decimal(
+  n: number,
+  schema: { safeParse(v: unknown): { success: boolean } },
+): string | undefined {
   const text = decimalOf(n);
   return text !== undefined && schema.safeParse(text).success ? text : undefined;
 }
@@ -813,7 +938,8 @@ function amountText(minor: number, currency: CurrencyCode): string {
   const exponent = CURRENCY_EXPONENTS[currency];
   const sign = minor < 0 ? "-" : "";
   const digits = String(Math.abs(minor)).padStart(exponent + 1, "0");
-  const whole = exponent === 0 ? digits : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+  const whole =
+    exponent === 0 ? digits : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
   return `${sign}${whole} ${currency}`;
 }
 

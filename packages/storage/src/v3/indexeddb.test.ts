@@ -40,7 +40,12 @@ describe("asset bytes", () => {
 
     const db = libraryDB(name);
     const [meta] = await db.table(STORES.assets).toArray();
-    expect(Object.keys(meta as object).sort()).toEqual(["hash", "mediaType", "originalName", "size"]);
+    expect(Object.keys(meta as object).sort()).toEqual([
+      "hash",
+      "mediaType",
+      "originalName",
+      "size",
+    ]);
     const [row] = await db.table(BYTES_STORE).toArray();
     expect((row as { bytes: unknown }).bytes).toBeInstanceOf(Blob);
     db.close();

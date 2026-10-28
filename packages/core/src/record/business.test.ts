@@ -69,9 +69,16 @@ describe("BusinessSchema", () => {
   // spaces included. Saved accounts are held at draft strength, as a
   // document's payment account is; issuing applies BankAccountSchema (M2).
   it("holds its bank accounts as they were typed", () => {
-    const typed = { id: "acc1", holder: "", iban: "MA64 0111 0000 0000 0000 0000 123", bic: "bcpomamc" };
-    expect(issues(business({ bankAccounts: [typed], defaults: { ...business().defaults, bankAccountId: "acc1" } }))).toEqual([]);
-    expect(issues(business({ bankAccounts: [{ ...typed, sortCode: "1" } as never] }))).not.toEqual([]);
+    const typed = {
+      id: "acc1",
+      holder: "",
+      iban: "MA64 0111 0000 0000 0000 0000 123",
+      bic: "bcpomamc",
+    };
+    const defaults = { ...business().defaults, bankAccountId: "acc1" };
+    expect(issues(business({ bankAccounts: [typed], defaults }))).toEqual([]);
+    const unknownKey = { ...typed, sortCode: "1" } as never;
+    expect(issues(business({ bankAccounts: [unknownKey] }))).not.toEqual([]);
   });
 
   // New in M3 (D5): v2 has no numbering code; a converted business has none
@@ -84,7 +91,8 @@ describe("BusinessSchema", () => {
   // New in M3 (D4): v2's profile holds the thank-you line and the footer text
   // new invoices start with; a business's defaults hold them now.
   it("starts new documents with its thank-you line and footer text", () => {
-    const defaults = { ...business().defaults, thankYou: "", footerText: "SARL au capital de 10 000 MAD" };
+    const footerText = "SARL au capital de 10 000 MAD";
+    const defaults = { ...business().defaults, thankYou: "", footerText };
     expect(issues(business({ defaults }))).toEqual([]);
   });
 

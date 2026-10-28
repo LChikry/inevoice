@@ -120,8 +120,18 @@ function fixture() {
     discount: { kind: "pct", value: 7.5 },
     paid: 250000,
     annexes: [
-      { id: "survey", title: "Łódź site survey", fileName: "site-survey.pdf", sizeBytes: survey.size },
-      { id: "timesheet", title: "Timesheet Q1", fileName: "timesheet-q1.pdf", sizeBytes: timesheet.size },
+      {
+        id: "survey",
+        title: "Łódź site survey",
+        fileName: "site-survey.pdf",
+        sizeBytes: survey.size,
+      },
+      {
+        id: "timesheet",
+        title: "Timesheet Q1",
+        fileName: "timesheet-q1.pdf",
+        sizeBytes: timesheet.size,
+      },
     ],
   });
   const credit = invoice("inv-ai001", {
@@ -154,7 +164,10 @@ function fixture() {
 }
 
 /** Create a database the way the v4 build created one, and fill it. */
-async function seedV4(name: string, rows: Partial<Record<string, readonly unknown[]>>): Promise<void> {
+async function seedV4(
+  name: string,
+  rows: Partial<Record<string, readonly unknown[]>>,
+): Promise<void> {
   const db = new Dexie(name);
   db.version(4).stores({
     invoices: "id, clientId, updatedAt",
@@ -165,12 +178,13 @@ async function seedV4(name: string, rows: Partial<Record<string, readonly unknow
   });
   await db.open();
   await db.transaction("rw", db.tables, async () => {
-    for (const [table, list] of Object.entries(rows)) await db.table(table).bulkAdd([...(list ?? [])]);
+    for (const [table, list] of Object.entries(rows))
+      await db.table(table).bulkAdd([...(list ?? [])]);
   });
   db.close();
 }
 
-/** Every row of every table, read without declaring a schema (so nothing is created or upgraded). */
+/** Every row of every table, read without a schema (so nothing is created or upgraded). */
 async function rowsIn(name: string): Promise<Record<string, unknown[]>> {
   const db = new Dexie(name);
   await db.open();
@@ -180,7 +194,8 @@ async function rowsIn(name: string): Promise<Record<string, unknown[]>> {
   return rows;
 }
 
-const v2Of = (rows: Record<string, unknown[]>) => Object.fromEntries(V2_TABLES.map((t) => [t, rows[t]]));
+const v2Of = (rows: Record<string, unknown[]>) =>
+  Object.fromEntries(V2_TABLES.map((t) => [t, rows[t]]));
 const v3Count = (rows: Record<string, unknown[]>) =>
   Object.values(STORES).reduce((n, store) => n + (rows[store]?.length ?? 0), 0);
 
@@ -196,12 +211,24 @@ describe("opening a database written by today's build", () => {
     const { migration } = await store.open();
     expect(migration.state).toBe("converted");
     const report = migration.state === "converted" ? migration.report : undefined;
-    expect(report?.made).toEqual({ businesses: 1, clients: 2, documents: 3, payments: 1, assets: 2 });
+    expect(report?.made).toEqual({
+      businesses: 1,
+      clients: 2,
+      documents: 3,
+      payments: 1,
+      assets: 2,
+    });
     expect(report?.skipped).toEqual([expect.objectContaining({ table: "templates", id: "t1" })]);
 
     const [business] = await store.listBusinesses();
-    expect(business).toMatchObject({ legalName: "Kestrel Labs SARL", defaults: { currency: "MAD" } });
-    expect((await store.listClients()).map((c) => c.name)).toEqual(["Acme Industries", "Łódź Systems"]);
+    expect(business).toMatchObject({
+      legalName: "Kestrel Labs SARL",
+      defaults: { currency: "MAD" },
+    });
+    expect((await store.listClients()).map((c) => c.name)).toEqual([
+      "Acme Industries",
+      "Łódź Systems",
+    ]);
 
     const docs = await store.listDocuments();
     expect(docs.map((d) => [d.id, d.status, d.provenance])).toEqual([
@@ -210,8 +237,12 @@ describe("opening a database written by today's build", () => {
       ["inv-wal001", "draft", { from: "v2", number: "WAL-001", status: "final" }],
     ]);
     for (const d of docs) expect(DocumentSchema.safeParse(d).success).toBe(true);
-    expect((await store.listDocuments({ clientId: "c-lodz" })).map((d) => d.id)).toEqual(["inv-ls001"]);
-    expect((await store.listDocuments({ clientId: null })).map((d) => d.id)).toEqual(["inv-wal001"]);
+    expect((await store.listDocuments({ clientId: "c-lodz" })).map((d) => d.id)).toEqual([
+      "inv-ls001",
+    ]);
+    expect((await store.listDocuments({ clientId: null })).map((d) => d.id)).toEqual([
+      "inv-wal001",
+    ]);
 
     const ls = (await store.get("documents", "inv-ls001"))!;
     expect(ls.lines).toHaveLength(26);
@@ -225,9 +256,16 @@ describe("opening a database written by today's build", () => {
 
     // Annex bytes, stored by their hash, read back whole.
     const [survey, timesheet] = rows.annexBlobs;
-    expect(ls.annexes.map((a) => a.assetHash)).toEqual([await sha256(survey!.data), await sha256(timesheet!.data)]);
+    expect(ls.annexes.map((a) => a.assetHash)).toEqual([
+      await sha256(survey!.data),
+      await sha256(timesheet!.data),
+    ]);
     const stored = (await store.getAsset(ls.annexes[0]!.assetHash))!;
-    expect(stored.asset).toMatchObject({ mediaType: "application/pdf", size: 7, originalName: "site-survey.pdf" });
+    expect(stored.asset).toMatchObject({
+      mediaType: "application/pdf",
+      size: 7,
+      originalName: "site-survey.pdf",
+    });
     expect(await bytesOf(stored.bytes)).toEqual(await bytesOf(survey!.data));
     store.close();
   });
@@ -243,8 +281,14 @@ describe("opening a database written by today's build", () => {
     expect(v2Of(await rowsIn(name))).toEqual(before);
 
     const today = new DexieAdapter(name);
-    expect((await today.listInvoices()).map((i) => i.id).sort()).toEqual(["inv-ai001", "inv-ls001", "inv-wal001"]);
-    expect(await bytesOf((await today.getAnnexBytes("inv-ls001")).get("survey"))).toEqual([0x25, 0x50, 0x44, 0x46, 1, 2, 3]);
+    expect((await today.listInvoices()).map((i) => i.id).sort()).toEqual([
+      "inv-ai001",
+      "inv-ls001",
+      "inv-wal001",
+    ]);
+    expect(await bytesOf((await today.getAnnexBytes("inv-ls001")).get("survey"))).toEqual([
+      0x25, 0x50, 0x44, 0x46, 1, 2, 3,
+    ]);
   });
 
   it("converts once: the next open finds the record of it and reads the v2 tables no more", async () => {
@@ -292,11 +336,15 @@ describe("opening a database written by today's build", () => {
     first.close();
 
     const db = libraryDB(name);
-    await db.transaction("rw", [...Object.values(STORES), META_STORE, "v3_assetBytes"], async () => {
-      for (const store of Object.values(STORES)) await db.table(store).clear();
-      await db.table("v3_assetBytes").clear();
-      await db.table(META_STORE).delete("migrated:v2");
-    });
+    await db.transaction(
+      "rw",
+      [...Object.values(STORES), META_STORE, "v3_assetBytes"],
+      async () => {
+        for (const store of Object.values(STORES)) await db.table(store).clear();
+        await db.table("v3_assetBytes").clear();
+        await db.table(META_STORE).delete("migrated:v2");
+      },
+    );
     db.close();
 
     const next = new IndexedDbStorage(name);
@@ -314,7 +362,11 @@ describe("a library the size of a real one", () => {
     const name = fresh();
     const rows = fixture();
     const [ls001] = rows.invoices;
-    const copies = Array.from({ length: 150 }, (_, i) => ({ ...ls001!, id: `inv-copy-${i}`, number: `LS-${100 + i}` }));
+    const copies = Array.from({ length: 150 }, (_, i) => ({
+      ...ls001!,
+      id: `inv-copy-${i}`,
+      number: `LS-${100 + i}`,
+    }));
     await seedV4(name, {
       ...rows,
       invoices: [...rows.invoices, ...copies],
@@ -374,16 +426,27 @@ describe("opening a database an older build left at v1", () => {
   it("upgrades it through every v2 version, then converts it, inline annex bytes and all", async () => {
     const name = fresh();
     const db = new Dexie(name);
-    db.version(1).stores({ invoices: "id, clientId, updatedAt", clients: "id, acronym", templates: "id", kv: "key" });
+    db.version(1).stores({
+      invoices: "id, clientId, updatedAt",
+      clients: "id, acronym",
+      templates: "id",
+      kv: "key",
+    });
     await db.open();
-    const { annexes: _a, issueDate: _d, ...rest } = invoice("inv-old", {
+    const {
+      annexes: _a,
+      issueDate: _d,
+      ...rest
+    } = invoice("inv-old", {
       number: "MM-001",
       items: [item("i1", { annexRefs: ["a1"] })],
     });
     await db.table("invoices").put({
       ...rest,
       schemaVersion: 1,
-      attachments: [{ id: "a1", letter: "A", title: "Survey", fileName: "survey.pdf", data: pdf(5) }],
+      attachments: [
+        { id: "a1", letter: "A", title: "Survey", fileName: "survey.pdf", data: pdf(5) },
+      ],
     });
     await db.table("clients").bulkPut([
       { id: "first", name: "Acme Inc", acronym: "AI", createdAt: "2026-01-01T00:00:00.000Z" },
@@ -398,7 +461,9 @@ describe("opening a database an older build left at v1", () => {
     expect(doc.issueDate).toBe("2026-10-01");
     expect(doc.annexes).toEqual([{ id: "a1", assetHash: await sha256(pdf(5)), title: "Survey" }]);
     expect(doc.lines[0]!.citations).toEqual(["a1"]);
-    expect(await bytesOf((await store.getAsset(doc.annexes[0]!.assetHash))!.bytes)).toEqual(await bytesOf(pdf(5)));
+    expect(await bytesOf((await store.getAsset(doc.annexes[0]!.assetHash))!.bytes)).toEqual(
+      await bytesOf(pdf(5)),
+    );
     expect((await store.listClients()).map((c) => c.id)).toEqual(["first", "second"]);
     store.close();
   });
@@ -408,19 +473,30 @@ describe("rows v3 cannot hold, and amounts it holds otherwise", () => {
   it("are listed in the report, kept in the v2 tables, and the rest converts", async () => {
     const name = fresh();
     const tooPrecise = invoice("inv-x", { number: "X-1", items: [item("a", { qty: 0.1234567 })] });
-    const mga = invoice("inv-mga", { currency: "MGA", items: [item("a", { unitPrice: 5000 })], paid: 1000 });
+    const mga = invoice("inv-mga", {
+      currency: "MGA",
+      items: [item("a", { unitPrice: 5000 })],
+      paid: 1000,
+    });
     await seedV4(name, { invoices: [tooPrecise, mga] });
 
     const store = new IndexedDbStorage(name);
     const { migration } = await store.open();
     const report = migration.state === "converted" ? migration.report : undefined;
     expect(report?.skipped).toEqual([
-      expect.objectContaining({ table: "invoices", id: "inv-x", label: "X-1", message: expect.stringContaining("0.1234567") }),
+      expect.objectContaining({
+        table: "invoices",
+        id: "inv-x",
+        label: "X-1",
+        message: expect.stringContaining("0.1234567"),
+      }),
     ]);
     expect(await store.get("documents", "inv-x")).toBeUndefined();
     expect((await store.get("documents", "inv-mga"))!.lines[0]!.unitPrice).toBe(100000);
     expect((await store.listPayments("inv-mga")).map((p) => p.amount)).toEqual([20000]);
-    expect(report?.notes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "inv-mga" })]));
+    expect(report?.notes).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: "inv-mga" })]),
+    );
     store.close();
     expect((await rowsIn(name)).invoices).toHaveLength(2);
   });
@@ -472,7 +548,9 @@ describe("a conversion that fails part-way", () => {
     killed.mockRestore();
     expect(digest).toBeDefined();
     expect(v3Count(await rowsIn(name))).toBe(0);
-    expect((await rowsIn(name))[META_STORE]!.some((r) => (r as { key: string }).key === "migrated:v2")).toBe(false);
+    expect(
+      (await rowsIn(name))[META_STORE]!.some((r) => (r as { key: string }).key === "migrated:v2"),
+    ).toBe(false);
 
     const next = new IndexedDbStorage(name);
     expect((await next.open()).migration.state).toBe("converted");
@@ -518,7 +596,11 @@ describe("v2 rows written while the conversion runs", () => {
 
     const store = new IndexedDbStorage(name);
     expect((await store.open()).migration.state).toBe("converted");
-    expect((await store.get("documents", "inv-late"))?.provenance).toEqual({ from: "v2", number: "LATE-1", status: "draft" });
+    expect((await store.get("documents", "inv-late"))?.provenance).toEqual({
+      from: "v2",
+      number: "LATE-1",
+      status: "draft",
+    });
     expect((await store.listDocuments()).length).toBe(4);
     store.close();
   });
@@ -530,7 +612,15 @@ describe("v3 records written while the conversion runs", () => {
     await seedV4(name, fixture());
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     let wrote = false;
-    const mine = { id: "c-mine", name: "Mine", addresses: [], contacts: [], taxIds: [], createdAt: "2026-10-28T00:00:00.000Z", lastChange: { hlc: { ms: 1, counter: 0 }, deviceId: "d" } };
+    const mine = {
+      id: "c-mine",
+      name: "Mine",
+      addresses: [],
+      contacts: [],
+      taxIds: [],
+      createdAt: "2026-10-28T00:00:00.000Z",
+      lastChange: { hlc: { ms: 1, counter: 0 }, deviceId: "d" },
+    };
     // Something else writes a v3 record between this open's read and its write.
     vi.spyOn(crypto.subtle, "digest").mockImplementation(async (algorithm, data) => {
       if (!wrote) {
@@ -575,13 +665,24 @@ describe("v3 records already there with no record of a conversion", () => {
     await seedV4(name, fixture());
     const db = libraryDB(name);
     await db.open();
-    const mine = { id: "c-mine", name: "Mine", addresses: [], contacts: [], taxIds: [], createdAt: "2026-10-28T00:00:00.000Z", lastChange: { hlc: { ms: 1, counter: 0 }, deviceId: "d" } };
+    const mine = {
+      id: "c-mine",
+      name: "Mine",
+      addresses: [],
+      contacts: [],
+      taxIds: [],
+      createdAt: "2026-10-28T00:00:00.000Z",
+      lastChange: { hlc: { ms: 1, counter: 0 }, deviceId: "d" },
+    };
     await db.table(STORES.clients).put(mine);
     db.close();
 
     const store = new IndexedDbStorage(name);
     const { migration } = await store.open();
-    expect(migration).toEqual({ state: "refused", reason: expect.stringContaining("already hold records") });
+    expect(migration).toEqual({
+      state: "refused",
+      reason: expect.stringContaining("already hold records"),
+    });
     expect(await store.listClients()).toEqual([mine]);
     expect(await store.listDocuments()).toEqual([]);
     store.close();

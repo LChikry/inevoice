@@ -138,10 +138,15 @@ export class MemoryStorage implements StoragePort {
       .map((d) => structuredClone(d));
   }
 
-  async listPayments(documentId: Id, options: { includeDeleted?: boolean } = {}): Promise<Payment[]> {
+  async listPayments(
+    documentId: Id,
+    options: { includeDeleted?: boolean } = {},
+  ): Promise<Payment[]> {
     this.ensureOpen();
     return this.values<Payment>("payments")
-      .filter((p) => p.documentId === documentId && (options.includeDeleted || p.deletedAt === undefined))
+      .filter(
+        (p) => p.documentId === documentId && (options.includeDeleted || p.deletedAt === undefined),
+      )
       .sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id))
       .map((p) => structuredClone(p));
   }
@@ -197,7 +202,10 @@ export class MemoryStorage implements StoragePort {
     return [...this.table(table).values()] as T[];
   }
 
-  private live<T extends { id: string; deletedAt?: string }>(table: Table, includeDeleted = false): T[] {
+  private live<T extends { id: string; deletedAt?: string }>(
+    table: Table,
+    includeDeleted = false,
+  ): T[] {
     this.ensureOpen();
     return this.values<T>(table)
       .filter((r) => includeDeleted || r.deletedAt === undefined)
@@ -236,7 +244,9 @@ export class MemoryTables {
       for (const key of uniqueKeys(doc).map(uniqueKeyString)) {
         const holder = unique.get(key);
         if (holder !== undefined && holder !== id) {
-          throw new Error(`Unique index: ${key} is document ${holder}'s; not storing document ${id}`);
+          throw new Error(
+            `Unique index: ${key} is document ${holder}'s; not storing document ${id}`,
+          );
         }
         unique.set(key, id);
       }

@@ -135,9 +135,10 @@ describe("provenance", () => {
   });
 
   it("names only what it knows", () => {
-    expect(check(draftInvoice({ provenance: { ...fromV2, status: "sent" } as never }))).not.toEqual([]);
-    expect(check(draftInvoice({ provenance: { ...fromV2, from: "v1" } as never }))).not.toEqual([]);
-    expect(check(draftInvoice({ provenance: { ...fromV2, acronym: "AI" } as never }))).not.toEqual([]);
+    for (const wrong of [{ status: "sent" }, { from: "v1" }, { acronym: "AI" }]) {
+      const provenance = { ...fromV2, ...wrong } as never;
+      expect(check(draftInvoice({ provenance })), JSON.stringify(wrong)).not.toEqual([]);
+    }
   });
 });
 

@@ -52,7 +52,7 @@ export const MIGRATION_KEY = "migrated:v2";
 /** The migration record. */
 export interface MigrationRecord {
   report: MigrationReport;
-  /** Of the v2 rows converted, as Q0's move fingerprints rows: to tell later whether they changed. */
+  /** Of the v2 rows converted, as Q0's move fingerprints rows: to tell later if they changed. */
   fingerprint: string;
   convertedAt: string;
 }
@@ -140,16 +140,24 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
       );
       const writes: Write[] = [];
       const hashes = new Map<number, { hash: string; size: number }>();
-      for (const record of converted.businesses) writes.push({ op: "put", table: "businesses", record });
+      for (const record of converted.businesses)
+        writes.push({ op: "put", table: "businesses", record });
       for (const record of converted.clients) writes.push({ op: "put", table: "clients", record });
       for (const { asset, bytes } of converted.assets) {
         // Hashed in this step already, from these very bytes.
         hashes.set(writes.length, { hash: asset.hash, size: asset.size });
         writes.push({ op: "put", table: "assets", record: asset, bytes });
       }
-      for (const record of converted.documents) writes.push({ op: "put", table: "documents", record });
-      for (const record of converted.payments) writes.push({ op: "put", table: "payments", record });
-      return { writes, hashes: hashes as Hashes, report: converted.report, print: fingerprint(seen.rows) };
+      for (const record of converted.documents)
+        writes.push({ op: "put", table: "documents", record });
+      for (const record of converted.payments)
+        writes.push({ op: "put", table: "payments", record });
+      return {
+        writes,
+        hashes: hashes as Hashes,
+        report: converted.report,
+        print: fingerprint(seen.rows),
+      };
     });
 
     // 3. Write, if nothing changed meanwhile.
@@ -160,8 +168,13 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
         // next open compares them).
         if (record) return { state: "done" as const, report: record.report, v2Changed: false };
         if (await occupied(tx)) return { state: "refused" as const, reason: OCCUPIED };
-        if (fingerprint(await readRows(tx, v2Tables)) !== prepared.print) return { state: "changed" as const };
-        const plan = await planChangeset({ writes: prepared.writes }, storedIn(tx), prepared.hashes);
+        if (fingerprint(await readRows(tx, v2Tables)) !== prepared.print)
+          return { state: "changed" as const };
+        const plan = await planChangeset(
+          { writes: prepared.writes },
+          storedIn(tx),
+          prepared.hashes,
+        );
         await writePlan(tx, plan);
         const stored: MigrationRecord = {
           report: prepared.report,
@@ -175,7 +188,10 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
     if (written.state !== "changed") return written;
   }
   throw new MigrationError(
-    new Error("the previous version's data kept changing while it was converted: a tab running it is still saving"),
+    new Error(
+      "the previous version's data kept changing while it was converted: " +
+        "a tab running it is still saving",
+    ),
   );
 }
 
@@ -189,7 +205,8 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
 }
 
 async function recordIn(db: Scope): Promise<MigrationRecord | undefined> {
-  const row = (await db.table(META_STORE).get(MIGRATION_KEY)) as { value: MigrationRecord } | undefined;
+  const row = (await db.table(META_STORE).get(MIGRATION_KEY)) as
+    { value: MigrationRecord } | undefined;
   return row?.value;
 }
 
@@ -208,7 +225,9 @@ async function readRows(db: Scope, tables: readonly string[]): Promise<Record<st
 }
 
 function profileIn(kv: readonly unknown[]): unknown {
-  const row = kv.find((r) => typeof r === "object" && r !== null && (r as { key?: unknown }).key === "profile");
+  const row = kv.find(
+    (r) => typeof r === "object" && r !== null && (r as { key?: unknown }).key === "profile",
+  );
   return row === undefined ? undefined : (row as { value?: unknown }).value;
 }
 
@@ -217,14 +236,25 @@ function profileIn(kv: readonly unknown[]): unknown {
  * so a library of large PDFs is never all in memory at once; a row that
  * holds no bytes is left out, and the conversion reports its annex.
  */
-async function hashAnnexes(rows: readonly unknown[]): Promise<Map<string, Map<string, AnnexFile<Blob>>>> {
+async function hashAnnexes(
+  rows: readonly unknown[],
+): Promise<Map<string, Map<string, AnnexFile<Blob>>>> {
   const files = new Map<string, Map<string, AnnexFile<Blob>>>();
   for (const row of rows) {
     if (typeof row !== "object" || row === null) continue;
-    const { invoiceId, annexId, data } = row as { invoiceId?: unknown; annexId?: unknown; data?: unknown };
-    if (typeof invoiceId !== "string" || typeof annexId !== "string" || !(data instanceof Blob)) continue;
+    const { invoiceId, annexId, data } = row as {
+      invoiceId?: unknown;
+      annexId?: unknown;
+      data?: unknown;
+    };
+    if (typeof invoiceId !== "string" || typeof annexId !== "string" || !(data instanceof Blob))
+      continue;
     const bytes = new Uint8Array(await data.arrayBuffer());
-    const file: AnnexFile<Blob> = { hash: await assetHash(bytes), size: bytes.byteLength, bytes: data };
+    const file: AnnexFile<Blob> = {
+      hash: await assetHash(bytes),
+      size: bytes.byteLength,
+      bytes: data,
+    };
     const ofInvoice = files.get(invoiceId) ?? new Map<string, AnnexFile<Blob>>();
     ofInvoice.set(annexId, file);
     files.set(invoiceId, ofInvoice);

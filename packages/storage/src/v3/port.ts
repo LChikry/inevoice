@@ -229,7 +229,7 @@ export type ProblemDetail =
   | { code: "unique"; key: "number" | "sequence"; conflictsWith: Id }
   /** An asset the record names is neither stored nor put by this changeset. */
   | { code: "missingAsset"; hash: AssetHash }
-  /** A record this one depends on (a payment's or operation's document, a tombstone's record) is not there. */
+  /** A record this one needs is not there: a payment's or operation's document, a tombstone's. */
   | { code: "missingRecord"; missing: { table: Table; id: string } }
   /** A write to an issued document or an issued record, which never change. */
   | { code: "issued" }
@@ -258,9 +258,8 @@ export class ChangesetRejected extends Error {
   constructor(problems: readonly Problem[]) {
     const [first] = problems;
     const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : "";
-    super(
-      `Nothing was saved: ${first ? `${first.table} ${first.id}: ${first.message}` : "refused"}${more}`,
-    );
+    const what = first ? `${first.table} ${first.id}: ${first.message}` : "refused";
+    super(`Nothing was saved: ${what}${more}`);
     this.name = "ChangesetRejected";
     this.problems = problems;
   }

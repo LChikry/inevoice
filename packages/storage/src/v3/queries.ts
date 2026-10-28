@@ -18,7 +18,8 @@ export function documentMatches(doc: Document, query: DocumentQuery): boolean {
   if (query.status !== undefined && doc.status !== query.status) return false;
   if (query.clientId !== undefined) {
     const clientId = doc.buyer?.clientId;
-    if (query.clientId === null ? clientId !== undefined : clientId !== query.clientId) return false;
+    if (query.clientId === null ? clientId !== undefined : clientId !== query.clientId)
+      return false;
   }
   const { from, to } = query.issueDate ?? {};
   if (from !== undefined && doc.issueDate < from) return false;

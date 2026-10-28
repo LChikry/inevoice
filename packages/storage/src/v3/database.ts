@@ -106,7 +106,9 @@ export function storedIn(db: Scope): Stored {
   return {
     get: (table, id) => db.table(STORES[table]).get(id),
     paymentsOf: (documentId) =>
-      db.table(STORES.payments).where("documentId").equals(documentId).toArray() as Promise<Payment[]>,
+      db.table(STORES.payments).where("documentId").equals(documentId).toArray() as Promise<
+        Payment[]
+      >,
     issuedWith: async (key) => {
       const docs = db.table(STORES.documents) as DexieTable<Document, string>;
       const found =

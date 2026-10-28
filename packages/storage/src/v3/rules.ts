@@ -107,7 +107,8 @@ export async function hashAssetWrites(changeset: unknown): Promise<Hashes> {
   if (writes === undefined) return hashes;
   await Promise.all(
     writes.map(async (w, i) => {
-      const bytes = isObject(w) && w["op"] === "put" && w["table"] === "assets" ? w["bytes"] : undefined;
+      const bytes =
+        isObject(w) && w["op"] === "put" && w["table"] === "assets" ? w["bytes"] : undefined;
       if (!(bytes instanceof Blob)) return;
       const data = new Uint8Array(await bytes.arrayBuffer());
       hashes.set(i, { hash: await assetHash(data), size: data.byteLength });
@@ -133,7 +134,10 @@ interface Staged {
 interface Schema {
   safeParse(raw: unknown):
     | { success: true; data: unknown }
-    | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } };
+    | {
+        success: false;
+        error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> };
+      };
 }
 
 const SCHEMAS: Record<Table, Schema> = {
@@ -162,7 +166,13 @@ export async function planChangeset(
   const writes = writesOf(changeset);
   if (writes === undefined) {
     throw new ChangesetRejected([
-      { write: -1, table: "", id: "", code: "malformed", message: "A changeset is { writes: [...] }" },
+      {
+        write: -1,
+        table: "",
+        id: "",
+        code: "malformed",
+        message: "A changeset is { writes: [...] }",
+      },
     ]);
   }
 
@@ -253,9 +263,13 @@ export async function planChangeset(
         const doc = entry.value as Document;
         await missingAssets(doc.annexes.map((a) => a.assetHash));
         if (doc.status === "issued") {
-          const record = byKey.get(`issuedRecords\u0000${id}`)?.value as IssuedRecordData | undefined;
+          const record = byKey.get(`issuedRecords\u0000${id}`)?.value as
+            IssuedRecordData | undefined;
           if (record === undefined) {
-            refuse({ code: "issueIncomplete" }, "An issued document is written with its issued record");
+            refuse(
+              { code: "issueIncomplete" },
+              "An issued document is written with its issued record",
+            );
           } else if (!sameData(record.document, doc)) {
             refuse({ code: "issueIncomplete" }, "Its issued record holds a different document");
           }
@@ -263,8 +277,14 @@ export async function planChangeset(
             const s = uniqueKeyString(k);
             const other = issuedKeys.get(s) ?? (await stored.issuedWith(k));
             if (other !== undefined && other !== id) {
-              const what = k.key === "number" ? `number ${doc.number}` : `sequence ${doc.sequence} of series ${doc.series} in ${doc.fiscalYear}`;
-              refuse({ code: "unique", key: k.key, conflictsWith: other }, `Document ${other} already has ${what}`);
+              const what =
+                k.key === "number"
+                  ? `number ${doc.number}`
+                  : `sequence ${doc.sequence} of series ${doc.series} in ${doc.fiscalYear}`;
+              refuse(
+                { code: "unique", key: k.key, conflictsWith: other },
+                `Document ${other} already has ${what}`,
+              );
             } else {
               issuedKeys.set(s, id);
             }
@@ -351,16 +371,23 @@ function envelope(w: unknown): Envelope {
   if (op === "put") {
     const record = w["record"];
     const id = keyOf(table, record);
-    if (id === undefined) return { ok: false, table, id: "", message: "A put carries a record with its key" };
+    if (id === undefined)
+      return { ok: false, table, id: "", message: "A put carries a record with its key" };
     return { ok: true, op, table, id, record, bytes: w["bytes"] };
   }
   const id = typeof w["id"] === "string" ? w["id"] : undefined;
-  if (id === undefined) return { ok: false, table, id: "", message: `A ${String(op)} names its record's id` };
+  if (id === undefined)
+    return { ok: false, table, id: "", message: `A ${String(op)} names its record's id` };
   if (op === "tombstone") {
     return { ok: true, op, table, id, deletedAt: w["deletedAt"], lastChange: w["lastChange"] };
   }
   if (op === "delete") return { ok: true, op, table, id };
-  return { ok: false, table, id, message: `No write called "${String(op)}": put, tombstone or delete` };
+  return {
+    ok: false,
+    table,
+    id,
+    message: `No write called "${String(op)}": put, tombstone or delete`,
+  };
 }
 
 /** A record's key in its table: the id, an issued record's document id, an asset's hash. */
@@ -389,7 +416,10 @@ function parse(
 ): { ok: true; value: unknown } | Extract<Alone, { ok: false }> {
   const result = SCHEMAS[table].safeParse(raw);
   if (result.success) return { ok: true, value: result.data };
-  const issues = result.error.issues.map((i) => ({ path: i.path.map(String).join("."), message: i.message }));
+  const issues = result.error.issues.map((i) => ({
+    path: i.path.map(String).join("."),
+    message: i.message,
+  }));
   const message = issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join("; ");
   return { ok: false, detail: { code: "schema", issues }, message };
 }
@@ -435,10 +465,17 @@ async function checkAlone(
     }
     const before = await stored.get(table, id);
     if (before === undefined) {
-      return refused({ code: "missingRecord", missing: { table, id } }, "No such record to tombstone");
+      return refused(
+        { code: "missingRecord", missing: { table, id } },
+        "No such record to tombstone",
+      );
     }
     if (table === "documents" && (before as Document).status === "issued") return ISSUED;
-    const parsed = parse(table, { ...(before as object), deletedAt: w.deletedAt, lastChange: w.lastChange });
+    const parsed = parse(table, {
+      ...(before as object),
+      deletedAt: w.deletedAt,
+      lastChange: w.lastChange,
+    });
     return parsed.ok ? { ok: true, staged: { value: parsed.value } } : parsed;
   }
 
@@ -456,7 +493,10 @@ async function checkAlone(
         return refused({ code: "assetMismatch" }, "Its bytes do not hash to its name");
       }
       if (hashed.size !== asset.size) {
-        return refused({ code: "assetMismatch" }, `Its bytes are ${hashed.size} long, not ${asset.size}`);
+        return refused(
+          { code: "assetMismatch" },
+          `Its bytes are ${hashed.size} long, not ${asset.size}`,
+        );
       }
       // Stored once: the bytes and the first metadata stay.
       const already = (await stored.get("assets", id)) !== undefined;
@@ -487,7 +527,11 @@ async function checkAlone(
 // ---- pass 2 helpers ---------------------------------------------------------
 
 /** Every payment `documentId` has once the changeset is applied, tombstoned ones too. */
-async function paymentsAfter(documentId: Id, stored: Stored, staged: readonly Staged[]): Promise<Payment[]> {
+async function paymentsAfter(
+  documentId: Id,
+  stored: Stored,
+  staged: readonly Staged[],
+): Promise<Payment[]> {
   const byId = new Map((await stored.paymentsOf(documentId)).map((p) => [p.id, p]));
   for (const entry of staged) {
     if (entry.table !== "payments" || entry.value === undefined) continue;
@@ -510,7 +554,10 @@ async function assetUsersAfter(
     return entry === undefined || namesAsset(entry.table, entry.value, hash);
   });
   for (const entry of staged) {
-    if (namesAsset(entry.table, entry.value, hash) && !users.some((u) => u.table === entry.table && u.id === entry.id)) {
+    if (
+      namesAsset(entry.table, entry.value, hash) &&
+      !users.some((u) => u.table === entry.table && u.id === entry.id)
+    ) {
       users.push({ table: entry.table, id: entry.id });
     }
   }
@@ -539,7 +586,11 @@ export function sameData(a: unknown, b: unknown): boolean {
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (!isObject(v) || Array.isArray(v)) return v;
-    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]));
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, v[k]]),
+    );
   });
 }
 

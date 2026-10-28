@@ -180,8 +180,20 @@ describe("the worked example", () => {
     for (const d of out.documents) expect(DocumentSchema.safeParse(d).error).toBeUndefined();
     for (const p of out.payments) expect(PaymentSchema.safeParse(p).error).toBeUndefined();
     for (const a of out.assets) expect(AssetSchema.safeParse(a.asset).error).toBeUndefined();
-    expect(out.report.made).toEqual({ businesses: 1, clients: 2, documents: 3, payments: 1, assets: 2 });
-    expect(out.report.read).toEqual({ profile: 1, clients: 2, invoices: 3, templates: 0, annexes: 2 });
+    expect(out.report.made).toEqual({
+      businesses: 1,
+      clients: 2,
+      documents: 3,
+      payments: 1,
+      assets: 2,
+    });
+    expect(out.report.read).toEqual({
+      profile: 1,
+      clients: 2,
+      invoices: 3,
+      templates: 0,
+      annexes: 2,
+    });
   });
 
   it("is the same every time for the same rows", () => {
@@ -193,14 +205,10 @@ describe("the worked example", () => {
     for (const v2 of [LS001, CREDIT, ONE_OFF]) {
       const v3 = computeTotals(doc(out, v2.id), out.payments);
       const was = v2Totals(v2);
-      expect([v3.subtotal, v3.discountAmount, v3.taxAmount, v3.total, v3.paid, v3.balanceDue], v2.id).toEqual([
-        was.subtotal,
-        was.discountAmt,
-        was.taxAmt,
-        was.total,
-        was.paid,
-        was.balanceDue,
-      ]);
+      expect(
+        [v3.subtotal, v3.discountAmount, v3.taxAmount, v3.total, v3.paid, v3.balanceDue],
+        v2.id,
+      ).toEqual([was.subtotal, was.discountAmt, was.taxAmt, was.total, was.paid, was.balanceDue]);
     }
     expect(out.report.notes.filter((n) => n.message.includes("total"))).toEqual([]);
   });
@@ -240,8 +248,16 @@ describe("the profile becomes the business", () => {
   });
 
   it("carries the thank-you line in its three states, and the footer text", () => {
-    const removed = convertV2(rows({ profile: { ...PROFILE, footer: { note: "", extra: "SARL au capital de 10 000 MAD" } } }), OPTIONS);
-    expect(removed.businesses[0]!.defaults).toMatchObject({ thankYou: "", footerText: "SARL au capital de 10 000 MAD" });
+    const removed = convertV2(
+      rows({
+        profile: { ...PROFILE, footer: { note: "", extra: "SARL au capital de 10 000 MAD" } },
+      }),
+      OPTIONS,
+    );
+    expect(removed.businesses[0]!.defaults).toMatchObject({
+      thankYou: "",
+      footerText: "SARL au capital de 10 000 MAD",
+    });
     expect(convert().businesses[0]!.defaults).not.toHaveProperty("thankYou");
   });
 
@@ -255,12 +271,20 @@ describe("the profile becomes the business", () => {
     });
     expect(out.report.read.profile).toBe(0);
     expect(out.report.notes).toEqual(
-      expect.arrayContaining([expect.objectContaining({ table: "profile", message: expect.stringMatching(/no profile/i) })]),
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: "profile",
+          message: expect.stringMatching(/no profile/i),
+        }),
+      ]),
     );
   });
 
   it("is not made when nothing needs it: no profile, and no invoice to belong to it", () => {
-    const empty = convertV2({ profile: undefined, clients: [ACME], invoices: [], templates: [], annexFiles: new Map() }, OPTIONS);
+    const empty = convertV2(
+      { profile: undefined, clients: [ACME], invoices: [], templates: [], annexFiles: new Map() },
+      OPTIONS,
+    );
     expect(empty.businesses).toEqual([]);
     expect(empty.report.made.businesses).toBe(0);
     expect(empty.report.notes.filter((n) => n.table === "profile")).toEqual([]);
@@ -270,7 +294,9 @@ describe("the profile becomes the business", () => {
   it("is still made when the profile cannot be read, which is reported", () => {
     const out = convertV2(rows({ profile: { from: "not a party" } }), OPTIONS);
     expect(out.businesses).toHaveLength(1);
-    expect(out.report.skipped).toEqual([expect.objectContaining({ table: "profile", message: expect.stringContaining("from") })]);
+    expect(out.report.skipped).toEqual([
+      expect.objectContaining({ table: "profile", message: expect.stringContaining("from") }),
+    ]);
   });
 });
 
@@ -284,13 +310,24 @@ describe("clients", () => {
       contacts: [{ id: "contact-1", email: "ap@acme.example" }],
       taxIds: [],
       createdAt: "2026-01-04T00:00:00.000Z",
-      lastChange: { hlc: { ms: Date.parse("2026-01-04T00:00:00.000Z"), counter: 0 }, deviceId: "dev-this" },
+      lastChange: {
+        hlc: { ms: Date.parse("2026-01-04T00:00:00.000Z"), counter: 0 },
+        deviceId: "dev-this",
+      },
     });
     expect(out.clients[1]!.contacts).toEqual([]);
     expect(out.report.notes).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ table: "clients", id: "c-acme", message: expect.stringContaining("AI") }),
-        expect.objectContaining({ table: "clients", id: "c-lodz", message: expect.stringContaining("LS") }),
+        expect.objectContaining({
+          table: "clients",
+          id: "c-acme",
+          message: expect.stringContaining("AI"),
+        }),
+        expect.objectContaining({
+          table: "clients",
+          id: "c-lodz",
+          message: expect.stringContaining("LS"),
+        }),
       ]),
     );
   });
@@ -300,7 +337,11 @@ describe("clients", () => {
     const out = convertV2(rows({ clients: [blank, LODZ] }), OPTIONS);
     expect(out.clients.map((c) => c.id)).toEqual(["c-lodz"]);
     expect(out.report.skipped).toEqual([
-      expect.objectContaining({ table: "clients", id: "c-blank", message: expect.stringContaining("name") }),
+      expect.objectContaining({
+        table: "clients",
+        id: "c-blank",
+        message: expect.stringContaining("name"),
+      }),
     ]);
   });
 });
@@ -313,7 +354,11 @@ describe("invoices become drafts", () => {
       kind: "invoice",
       provenance: { from: "v2", number: "LS-001", status: "draft" },
     });
-    expect(doc(out, "inv-wal001").provenance).toEqual({ from: "v2", number: "WAL-001", status: "final" });
+    expect(doc(out, "inv-wal001").provenance).toEqual({
+      from: "v2",
+      number: "WAL-001",
+      status: "final",
+    });
     for (const d of out.documents) expect(d).not.toHaveProperty("number");
     const unnumbered = convertV2(rows({ invoices: [invoice("inv-x")] }), OPTIONS);
     expect(doc(unnumbered, "inv-x").provenance).toEqual({ from: "v2", status: "draft" });
@@ -333,19 +378,23 @@ describe("invoices become drafts", () => {
       address: { lines: ["Łódź, Poland"] },
       taxIds: [],
     });
-    expect(doc(out, "inv-wal001").buyer).toEqual({ name: "Walk-in Client", address: { lines: [] }, taxIds: [] });
-    expect(convertV2(rows({ invoices: [invoice("inv-x")] }), OPTIONS).documents[0]).not.toHaveProperty("buyer");
+    expect(doc(out, "inv-wal001").buyer).toEqual({
+      name: "Walk-in Client",
+      address: { lines: [] },
+      taxIds: [],
+    });
+    expect(
+      convertV2(rows({ invoices: [invoice("inv-x")] }), OPTIONS).documents[0],
+    ).not.toHaveProperty("buyer");
   });
 
   it("keeping a typed address's lines, blank ones and all", () => {
-    const typed = invoice("inv-x", { billTo: { name: "B", address: "Rue 1\n\nBât. C\n75001 Paris\nFrance" } });
-    expect(doc(convertV2(rows({ invoices: [typed] }), OPTIONS), "inv-x").buyer!.address.lines).toEqual([
-      "Rue 1",
-      "",
-      "Bât. C",
-      "75001 Paris",
-      "France",
-    ]);
+    const typed = invoice("inv-x", {
+      billTo: { name: "B", address: "Rue 1\n\nBât. C\n75001 Paris\nFrance" },
+    });
+    expect(
+      doc(convertV2(rows({ invoices: [typed] }), OPTIONS), "inv-x").buyer!.address.lines,
+    ).toEqual(["Rue 1", "", "Bât. C", "75001 Paris", "France"]);
   });
 
   it("with lines as exact decimals, in v2's unit-less count, taxed by rate", () => {
@@ -371,7 +420,11 @@ describe("invoices become drafts", () => {
 
   it("reading fractional quantities and rates exactly, as the shortest decimal that is the number", () => {
     const precise = invoice("inv-x", {
-      items: [item("a", { qty: 0.1, taxPct: 8.875 }), item("b", { qty: 1e-6, taxPct: 5.5 }), item("c", { qty: 2.5e3 })],
+      items: [
+        item("a", { qty: 0.1, taxPct: 8.875 }),
+        item("b", { qty: 1e-6, taxPct: 5.5 }),
+        item("c", { qty: 2.5e3 }),
+      ],
       discount: { kind: "pct", value: 12.25 },
     });
     const d = doc(convertV2(rows({ invoices: [precise] }), OPTIONS), "inv-x");
@@ -390,8 +443,24 @@ describe("invoices become drafts", () => {
       { id: "timesheet", assetHash: TIMESHEET, title: "Timesheet Q1" },
     ]);
     expect(out.assets).toEqual([
-      { asset: { hash: SURVEY, mediaType: "application/pdf", size: 812, originalName: "site-survey.pdf" }, bytes: "bytes of aaaa" },
-      { asset: { hash: TIMESHEET, mediaType: "application/pdf", size: 640, originalName: "timesheet-q1.pdf" }, bytes: "bytes of bbbb" },
+      {
+        asset: {
+          hash: SURVEY,
+          mediaType: "application/pdf",
+          size: 812,
+          originalName: "site-survey.pdf",
+        },
+        bytes: "bytes of aaaa",
+      },
+      {
+        asset: {
+          hash: TIMESHEET,
+          mediaType: "application/pdf",
+          size: 640,
+          originalName: "timesheet-q1.pdf",
+        },
+        bytes: "bytes of bbbb",
+      },
     ]);
   });
 
@@ -402,42 +471,64 @@ describe("invoices become drafts", () => {
         { id: "a2", title: "Survey, again", fileName: "survey.pdf", sizeBytes: 812 },
       ],
     });
-    const other = invoice("inv-y", { annexes: [{ id: "a1", title: "", fileName: "copy.pdf", sizeBytes: 812 }] });
+    const other = invoice("inv-y", {
+      annexes: [{ id: "a1", title: "", fileName: "copy.pdf", sizeBytes: 812 }],
+    });
     const out = convertV2(
       rows({
         invoices: [twice, other],
         annexFiles: new Map([
-          ["inv-x", new Map([["a1", file(SURVEY, 812)], ["a2", file(SURVEY, 812)]])],
+          [
+            "inv-x",
+            new Map([
+              ["a1", file(SURVEY, 812)],
+              ["a2", file(SURVEY, 812)],
+            ]),
+          ],
           ["inv-y", new Map([["a1", file(SURVEY, 812)]])],
         ]),
       }),
       OPTIONS,
     );
     expect(out.assets.map((a) => a.asset.hash)).toEqual([SURVEY]);
-    expect(doc(out, "inv-x").annexes.map((a) => [a.id, a.assetHash])).toEqual([["a1", SURVEY], ["a2", SURVEY]]);
+    expect(doc(out, "inv-x").annexes.map((a) => [a.id, a.assetHash])).toEqual([
+      ["a1", SURVEY],
+      ["a2", SURVEY],
+    ]);
     // Its title was blank, so v2 printed its file name; the asset is named
     // after the first file, so the title takes the name v2 printed.
     expect(doc(out, "inv-y").annexes[0]!.title).toBe("copy.pdf");
     expect(out.report.notes).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: "inv-y", message: expect.stringContaining("copy.pdf") })]),
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-y", message: expect.stringContaining("copy.pdf") }),
+      ]),
     );
   });
 
   it("leaving out, and reporting, an annex whose bytes are not stored", () => {
-    const out = convertV2(rows({ annexFiles: new Map([[LS001.id, new Map([["survey", file(SURVEY, 812)]])]]) }), OPTIONS);
+    const out = convertV2(
+      rows({ annexFiles: new Map([[LS001.id, new Map([["survey", file(SURVEY, 812)]])]]) }),
+      OPTIONS,
+    );
     const ls = doc(out, "inv-ls001");
     expect(ls.annexes.map((a) => a.id)).toEqual(["survey"]);
     expect(ls.lines[3]!.citations).toEqual(["survey"]);
     expect(out.report.notes).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ table: "invoices", id: "inv-ls001", message: expect.stringContaining("Timesheet Q1") }),
+        expect.objectContaining({
+          table: "invoices",
+          id: "inv-ls001",
+          message: expect.stringContaining("Timesheet Q1"),
+        }),
       ]),
     );
   });
 
   it("with the footer: the payment account as typed, the thank-you line's three states, the footer text", () => {
     const states = [undefined, "", "Merci !"].map((note, i) =>
-      invoice(`inv-${i}`, { footer: { ...(note === undefined ? {} : { note }), extra: "RC 1234" } }),
+      invoice(`inv-${i}`, {
+        footer: { ...(note === undefined ? {} : { note }), extra: "RC 1234" },
+      }),
     );
     const out = convertV2(rows({ invoices: states }), OPTIONS);
     expect(out.documents.map((d) => d.thankYou)).toEqual([undefined, "", "Merci !"]);
@@ -453,7 +544,11 @@ describe("invoices become drafts", () => {
   });
 
   it("with the rest of what v2 held: dates, terms, language, the forced tax column", () => {
-    const custom = invoice("inv-x", { terms: { text: "Payable à réception" }, language: "fr", showTax: true });
+    const custom = invoice("inv-x", {
+      terms: { text: "Payable à réception" },
+      language: "fr",
+      showTax: true,
+    });
     const d = doc(convertV2(rows({ invoices: [custom] }), OPTIONS), "inv-x");
     expect(d).toMatchObject({
       issueDate: "2026-10-01",
@@ -465,9 +560,14 @@ describe("invoices become drafts", () => {
       paperSize: "a4",
       businessId: "biz-v2",
       createdAt: "2026-10-01T08:00:00.000Z",
-      lastChange: { hlc: { ms: Date.parse("2026-10-20T16:30:00.000Z"), counter: 0 }, deviceId: "dev-this" },
+      lastChange: {
+        hlc: { ms: Date.parse("2026-10-20T16:30:00.000Z"), counter: 0 },
+        deviceId: "dev-this",
+      },
     });
-    expect(doc(convertV2(rows({ invoices: [invoice("inv-y", { showTax: false })] }), OPTIONS), "inv-y")).not.toHaveProperty("showTax");
+    expect(
+      doc(convertV2(rows({ invoices: [invoice("inv-y", { showTax: false })] }), OPTIONS), "inv-y"),
+    ).not.toHaveProperty("showTax");
   });
 
   it("in the design its slots name, and an unknown variant in the slot's default, reported", () => {
@@ -502,18 +602,27 @@ describe("the paid amount", () => {
         documentId: "inv-ls001",
         amount: 250000,
         date: "2026-10-20",
-        lastChange: { hlc: { ms: Date.parse("2026-10-20T16:30:00.000Z"), counter: 0 }, deviceId: "dev-this" },
+        lastChange: {
+          hlc: { ms: Date.parse("2026-10-20T16:30:00.000Z"), counter: 0 },
+          deviceId: "dev-this",
+        },
       },
     ]);
     expect(out.report.notes).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ table: "invoices", id: "inv-ls001", message: expect.stringContaining("2026-10-20") }),
+        expect.objectContaining({
+          table: "invoices",
+          id: "inv-ls001",
+          message: expect.stringContaining("2026-10-20"),
+        }),
       ]),
     );
   });
 
   it("of nothing makes no payment", () => {
-    expect(convertV2(rows({ invoices: [invoice("inv-x", { paid: 0 })] }), OPTIONS).payments).toEqual([]);
+    expect(
+      convertV2(rows({ invoices: [invoice("inv-x", { paid: 0 })] }), OPTIONS).payments,
+    ).toEqual([]);
   });
 });
 
@@ -531,14 +640,19 @@ describe("MGA and MRU", () => {
     expect(d.discount).toEqual({ kind: "fixed", amount: 2000 });
     expect(out.payments[0]!.amount).toBe(20000);
     expect(out.report.notes).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: "inv-mga", message: expect.stringContaining("20") })]),
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-mga", message: expect.stringContaining("20") }),
+      ]),
     );
   });
 
   it("report a total v3 computes differently, where v2's arithmetic in fifths was wrong", () => {
     // 10% tax on 100.0 MGA: v2 gives 40 fifths of tax (dinero.js scales
     // percentages in base 5); v3 gives 10.00.
-    const mga = invoice("inv-mga", { currency: "MGA", items: [item("a", { unitPrice: 500, taxPct: 10 })] });
+    const mga = invoice("inv-mga", {
+      currency: "MGA",
+      items: [item("a", { unitPrice: 500, taxPct: 10 })],
+    });
     const out = convertV2(rows({ invoices: [mga] }), OPTIONS);
     expect(computeTotals(doc(out, "inv-mga"), []).total).toBe(11000);
     expect(out.report.notes).toEqual(
@@ -558,7 +672,12 @@ describe("rows v3 cannot hold", () => {
     expect(out.documents).toEqual([]);
     expect(out.payments).toEqual([]);
     expect(out.report.skipped).toEqual([
-      { table: "invoices", id: "inv-x", label: "inv-x", message: expect.stringContaining("0.1234567") },
+      {
+        table: "invoices",
+        id: "inv-x",
+        label: "inv-x",
+        message: expect.stringContaining("0.1234567"),
+      },
     ]);
   });
 
@@ -569,7 +688,9 @@ describe("rows v3 cannot hold", () => {
   });
 
   it("an id v3 cannot use", () => {
-    expect(skipped(invoice("inv x"))).toEqual([expect.objectContaining({ id: "inv x", message: expect.stringContaining("id") })]);
+    expect(skipped(invoice("inv x"))).toEqual([
+      expect.objectContaining({ id: "inv x", message: expect.stringContaining("id") }),
+    ]);
     expect(skipped(invoice("inv-x", { items: [item("a.b")] }))).toEqual([
       expect.objectContaining({ id: "inv-x", message: expect.stringContaining("a.b") }),
     ]);
@@ -577,11 +698,15 @@ describe("rows v3 cannot hold", () => {
 
   it("an amount past ±10^15 minor units, as MGA's ×20 can make one", () => {
     const huge = invoice("inv-x", { currency: "MGA", items: [item("a", { unitPrice: 10 ** 14 })] });
-    expect(skipped(huge)).toEqual([expect.objectContaining({ message: expect.stringContaining("10000000") })]);
+    expect(skipped(huge)).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("10000000") }),
+    ]);
   });
 
   it("a row no v2 build wrote", () => {
-    expect(skipped({ id: "inv-x", items: "none" })).toEqual([expect.objectContaining({ id: "inv-x" })]);
+    expect(skipped({ id: "inv-x", items: "none" })).toEqual([
+      expect.objectContaining({ id: "inv-x" }),
+    ]);
     expect(skipped(null)).toEqual([expect.objectContaining({ id: "" })]);
   });
 
@@ -592,11 +717,18 @@ describe("rows v3 cannot hold", () => {
   });
 
   it("a paid amount past the bound: the invoice converts, its payment is reported", () => {
-    const out = convertV2(rows({ invoices: [invoice("inv-x", { currency: "MGA", paid: 10 ** 14 })] }), OPTIONS);
+    const out = convertV2(
+      rows({ invoices: [invoice("inv-x", { currency: "MGA", paid: 10 ** 14 })] }),
+      OPTIONS,
+    );
     expect(out.documents.map((d) => d.id)).toEqual(["inv-x"]);
     expect(out.payments).toEqual([]);
     expect(out.report.skipped).toEqual([
-      expect.objectContaining({ table: "invoices", id: "inv-x", message: expect.stringMatching(/paid/i) }),
+      expect.objectContaining({
+        table: "invoices",
+        id: "inv-x",
+        message: expect.stringMatching(/paid/i),
+      }),
     ]);
   });
 });
@@ -614,7 +746,17 @@ describe("template presets", () => {
 describe("the report", () => {
   it("states the rules every conversion applies", () => {
     const { rules } = convert().report;
-    for (const word of ["provenance", "payment", "S", "Z", "C62", "classic", "acronym", "20", "clock"]) {
+    for (const word of [
+      "provenance",
+      "payment",
+      "S",
+      "Z",
+      "C62",
+      "classic",
+      "acronym",
+      "20",
+      "clock",
+    ]) {
       expect(rules.join("\n"), word).toContain(word);
     }
   });
@@ -623,12 +765,20 @@ describe("the report", () => {
 describe("whatever the rows hold", () => {
   it("never throws, and every record it makes is one its schema accepts", () => {
     fc.assert(
-      fc.property(fc.anything(), fc.array(fc.anything(), { maxLength: 3 }), fc.array(fc.anything(), { maxLength: 3 }), (profile, clients, invoices) => {
-        const out = convertV2({ profile, clients, invoices, templates: [], annexFiles: new Map() }, OPTIONS);
-        for (const d of out.documents) expect(DocumentSchema.safeParse(d).success).toBe(true);
-        for (const c of out.clients) expect(ClientSchema.safeParse(c).success).toBe(true);
-        for (const b of out.businesses) expect(BusinessSchema.safeParse(b).success).toBe(true);
-      }),
+      fc.property(
+        fc.anything(),
+        fc.array(fc.anything(), { maxLength: 3 }),
+        fc.array(fc.anything(), { maxLength: 3 }),
+        (profile, clients, invoices) => {
+          const out = convertV2(
+            { profile, clients, invoices, templates: [], annexFiles: new Map() },
+            OPTIONS,
+          );
+          for (const d of out.documents) expect(DocumentSchema.safeParse(d).success).toBe(true);
+          for (const c of out.clients) expect(ClientSchema.safeParse(c).success).toBe(true);
+          for (const b of out.businesses) expect(BusinessSchema.safeParse(b).success).toBe(true);
+        },
+      ),
       { numRuns: 300 },
     );
   });

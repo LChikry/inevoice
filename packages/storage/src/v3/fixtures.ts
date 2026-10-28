@@ -113,7 +113,11 @@ export function issued(
   };
 }
 
-export function issuedRecord(document: IssuedDocument, pdf: string, fonts: string[] = []): IssuedRecord {
+export function issuedRecord(
+  document: IssuedDocument,
+  pdf: string,
+  fonts: string[] = [],
+): IssuedRecord {
   const made = freezeIssuedRecord({
     document,
     totals: computeTotals(document, []),
@@ -127,7 +131,12 @@ export function issuedRecord(document: IssuedDocument, pdf: string, fonts: strin
   return made.record;
 }
 
-export function payment(id: string, documentId: string, amount: number, date = "2026-10-28"): Payment {
+export function payment(
+  id: string,
+  documentId: string,
+  amount: number,
+  date = "2026-10-28",
+): Payment {
   return { id, documentId, amount, date, lastChange: STAMP };
 }
 

@@ -18,7 +18,13 @@ import {
 } from "./fixtures";
 import { IndexedDbStorage } from "./indexeddb";
 import { MemoryStorage } from "./memory";
-import { ChangesetRejected, type Changeset, type Problem, type StoragePort, type Write } from "./port";
+import {
+  ChangesetRejected,
+  type Changeset,
+  type Problem,
+  type StoragePort,
+  type Write,
+} from "./port";
 
 /**
  * The contract every v3 storage adapter keeps, run against each of them.
@@ -57,14 +63,16 @@ function isFrozen(value: unknown): boolean {
 async function catchingUncaught(body: (thrown: unknown[]) => Promise<void>): Promise<void> {
   // Node's `process`, typed here: this package has no Node types, on purpose.
   type Listener = (err: unknown) => void;
-  const process = (globalThis as unknown as {
-    process: {
-      listeners(event: string): Listener[];
-      removeAllListeners(event: string): void;
-      on(event: string, listener: Listener): void;
-      off(event: string, listener: Listener): void;
-    };
-  }).process;
+  const process = (
+    globalThis as unknown as {
+      process: {
+        listeners(event: string): Listener[];
+        removeAllListeners(event: string): void;
+        on(event: string, listener: Listener): void;
+        off(event: string, listener: Listener): void;
+      };
+    }
+  ).process;
   const thrown: unknown[] = [];
   const saved = process.listeners("uncaughtException");
   process.removeAllListeners("uncaughtException");
@@ -95,7 +103,9 @@ describe.each(adapters)("%s", (_name, make) => {
   describe("apply", () => {
     it("writes records of every table in one changeset, and reads each back by id", async () => {
       const pdf = await pdfAsset(1);
-      const doc = draft("doc1", { annexes: [{ id: "a1", assetHash: pdf.asset.hash, title: "Survey" }] });
+      const doc = draft("doc1", {
+        annexes: [{ id: "a1", assetHash: pdf.asset.hash, title: "Survey" }],
+      });
       await put(
         { op: "put", table: "businesses", record: business() },
         { op: "put", table: "clients", record: client() },
@@ -109,7 +119,9 @@ describe.each(adapters)("%s", (_name, make) => {
       expect(await store.get("clients", "c1")).toEqual(client());
       expect(await store.get("documents", "doc1")).toEqual(doc);
       expect(await store.get("payments", "p1")).toEqual(payment("p1", "doc1", 5000));
-      expect(await store.get("operations", "o1")).toEqual(operation("o1", "doc1", { ms: 1, counter: 0 }));
+      expect(await store.get("operations", "o1")).toEqual(
+        operation("o1", "doc1", { ms: 1, counter: 0 }),
+      );
       expect(await store.get("assets", pdf.asset.hash)).toEqual(pdf.asset);
       expect(await store.get("documents", "nope")).toBeUndefined();
     });
@@ -153,7 +165,9 @@ describe.each(adapters)("%s", (_name, make) => {
 
     it("names the schema's path and message for a record its schema refuses", async () => {
       const bad = draft("doc1", { lines: [line("l1", { quantity: "1.50" })] });
-      const [problem] = await refusal(store, { writes: [{ op: "put", table: "documents", record: bad }] });
+      const [problem] = await refusal(store, {
+        writes: [{ op: "put", table: "documents", record: bad }],
+      });
       expect(problem).toMatchObject({ code: "schema", table: "documents", id: "doc1", write: 0 });
       expect(problem!.code === "schema" && problem!.issues).toEqual([
         { path: "lines.0.quantity", message: expect.stringContaining("Quantity") },
@@ -204,27 +218,33 @@ describe.each(adapters)("%s", (_name, make) => {
     // changeset left the IndexedDB adapter's next read outside its
     // transaction, which then committed early (PrematureCommitError). The
     // migration writes all of a library's payments in a row.
-    it("applies changesets of many records of one kind in a row, as one", { timeout: 30000 }, async () => {
-      const clients: Write[] = Array.from({ length: 250 }, (_, i) => ({
-        op: "put",
-        table: "clients",
-        record: client(`c${i}`),
-      }));
-      expect((await store.apply({ writes: clients })).changes).toHaveLength(250);
-      const documents: Write[] = Array.from({ length: 150 }, (_, i) => ({
-        op: "put",
-        table: "documents",
-        record: draft(`doc${i}`),
-      }));
-      const payments: Write[] = Array.from({ length: 150 }, (_, i) => ({
-        op: "put",
-        table: "payments",
-        record: payment(`p${i}`, `doc${i}`, 100),
-      }));
-      expect((await store.apply({ writes: [...documents, ...payments] })).changes).toHaveLength(300);
-      expect((await store.listClients()).length).toBe(250);
-      expect((await store.listPayments("doc149")).length).toBe(1);
-    });
+    it(
+      "applies changesets of many records of one kind in a row, as one",
+      { timeout: 30000 },
+      async () => {
+        const clients: Write[] = Array.from({ length: 250 }, (_, i) => ({
+          op: "put",
+          table: "clients",
+          record: client(`c${i}`),
+        }));
+        expect((await store.apply({ writes: clients })).changes).toHaveLength(250);
+        const documents: Write[] = Array.from({ length: 150 }, (_, i) => ({
+          op: "put",
+          table: "documents",
+          record: draft(`doc${i}`),
+        }));
+        const payments: Write[] = Array.from({ length: 150 }, (_, i) => ({
+          op: "put",
+          table: "payments",
+          record: payment(`p${i}`, `doc${i}`, 100),
+        }));
+        expect((await store.apply({ writes: [...documents, ...payments] })).changes).toHaveLength(
+          300,
+        );
+        expect((await store.listClients()).length).toBe(250);
+        expect((await store.listPayments("doc149")).length).toBe(1);
+      },
+    );
 
     it("accepts an empty changeset, which changes nothing", async () => {
       expect((await put()).changes).toEqual([]);
@@ -253,8 +273,12 @@ describe.each(adapters)("%s", (_name, make) => {
 
     it("refuses an issued document without its issued record, and a record without its document", async () => {
       const [pdfWrite, docWrite, recordWrite] = await issueWrites(draft(), 1);
-      expect(codes(await refusal(store, { writes: [pdfWrite!, docWrite!] }))).toEqual(["issueIncomplete"]);
-      expect(codes(await refusal(store, { writes: [pdfWrite!, recordWrite!] }))).toEqual(["issueIncomplete"]);
+      expect(codes(await refusal(store, { writes: [pdfWrite!, docWrite!] }))).toEqual([
+        "issueIncomplete",
+      ]);
+      expect(codes(await refusal(store, { writes: [pdfWrite!, recordWrite!] }))).toEqual([
+        "issueIncomplete",
+      ]);
     });
 
     it("refuses an issued record whose document is not the one put with it", async () => {
@@ -269,19 +293,42 @@ describe.each(adapters)("%s", (_name, make) => {
     it("never changes an issued document: no put, no tombstone, no delete", async () => {
       await put(...(await issueWrites(draft(), 1)));
       const again = issued(draft("doc1", { notes: "edited after issue" }), 1);
-      const [, , recordWrite] = await issueWrites(draft("doc1", { notes: "edited after issue" }), 1);
-      expect(codes(await refusal(store, {
-        writes: [{ op: "put", table: "documents", record: again }, recordWrite!],
-      }))).toContain("issued");
-      expect(codes(await refusal(store, {
-        writes: [{ op: "put", table: "documents", record: draft() }],
-      }))).toEqual(["issued"]);
-      expect(codes(await refusal(store, {
-        writes: [{ op: "tombstone", table: "documents", id: "doc1", deletedAt: NOW, lastChange: STAMP }],
-      }))).toEqual(["issued"]);
-      expect(codes(await refusal(store, { writes: [{ op: "delete", table: "documents", id: "doc1" }] }))).toEqual([
-        "issued",
-      ]);
+      const [, , recordWrite] = await issueWrites(
+        draft("doc1", { notes: "edited after issue" }),
+        1,
+      );
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [{ op: "put", table: "documents", record: again }, recordWrite!],
+          }),
+        ),
+      ).toContain("issued");
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [{ op: "put", table: "documents", record: draft() }],
+          }),
+        ),
+      ).toEqual(["issued"]);
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [
+              {
+                op: "tombstone",
+                table: "documents",
+                id: "doc1",
+                deletedAt: NOW,
+                lastChange: STAMP,
+              },
+            ],
+          }),
+        ),
+      ).toEqual(["issued"]);
+      expect(
+        codes(await refusal(store, { writes: [{ op: "delete", table: "documents", id: "doc1" }] })),
+      ).toEqual(["issued"]);
       expect((await store.get("documents", "doc1"))!.status).toBe("issued");
     });
 
@@ -289,9 +336,11 @@ describe.each(adapters)("%s", (_name, make) => {
       const writes = await issueWrites(draft(), 1);
       await put(...writes);
       expect(codes(await refusal(store, { writes: [writes[2]!] }))).toContain("issued");
-      expect(codes(await refusal(store, { writes: [{ op: "delete", table: "issuedRecords", id: "doc1" }] }))).toEqual([
-        "issued",
-      ]);
+      expect(
+        codes(
+          await refusal(store, { writes: [{ op: "delete", table: "issuedRecords", id: "doc1" }] }),
+        ),
+      ).toEqual(["issued"]);
     });
 
     it("refuses a second document with a number already issued, naming the one that has it", async () => {
@@ -300,8 +349,18 @@ describe.each(adapters)("%s", (_name, make) => {
       const problems = await refusal(store, { writes });
       expect(problems).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ code: "unique", key: "sequence", conflictsWith: "doc1", id: "doc2" }),
-          expect.objectContaining({ code: "unique", key: "number", conflictsWith: "doc1", id: "doc2" }),
+          expect.objectContaining({
+            code: "unique",
+            key: "sequence",
+            conflictsWith: "doc1",
+            id: "doc2",
+          }),
+          expect.objectContaining({
+            code: "unique",
+            key: "number",
+            conflictsWith: "doc1",
+            id: "doc2",
+          }),
         ]),
       );
     });
@@ -314,10 +373,16 @@ describe.each(adapters)("%s", (_name, make) => {
         writes: [
           pdfWrite!,
           { op: "put", table: "documents", record: document },
-          { op: "put", table: "issuedRecords", record: issuedRecord(document, (pdfWrite as { record: { hash: string } }).record.hash) },
+          {
+            op: "put",
+            table: "issuedRecords",
+            record: issuedRecord(document, (pdfWrite as { record: { hash: string } }).record.hash),
+          },
         ],
       });
-      expect(problems).toEqual([expect.objectContaining({ code: "unique", key: "number", conflictsWith: "doc1" })]);
+      expect(problems).toEqual([
+        expect.objectContaining({ code: "unique", key: "number", conflictsWith: "doc1" }),
+      ]);
     });
 
     it("refuses two documents issued with one number in the same changeset", async () => {
@@ -325,7 +390,9 @@ describe.each(adapters)("%s", (_name, make) => {
       const b = await issueWrites(draft("doc2"), 1);
       const problems = await refusal(store, { writes: [...a, ...b] });
       expect(problems).toEqual(
-        expect.arrayContaining([expect.objectContaining({ code: "unique", id: "doc2", conflictsWith: "doc1" })]),
+        expect.arrayContaining([
+          expect.objectContaining({ code: "unique", id: "doc2", conflictsWith: "doc1" }),
+        ]),
       );
     });
 
@@ -339,7 +406,10 @@ describe.each(adapters)("%s", (_name, make) => {
     it("commits only one of two issues of the same number made at once", async () => {
       // Both changesets ready, and their PDFs stored, first: with nothing to
       // hash, the two applies start in the same tick and really overlap.
-      const [a, b] = await Promise.all([issueWrites(draft("doc1"), 1), issueWrites(draft("doc2"), 1)]);
+      const [a, b] = await Promise.all([
+        issueWrites(draft("doc1"), 1),
+        issueWrites(draft("doc2"), 1),
+      ]);
       await put(a[0]!, b[0]!);
       const outcomes = await Promise.allSettled([put(...a.slice(1)), put(...b.slice(1))]);
       expect(outcomes.map((o) => o.status).sort()).toEqual(["fulfilled", "rejected"]);
@@ -354,7 +424,11 @@ describe.each(adapters)("%s", (_name, make) => {
       await put(...(await issueWrites(draft("doc1"), 1)));
       await put(...(await issueWrites(draft("doc2"), 2)));
       await put({ op: "put", table: "documents", record: draft("doc4") });
-      expect((await store.listIssued("biz1", "s-inv", 2026)).map((d) => d.id)).toEqual(["doc1", "doc2", "doc3"]);
+      expect((await store.listIssued("biz1", "s-inv", 2026)).map((d) => d.id)).toEqual([
+        "doc1",
+        "doc2",
+        "doc3",
+      ]);
       expect(await store.listIssued("biz1", "s-inv", 2027)).toEqual([]);
       expect(await store.listIssued("biz1", "s-other", 2026)).toEqual([]);
     });
@@ -398,10 +472,14 @@ describe.each(adapters)("%s", (_name, make) => {
       const missing = await pdfAsset(3);
       await store.putAsset(stored.asset, stored.bytes);
       const doc = (annexHashes: string[]) =>
-        draft("doc1", { annexes: annexHashes.map((h, i) => ({ id: `a${i}`, assetHash: h, title: "" })) });
+        draft("doc1", {
+          annexes: annexHashes.map((h, i) => ({ id: `a${i}`, assetHash: h, title: "" })),
+        });
 
       const problems = await refusal(store, {
-        writes: [{ op: "put", table: "documents", record: doc([stored.asset.hash, missing.asset.hash]) }],
+        writes: [
+          { op: "put", table: "documents", record: doc([stored.asset.hash, missing.asset.hash]) },
+        ],
       });
       expect(problems).toEqual([
         expect.objectContaining({ code: "missingAsset", hash: missing.asset.hash, id: "doc1" }),
@@ -425,7 +503,10 @@ describe.each(adapters)("%s", (_name, make) => {
           { op: "put", table: "issuedRecords", record },
         ],
       });
-      expect(problems.map((p) => p.code === "missingAsset" && p.hash)).toEqual([pdfHash, font.asset.hash]);
+      expect(problems.map((p) => p.code === "missingAsset" && p.hash)).toEqual([
+        pdfHash,
+        font.asset.hash,
+      ]);
     });
 
     it("may be deleted only when no record names it", async () => {
@@ -439,7 +520,9 @@ describe.each(adapters)("%s", (_name, make) => {
         record: draft("doc1", { annexes: [{ id: "a1", assetHash: pdf.asset.hash, title: "" }] }),
       });
 
-      expect(await refusal(store, { writes: [{ op: "delete", table: "assets", id: pdf.asset.hash }] })).toEqual([
+      expect(
+        await refusal(store, { writes: [{ op: "delete", table: "assets", id: pdf.asset.hash }] }),
+      ).toEqual([
         expect.objectContaining({ code: "assetInUse", usedBy: { table: "documents", id: "doc1" } }),
       ]);
       await put({ op: "delete", table: "assets", id: unused.asset.hash });
@@ -461,17 +544,32 @@ describe.each(adapters)("%s", (_name, make) => {
         table: "documents",
         record: draft("doc1", { annexes: [{ id: "a1", assetHash: pdf.asset.hash, title: "" }] }),
       });
-      await put({ op: "tombstone", table: "documents", id: "doc1", deletedAt: NOW, lastChange: STAMP });
-      expect(codes(await refusal(store, { writes: [{ op: "delete", table: "assets", id: pdf.asset.hash }] }))).toEqual([
-        "assetInUse",
-      ]);
+      await put({
+        op: "tombstone",
+        table: "documents",
+        id: "doc1",
+        deletedAt: NOW,
+        lastChange: STAMP,
+      });
+      expect(
+        codes(
+          await refusal(store, { writes: [{ op: "delete", table: "assets", id: pdf.asset.hash }] }),
+        ),
+      ).toEqual(["assetInUse"]);
     });
   });
 
   describe("payments and the amount bound", () => {
     it("need their document, stored or put with them", async () => {
-      expect(await refusal(store, { writes: [{ op: "put", table: "payments", record: payment("p1", "doc1", 100) }] })).toEqual([
-        expect.objectContaining({ code: "missingRecord", missing: { table: "documents", id: "doc1" } }),
+      expect(
+        await refusal(store, {
+          writes: [{ op: "put", table: "payments", record: payment("p1", "doc1", 100) }],
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          code: "missingRecord",
+          missing: { table: "documents", id: "doc1" },
+        }),
       ]);
       await put(
         { op: "put", table: "payments", record: payment("p1", "doc1", 100) },
@@ -483,11 +581,17 @@ describe.each(adapters)("%s", (_name, make) => {
     it("refuse a payment that takes the paid amount past the bound, counting every live payment", async () => {
       await put({ op: "put", table: "documents", record: draft() });
       await put({ op: "put", table: "payments", record: payment("p1", "doc1", 6 * 10 ** 14) });
-      await put({ op: "put", table: "payments", record: { ...payment("gone", "doc1", 9 * 10 ** 14), deletedAt: NOW } });
+      await put({
+        op: "put",
+        table: "payments",
+        record: { ...payment("gone", "doc1", 9 * 10 ** 14), deletedAt: NOW },
+      });
       const problems = await refusal(store, {
         writes: [{ op: "put", table: "payments", record: payment("p2", "doc1", 5 * 10 ** 14) }],
       });
-      expect(problems).toEqual([expect.objectContaining({ code: "amountBound", path: "payments", id: "p2" })]);
+      expect(problems).toEqual([
+        expect.objectContaining({ code: "amountBound", path: "payments", id: "p2" }),
+      ]);
       // 6 + 3: within the bound. The tombstoned payment counted for nothing.
       await put({ op: "put", table: "payments", record: payment("p2", "doc1", 3 * 10 ** 14) });
     });
@@ -496,24 +600,36 @@ describe.each(adapters)("%s", (_name, make) => {
       // A refund of 6 × 10^14 on a draft of 100.00: the balance is 6 × 10^14 + 120.00.
       await put({ op: "put", table: "documents", record: draft() });
       await put({ op: "put", table: "payments", record: payment("p1", "doc1", -6 * 10 ** 14) });
-      const bigger = draft("doc1", { lines: [line("l1", { unitPrice: 5 * 10 ** 14, tax: { category: "Z", rate: "0" } })] });
-      expect(codes(await refusal(store, { writes: [{ op: "put", table: "documents", record: bigger }] }))).toEqual([
-        "amountBound",
-      ]);
+      const bigger = draft("doc1", {
+        lines: [line("l1", { unitPrice: 5 * 10 ** 14, tax: { category: "Z", rate: "0" } })],
+      });
+      expect(
+        codes(
+          await refusal(store, { writes: [{ op: "put", table: "documents", record: bigger }] }),
+        ),
+      ).toEqual(["amountBound"]);
     });
 
     it("refuse a tombstone of a payment that takes the balance past the bound", async () => {
       // Total 9 × 10^14 less a payment of 2 × 10^14 and a refund of −2 × 10^14:
       // removing the payment leaves a balance of 11 × 10^14.
-      const big = draft("doc1", { lines: [line("l1", { unitPrice: 9 * 10 ** 14, tax: { category: "Z", rate: "0" } })] });
+      const big = draft("doc1", {
+        lines: [line("l1", { unitPrice: 9 * 10 ** 14, tax: { category: "Z", rate: "0" } })],
+      });
       await put(
         { op: "put", table: "documents", record: big },
         { op: "put", table: "payments", record: payment("in", "doc1", 2 * 10 ** 14) },
         { op: "put", table: "payments", record: payment("out", "doc1", -2 * 10 ** 14) },
       );
-      expect(codes(await refusal(store, {
-        writes: [{ op: "tombstone", table: "payments", id: "in", deletedAt: NOW, lastChange: STAMP }],
-      }))).toEqual(["amountBound"]);
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [
+              { op: "tombstone", table: "payments", id: "in", deletedAt: NOW, lastChange: STAMP },
+            ],
+          }),
+        ),
+      ).toEqual(["amountBound"]);
     });
 
     it("are recorded against an issued document too: they arrive after issue", async () => {
@@ -533,7 +649,9 @@ describe.each(adapters)("%s", (_name, make) => {
       await put({ op: "put", table: "documents", record: draft("doc2") });
       await put({ op: "put", table: "payments", record: payment("e", "doc2", 1) });
       expect((await store.listPayments("doc1")).map((p) => p.id)).toEqual(["c", "a", "b"]);
-      expect((await store.listPayments("doc1", { includeDeleted: true })).map((p) => p.id)).toEqual(["c", "a", "b", "d"]);
+      expect((await store.listPayments("doc1", { includeDeleted: true })).map((p) => p.id)).toEqual(
+        ["c", "a", "b", "d"],
+      );
     });
   });
 
@@ -546,7 +664,10 @@ describe.each(adapters)("%s", (_name, make) => {
         { op: "put", table: "payments", record: payment("p1", "doc1", 100) },
       );
       const later = stamp(Date.parse(NOW) + 1000, 0, "dev-b");
-      const tombstone = (table: "businesses" | "clients" | "documents" | "payments", id: string): Write => ({
+      const tombstone = (
+        table: "businesses" | "clients" | "documents" | "payments",
+        id: string,
+      ): Write => ({
         op: "tombstone",
         table,
         id,
@@ -559,9 +680,22 @@ describe.each(adapters)("%s", (_name, make) => {
         tombstone("documents", "doc1"),
         tombstone("payments", "p1"),
       );
-      expect(commit.changes.map((c) => c.op)).toEqual(["tombstone", "tombstone", "tombstone", "tombstone"]);
-      for (const [table, id] of [["businesses", "biz1"], ["clients", "c1"], ["documents", "doc1"], ["payments", "p1"]] as const) {
-        expect(await store.get(table, id)).toMatchObject({ deletedAt: "2026-10-28T10:00:00.000Z", lastChange: later });
+      expect(commit.changes.map((c) => c.op)).toEqual([
+        "tombstone",
+        "tombstone",
+        "tombstone",
+        "tombstone",
+      ]);
+      for (const [table, id] of [
+        ["businesses", "biz1"],
+        ["clients", "c1"],
+        ["documents", "doc1"],
+        ["payments", "p1"],
+      ] as const) {
+        expect(await store.get(table, id)).toMatchObject({
+          deletedAt: "2026-10-28T10:00:00.000Z",
+          lastChange: later,
+        });
       }
     });
 
@@ -575,24 +709,45 @@ describe.each(adapters)("%s", (_name, make) => {
         { op: "put", table: "documents", record: draft("d2", { deletedAt: NOW }) },
       );
       expect((await store.listBusinesses()).map((b) => b.id)).toEqual(["b1"]);
-      expect((await store.listBusinesses({ includeDeleted: true })).map((b) => b.id)).toEqual(["b1", "b2"]);
+      expect((await store.listBusinesses({ includeDeleted: true })).map((b) => b.id)).toEqual([
+        "b1",
+        "b2",
+      ]);
       expect((await store.listClients()).map((c) => c.id)).toEqual(["c1"]);
-      expect((await store.listClients({ includeDeleted: true })).map((c) => c.id)).toEqual(["c1", "c2"]);
+      expect((await store.listClients({ includeDeleted: true })).map((c) => c.id)).toEqual([
+        "c1",
+        "c2",
+      ]);
       expect((await store.listDocuments()).map((d) => d.id)).toEqual(["d1"]);
-      expect((await store.listDocuments({ includeDeleted: true })).map((d) => d.id)).toEqual(["d1", "d2"]);
+      expect((await store.listDocuments({ includeDeleted: true })).map((d) => d.id)).toEqual([
+        "d1",
+        "d2",
+      ]);
     });
 
     it("need the record they delete", async () => {
-      expect(await refusal(store, {
-        writes: [{ op: "tombstone", table: "clients", id: "c9", deletedAt: NOW, lastChange: STAMP }],
-      })).toEqual([expect.objectContaining({ code: "missingRecord", missing: { table: "clients", id: "c9" } })]);
+      expect(
+        await refusal(store, {
+          writes: [
+            { op: "tombstone", table: "clients", id: "c9", deletedAt: NOW, lastChange: STAMP },
+          ],
+        }),
+      ).toEqual([
+        expect.objectContaining({ code: "missingRecord", missing: { table: "clients", id: "c9" } }),
+      ]);
     });
 
     it("carry a real time and a clock stamp the schema accepts", async () => {
       await put({ op: "put", table: "clients", record: client() });
-      expect(codes(await refusal(store, {
-        writes: [{ op: "tombstone", table: "clients", id: "c1", deletedAt: "soon", lastChange: STAMP }],
-      }))).toEqual(["schema"]);
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [
+              { op: "tombstone", table: "clients", id: "c1", deletedAt: "soon", lastChange: STAMP },
+            ],
+          }),
+        ),
+      ).toEqual(["schema"]);
     });
 
     it("are the only way to delete a business, client, draft or payment", async () => {
@@ -610,7 +765,12 @@ describe.each(adapters)("%s", (_name, make) => {
           { op: "delete", table: "payments", id: "p1" },
         ],
       });
-      expect(codes(problems)).toEqual(["tombstoneOnly", "tombstoneOnly", "tombstoneOnly", "tombstoneOnly"]);
+      expect(codes(problems)).toEqual([
+        "tombstoneOnly",
+        "tombstoneOnly",
+        "tombstoneOnly",
+        "tombstoneOnly",
+      ]);
       expect(await store.get("clients", "c1")).toEqual(client());
     });
   });
@@ -632,27 +792,61 @@ describe.each(adapters)("%s", (_name, make) => {
         { op: "put", table: "documents", record: draft() },
         { op: "put", table: "operations", record: operation("o1", "doc1", { ms: 10, counter: 0 }) },
       );
-      expect(codes(await refusal(store, {
-        writes: [{ op: "put", table: "operations", record: operation("o1", "doc1", { ms: 11, counter: 0 }) }],
-      }))).toEqual(["appendOnly"]);
-      expect(codes(await refusal(store, { writes: [{ op: "delete", table: "operations", id: "o1" }] }))).toEqual([
-        "appendOnly",
-      ]);
+      expect(
+        codes(
+          await refusal(store, {
+            writes: [
+              {
+                op: "put",
+                table: "operations",
+                record: operation("o1", "doc1", { ms: 11, counter: 0 }),
+              },
+            ],
+          }),
+        ),
+      ).toEqual(["appendOnly"]);
+      expect(
+        codes(await refusal(store, { writes: [{ op: "delete", table: "operations", id: "o1" }] })),
+      ).toEqual(["appendOnly"]);
     });
 
     it("needs the operation's document", async () => {
-      expect(await refusal(store, {
-        writes: [{ op: "put", table: "operations", record: operation("o1", "doc9", { ms: 1, counter: 0 }) }],
-      })).toEqual([expect.objectContaining({ code: "missingRecord", missing: { table: "documents", id: "doc9" } })]);
+      expect(
+        await refusal(store, {
+          writes: [
+            {
+              op: "put",
+              table: "operations",
+              record: operation("o1", "doc9", { ms: 1, counter: 0 }),
+            },
+          ],
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          code: "missingRecord",
+          missing: { table: "documents", id: "doc9" },
+        }),
+      ]);
     });
 
     it("reads a document's operations in clock order, then device, then id, within a range", async () => {
-      await put({ op: "put", table: "documents", record: draft() }, { op: "put", table: "documents", record: draft("doc2") });
+      await put(
+        { op: "put", table: "documents", record: draft() },
+        { op: "put", table: "documents", record: draft("doc2") },
+      );
       await put(
         { op: "put", table: "operations", record: operation("e", "doc1", { ms: 30, counter: 0 }) },
         { op: "put", table: "operations", record: operation("d", "doc1", { ms: 20, counter: 1 }) },
-        { op: "put", table: "operations", record: operation("c", "doc1", { ms: 20, counter: 0 }, "dev-b") },
-        { op: "put", table: "operations", record: operation("b", "doc1", { ms: 20, counter: 0 }, "dev-a") },
+        {
+          op: "put",
+          table: "operations",
+          record: operation("c", "doc1", { ms: 20, counter: 0 }, "dev-b"),
+        },
+        {
+          op: "put",
+          table: "operations",
+          record: operation("b", "doc1", { ms: 20, counter: 0 }, "dev-a"),
+        },
         { op: "put", table: "operations", record: operation("a2", "doc1", { ms: 10, counter: 0 }) },
         { op: "put", table: "operations", record: operation("a1", "doc1", { ms: 10, counter: 0 }) },
         { op: "put", table: "operations", record: operation("x", "doc2", { ms: 15, counter: 0 }) },
@@ -662,7 +856,9 @@ describe.each(adapters)("%s", (_name, make) => {
       expect(await ids()).toEqual(["a1", "a2", "b", "c", "d", "e"]);
       expect(await ids({ from: { ms: 20, counter: 0 } })).toEqual(["b", "c", "d", "e"]);
       expect(await ids({ to: { ms: 20, counter: 1 } })).toEqual(["a1", "a2", "b", "c"]);
-      expect(await ids({ from: { ms: 20, counter: 0 }, to: { ms: 30, counter: 0 }, limit: 2 })).toEqual(["b", "c"]);
+      expect(
+        await ids({ from: { ms: 20, counter: 0 }, to: { ms: 30, counter: 0 }, limit: 2 }),
+      ).toEqual(["b", "c"]);
       expect(await ids({ limit: 0 })).toEqual([]);
       expect(await store.listOperations("doc3")).toEqual([]);
     });
@@ -677,18 +873,43 @@ describe.each(adapters)("%s", (_name, make) => {
         ...(clientId ? { clientId } : {}),
       });
       await put(
-        { op: "put", table: "documents", record: draft("d-mar", { issueDate: "2026-03-01", buyer: buyer("acme") }) },
-        { op: "put", table: "documents", record: draft("d-jan", { issueDate: "2026-01-15", buyer: buyer("acme") }) },
-        { op: "put", table: "documents", record: draft("d-feb", { issueDate: "2026-02-10", buyer: buyer("lodz") }) },
-        { op: "put", table: "documents", record: draft("d-none", { issueDate: "2026-02-10" }) },
-        { op: "put", table: "documents", record: draft("d-typed", { issueDate: "2026-02-11", buyer: buyer() }) },
         {
           op: "put",
           table: "documents",
-          record: draft("d-gone", { issueDate: "2026-02-10", buyer: buyer("acme"), deletedAt: NOW }),
+          record: draft("d-mar", { issueDate: "2026-03-01", buyer: buyer("acme") }),
+        },
+        {
+          op: "put",
+          table: "documents",
+          record: draft("d-jan", { issueDate: "2026-01-15", buyer: buyer("acme") }),
+        },
+        {
+          op: "put",
+          table: "documents",
+          record: draft("d-feb", { issueDate: "2026-02-10", buyer: buyer("lodz") }),
+        },
+        { op: "put", table: "documents", record: draft("d-none", { issueDate: "2026-02-10" }) },
+        {
+          op: "put",
+          table: "documents",
+          record: draft("d-typed", { issueDate: "2026-02-11", buyer: buyer() }),
+        },
+        {
+          op: "put",
+          table: "documents",
+          record: draft("d-gone", {
+            issueDate: "2026-02-10",
+            buyer: buyer("acme"),
+            deletedAt: NOW,
+          }),
         },
       );
-      await put(...(await issueWrites(draft("d-issued", { issueDate: "2026-02-20", buyer: buyer("acme") }), 1)));
+      await put(
+        ...(await issueWrites(
+          draft("d-issued", { issueDate: "2026-02-20", buyer: buyer("acme") }),
+          1,
+        )),
+      );
     });
 
     const ids = async (query?: Parameters<StoragePort["listDocuments"]>[0]) =>
@@ -700,14 +921,25 @@ describe.each(adapters)("%s", (_name, make) => {
 
     it("by client, and the Unregistered ones with none", async () => {
       expect(await ids({ clientId: "acme" })).toEqual(["d-jan", "d-issued", "d-mar"]);
-      expect(await ids({ clientId: "acme", includeDeleted: true })).toEqual(["d-jan", "d-gone", "d-issued", "d-mar"]);
+      expect(await ids({ clientId: "acme", includeDeleted: true })).toEqual([
+        "d-jan",
+        "d-gone",
+        "d-issued",
+        "d-mar",
+      ]);
       expect(await ids({ clientId: null })).toEqual(["d-none", "d-typed"]);
       expect(await ids({ clientId: "nobody" })).toEqual([]);
     });
 
     it("by status", async () => {
       expect(await ids({ status: "issued" })).toEqual(["d-issued"]);
-      expect(await ids({ status: "draft" })).toEqual(["d-jan", "d-feb", "d-none", "d-typed", "d-mar"]);
+      expect(await ids({ status: "draft" })).toEqual([
+        "d-jan",
+        "d-feb",
+        "d-none",
+        "d-typed",
+        "d-mar",
+      ]);
     });
 
     it("by issue date, both ends included, either end open", async () => {
@@ -722,7 +954,9 @@ describe.each(adapters)("%s", (_name, make) => {
     });
 
     it("with every filter given holding at once", async () => {
-      expect(await ids({ clientId: "acme", status: "draft", issueDate: { from: "2026-02-01" } })).toEqual(["d-mar"]);
+      expect(
+        await ids({ clientId: "acme", status: "draft", issueDate: { from: "2026-02-01" } }),
+      ).toEqual(["d-mar"]);
     });
   });
 
@@ -770,7 +1004,9 @@ describe.each(adapters)("%s", (_name, make) => {
     it("says nothing of a changeset that was refused", async () => {
       const heard: unknown[] = [];
       store.subscribe((commit) => heard.push(commit));
-      await refusal(store, { writes: [{ op: "put", table: "clients", record: client("c1", { name: "" }) }] });
+      await refusal(store, {
+        writes: [{ op: "put", table: "clients", record: client("c1", { name: "" }) }],
+      });
       await put({ op: "put", table: "clients", record: client("c1") });
       expect(heard).toEqual([{ seq: 1, changes: [{ table: "clients", id: "c1", op: "put" }] }]);
     });
@@ -779,7 +1015,9 @@ describe.each(adapters)("%s", (_name, make) => {
       const heard: number[] = [];
       store.subscribe((commit) => heard.push(commit.seq));
       const commits = await Promise.all(
-        Array.from({ length: 5 }, (_, i) => put({ op: "put", table: "clients", record: client(`c${i}`) })),
+        Array.from({ length: 5 }, (_, i) =>
+          put({ op: "put", table: "clients", record: client(`c${i}`) }),
+        ),
       );
       expect(commits.map((c) => c.seq).sort()).toEqual([1, 2, 3, 4, 5]);
       expect(heard).toEqual([1, 2, 3, 4, 5]);
@@ -797,7 +1035,10 @@ describe.each(adapters)("%s", (_name, make) => {
         await put({ op: "put", table: "clients", record: client("c2") });
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(heard).toEqual([1]);
-        expect(thrown).toEqual([expect.objectContaining({ message: "a listener's own bug" }), expect.anything()]);
+        expect(thrown).toEqual([
+          expect.objectContaining({ message: "a listener's own bug" }),
+          expect.anything(),
+        ]);
         expect(await store.get("clients", "c2")).toBeDefined();
       });
     });

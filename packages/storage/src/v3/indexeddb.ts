@@ -190,13 +190,23 @@ export class IndexedDbStorage implements StoragePort {
     return (await db
       .table<Document>(STORES.documents)
       .where(SEQUENCE_KEY)
-      .between([businessId, series, fiscalYear, Dexie.minKey], [businessId, series, fiscalYear, Dexie.maxKey])
+      .between(
+        [businessId, series, fiscalYear, Dexie.minKey],
+        [businessId, series, fiscalYear, Dexie.maxKey],
+      )
       .toArray()) as IssuedDocument[];
   }
 
-  async listPayments(documentId: Id, options: { includeDeleted?: boolean } = {}): Promise<Payment[]> {
+  async listPayments(
+    documentId: Id,
+    options: { includeDeleted?: boolean } = {},
+  ): Promise<Payment[]> {
     const db = await this.db();
-    const payments = await db.table<Payment>(STORES.payments).where("documentId").equals(documentId).toArray();
+    const payments = await db
+      .table<Payment>(STORES.payments)
+      .where("documentId")
+      .equals(documentId)
+      .toArray();
     return payments
       .filter((p) => options.includeDeleted || p.deletedAt === undefined)
       .sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));
@@ -209,8 +219,13 @@ export class IndexedDbStorage implements StoragePort {
     // (a key that is a prefix of another sorts first), so it is the start of
     // `from` included and the end of `to` excluded.
     const lower = range.from ? [documentId, range.from.ms, range.from.counter] : [documentId];
-    const upper = range.to ? [documentId, range.to.ms, range.to.counter] : [documentId, Dexie.maxKey];
-    let found = db.table<Operation>(STORES.operations).where(OPERATION_ORDER).between(lower, upper, true, false);
+    const upper = range.to
+      ? [documentId, range.to.ms, range.to.counter]
+      : [documentId, Dexie.maxKey];
+    let found = db
+      .table<Operation>(STORES.operations)
+      .where(OPERATION_ORDER)
+      .between(lower, upper, true, false);
     if (range.limit !== undefined) found = found.limit(range.limit);
     const ops = await found.toArray();
     // Already in this order; sorting again costs little and makes the order
@@ -247,7 +262,10 @@ export class IndexedDbStorage implements StoragePort {
 
   close(): void {
     this.closed = true;
-    void this.opening?.then(({ db }) => db.close(), () => undefined);
+    void this.opening?.then(
+      ({ db }) => db.close(),
+      () => undefined,
+    );
   }
 
   private async live<T extends { id: string; deletedAt?: string }>(
@@ -260,4 +278,3 @@ export class IndexedDbStorage implements StoragePort {
     return rows.filter((r) => includeDeleted || r.deletedAt === undefined);
   }
 }
-

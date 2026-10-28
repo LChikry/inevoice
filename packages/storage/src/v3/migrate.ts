@@ -102,8 +102,16 @@ function describe(cause: unknown): string {
   return cause.message.trim() || cause.name;
 }
 
-/** Converts the v2 tables of `db` (open, at the v3 version) into v3 records, once. */
-export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutcome> {
+/**
+ * Converts the v2 tables of `db` (open, at the v3 version) into v3 records,
+ * once. `timeZone` dates converted payments in the user's day (see
+ * `ConversionOptions.timeZone`); absent, this device's.
+ */
+export async function migrateV2(
+  db: Dexie,
+  deviceId: Id,
+  timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): Promise<MigrationOutcome> {
   // Every table that is not a v3 one is v2's, so a table a v2 version added
   // is read, and fingerprinted, without anyone remembering to.
   const v2Tables = db.tables.map((t) => t.name).filter((name) => !V3_STORES.includes(name));
@@ -136,7 +144,7 @@ export async function migrateV2(db: Dexie, deviceId: Id): Promise<MigrationOutco
           templates: seen.rows["templates"] ?? [],
           annexFiles,
         },
-        { deviceId, now: new Date().toISOString(), businessId: crypto.randomUUID() },
+        { deviceId, now: new Date().toISOString(), businessId: crypto.randomUUID(), timeZone },
       );
       const writes: Write[] = [];
       const hashes = new Map<number, { hash: string; size: number }>();

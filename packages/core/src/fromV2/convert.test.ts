@@ -291,12 +291,33 @@ describe("the profile becomes the business", () => {
     expect(empty.clients).toHaveLength(1);
   });
 
-  it("is still made when the profile cannot be read, which is reported", () => {
-    const out = convertV2(rows({ profile: { from: "not a party" } }), OPTIONS);
+  it("is still made when the profile is not one at all, which is reported", () => {
+    const out = convertV2(rows({ profile: "not a profile" }), OPTIONS);
     expect(out.businesses).toHaveLength(1);
-    expect(out.report.skipped).toEqual([
-      expect.objectContaining({ table: "profile", message: expect.stringContaining("from") }),
-    ]);
+    expect(out.report.skipped).toEqual([expect.objectContaining({ table: "profile" })]);
+  });
+
+  // Found in review: one field the schema refused emptied the whole business.
+  it("keeps every field it can read when one cannot be, and notes the one it drops", () => {
+    const profile = {
+      from: { name: "Kestrel Labs SARL", address: "Rabat", email: 5 },
+      footer: { bank: { iban: "MA64 0111" } },
+      defaultTerms: {},
+      defaultLanguage: "de",
+    };
+    const out = convertV2(rows({ profile }), OPTIONS);
+    expect(out.businesses[0]).toMatchObject({
+      legalName: "Kestrel Labs SARL",
+      address: { lines: ["Rabat"] },
+      bankAccounts: [{ id: "bank-1", holder: "", iban: "MA64 0111" }],
+      defaults: { language: "en" },
+    });
+    expect(out.businesses[0]).not.toHaveProperty("contact");
+    expect(out.report.skipped).toEqual([]);
+    const said = out.report.notes.filter((n) => n.table === "profile").map((n) => n.message);
+    for (const field of ["from.email", "defaultTerms", "defaultLanguage"]) {
+      expect(said.join("\n"), field).toContain(field);
+    }
   });
 });
 
@@ -505,6 +526,27 @@ describe("invoices become drafts", () => {
     );
   });
 
+  it("saying, when an annex is left out, which letters the ones after it now print as", () => {
+    const two = invoice("inv-x", {
+      annexes: [
+        { id: "a", title: "First", fileName: "a.pdf", sizeBytes: 5 },
+        { id: "b", title: "Second", fileName: "b.pdf", sizeBytes: 10 },
+      ],
+      items: [item("l1", { annexRefs: ["a", "b"] })],
+    });
+    const files = new Map([["inv-x", new Map([["b", file(TIMESHEET, 10)]])]]);
+    const out = convertV2(rows({ invoices: [two], annexFiles: files }), OPTIONS);
+    expect(doc(out, "inv-x").annexes.map((a) => a.id)).toEqual(["b"]);
+    expect(out.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "inv-x",
+          message: expect.stringContaining("B now prints as A"),
+        }),
+      ]),
+    );
+  });
+
   it("leaving out, and reporting, an annex whose bytes are not stored", () => {
     const out = convertV2(
       rows({ annexFiles: new Map([[LS001.id, new Map([["survey", file(SURVEY, 812)]])]]) }),
@@ -594,6 +636,42 @@ describe("invoices become drafts", () => {
 });
 
 describe("the paid amount", () => {
+  // Found in review: an invoice saved before its issue date got a payment
+  // received before it was issued.
+  it("is never dated before the issue date", () => {
+    const early = invoice("inv-x", {
+      issueDate: "2026-12-01",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      items: [item("a")],
+      paid: 100,
+    });
+    const out = convertV2(rows({ invoices: [early] }), OPTIONS);
+    expect(out.payments.map((p) => p.date)).toEqual(["2026-12-01"]);
+    expect(out.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-x", message: expect.stringContaining("2026-12-01") }),
+      ]),
+    );
+  });
+
+  it("is dated in the time zone the conversion is given, else in UTC", () => {
+    const late = invoice("inv-x", {
+      updatedAt: "2026-10-20T16:30:00.000Z",
+      items: [item("a")],
+      paid: 100,
+    });
+    const inTokyo = convertV2(rows({ invoices: [late] }), { ...OPTIONS, timeZone: "Asia/Tokyo" });
+    expect(inTokyo.payments.map((p) => p.date)).toEqual(["2026-10-21"]);
+    expect(inTokyo.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-x", message: expect.stringContaining("Asia/Tokyo") }),
+      ]),
+    );
+    expect(convertV2(rows({ invoices: [late] }), OPTIONS).payments.map((p) => p.date)).toEqual([
+      "2026-10-20",
+    ]);
+  });
+
   it("becomes one payment, dated the day the invoice was last saved, which the report says", () => {
     const out = convert();
     expect(out.payments).toEqual([
@@ -728,6 +806,135 @@ describe("rows v3 cannot hold", () => {
         table: "invoices",
         id: "inv-x",
         message: expect.stringMatching(/paid/i),
+      }),
+    ]);
+  });
+});
+
+describe("a row with only what v2 requires", () => {
+  // Found re-running the reviewer's probes: a part read on its own was
+  // declared required, so an invoice with no terms — most of them — was
+  // skipped whole.
+  it("converts: no terms, no due date, no discount, nothing paid", () => {
+    const { terms: _t, dueDate: _d, ...bare } = invoice("inv-bare");
+    const out = convertV2(rows({ invoices: [bare as Invoice] }), OPTIONS);
+    expect(out.report.skipped).toEqual([]);
+    expect(doc(out, "inv-bare")).not.toHaveProperty("terms");
+  });
+});
+
+describe("what a row holds that v3 has no field for", () => {
+  // Found in review: unknown nested keys went without a word, where unknown
+  // top-level keys were noted.
+  it("is noted, at every depth, field by field", () => {
+    const odd = {
+      ...invoice("inv-x", {
+        from: { name: "Me", vat: "FR123" } as never,
+        items: [{ ...item("l1"), unit: "h", sku: "X1" } as never],
+        footer: { note: "hi", bank: { iban: "X", label: "main" } as never },
+        annexes: [],
+      }),
+      mystery: 1,
+    };
+    const out = convertV2(rows({ invoices: [odd] }), OPTIONS);
+    expect(out.documents.map((d) => d.id)).toEqual(["inv-x"]);
+    const said = out.report.notes
+      .filter((n) => n.id === "inv-x")
+      .map((n) => n.message)
+      .join("\n");
+    for (const path of [
+      "mystery",
+      "from.vat",
+      "items.0.unit",
+      "items.0.sku",
+      "footer.bank.label",
+    ]) {
+      expect(said, path).toContain(path);
+    }
+  });
+
+  it("includes terms that named both a preset and text: v2 printed the preset, and the text is noted", () => {
+    const both = invoice("inv-x", { terms: { preset: "net30", text: "50% upfront" } as never });
+    const out = convertV2(rows({ invoices: [both] }), OPTIONS);
+    expect(doc(out, "inv-x").terms).toEqual({ kind: "preset", preset: "net30" });
+    expect(out.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-x", message: expect.stringContaining("50% upfront") }),
+      ]),
+    );
+  });
+
+  it("includes terms with neither, which v2 printed as none: the invoice converts without them", () => {
+    const neither = invoice("inv-x", { terms: {} as never });
+    const out = convertV2(rows({ invoices: [neither] }), OPTIONS);
+    expect(doc(out, "inv-x")).not.toHaveProperty("terms");
+    expect(out.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-x", message: expect.stringContaining("terms") }),
+      ]),
+    );
+  });
+});
+
+describe("client links", () => {
+  it("to a client that was not converted, or is not in the v2 data, are kept and noted", () => {
+    const blank = { ...ACME, id: "c-blank", name: "\u200b" };
+    const out = convertV2(
+      rows({
+        clients: [blank],
+        invoices: [
+          invoice("inv-1", { clientId: "c-blank" }),
+          invoice("inv-2", { clientId: "ghost" }),
+        ],
+      }),
+      OPTIONS,
+    );
+    expect(out.documents.map((d) => d.buyer?.clientId)).toEqual(["c-blank", "ghost"]);
+    const said = out.report.notes.filter((n) => n.table === "invoices");
+    expect(said).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-1", message: expect.stringContaining("c-blank") }),
+        expect.objectContaining({ id: "inv-2", message: expect.stringContaining("ghost") }),
+      ]),
+    );
+  });
+
+  it("to an id v3 cannot use are dropped, and noted: the invoice still converts", () => {
+    const out = convertV2(
+      rows({ invoices: [invoice("inv-1", { clientId: "c x", billTo: { name: "B" } })] }),
+      OPTIONS,
+    );
+    expect(doc(out, "inv-1").buyer).toEqual({ name: "B", address: { lines: [] }, taxIds: [] });
+    expect(out.report.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "inv-1", message: expect.stringContaining("c x") }),
+      ]),
+    );
+  });
+});
+
+describe("two rows with one id", () => {
+  it("keep the first, and the other is reported, not converted", () => {
+    const out = convertV2(
+      rows({
+        clients: [ACME, { ...ACME, name: "Acme twin" }],
+        invoices: [invoice("dup", { number: "A-1" }), invoice("dup", { number: "A-2" })],
+      }),
+      OPTIONS,
+    );
+    expect(out.clients.map((c) => c.name)).toEqual(["Acme Industries"]);
+    expect(out.documents.map((d) => d.provenance?.number)).toEqual(["A-1"]);
+    expect(out.report.skipped).toEqual([
+      expect.objectContaining({
+        table: "clients",
+        id: "c-acme",
+        message: expect.stringContaining("same id"),
+      }),
+      expect.objectContaining({
+        table: "invoices",
+        id: "dup",
+        label: "A-2",
+        message: expect.stringContaining("same id"),
       }),
     ]);
   });

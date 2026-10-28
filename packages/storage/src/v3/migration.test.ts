@@ -207,7 +207,8 @@ describe("opening a database written by today's build", () => {
     const rows = fixture();
     await seedV4(name, rows);
 
-    const store = new IndexedDbStorage(name);
+    // A fixed zone: the payment's date is a day there.
+    const store = new IndexedDbStorage(name, { timeZone: "UTC" });
     const { migration } = await store.open();
     expect(migration.state).toBe("converted");
     const report = migration.state === "converted" ? migration.report : undefined;

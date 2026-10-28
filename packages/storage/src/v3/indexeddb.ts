@@ -55,6 +55,13 @@ function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promis
   return promise.finally(() => clearTimeout(timer));
 }
 
+export interface OpenOptions {
+  movesFrom?: string;
+  onBlocked?: () => void;
+  blockedAfterMs?: number;
+  timeZone?: string;
+}
+
 /** What opening the database did before anything could read or write it. */
 export interface OpenResult {
   /** Q0's move from the pre-rename database, when this adapter moves one (see the constructor). */
@@ -82,7 +89,7 @@ export interface OpenResult {
  */
 export class IndexedDbStorage implements StoragePort {
   private readonly name: string | undefined;
-  private readonly options: { movesFrom?: string; onBlocked?: () => void; blockedAfterMs?: number };
+  private readonly options: OpenOptions;
   private opening: Promise<{ db: Dexie; result: OpenResult }> | undefined;
   private device: Id | undefined;
   private seq = 0;
@@ -99,11 +106,10 @@ export class IndexedDbStorage implements StoragePort {
    * another connection — the move's, as `DexieAdapter` reports it, or this
    * database's upgrade to the v3 tables — on IndexedDB's "blocked" or after
    * `blockedAfterMs` (1.5 s; tests shorten it). The open goes on.
+   * `timeZone` is the migration's, for the day a converted payment is dated
+   * in: this device's unless given (tests fix one).
    */
-  constructor(
-    name?: string,
-    options: { movesFrom?: string; onBlocked?: () => void; blockedAfterMs?: number } = {},
-  ) {
+  constructor(name?: string, options: OpenOptions = {}) {
     this.name = name;
     this.options = options;
   }
@@ -154,7 +160,7 @@ export class IndexedDbStorage implements StoragePort {
     await sayIfLate(db.open(), this.options.blockedAfterMs ?? BLOCKED_AFTER_MS, sayBlocked);
     try {
       const device = await ensureDeviceId(db);
-      const migration = await migrateV2(db, device);
+      const migration = await migrateV2(db, device, this.options.timeZone);
       this.device = device;
       return { db, result: { moved, migration } };
     } catch (err) {

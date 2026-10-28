@@ -262,7 +262,12 @@ describe.each(adapters)("%s", (_name, make) => {
       const titled = (title: string) => draft("doc1", { lines: [line("l1", { title })] });
       const older = store.apply({
         writes: [
-          { op: "put", table: "assets", record: asset, bytes: new Blob([big.buffer as ArrayBuffer]) },
+          {
+            op: "put",
+            table: "assets",
+            record: asset,
+            bytes: new Blob([big.buffer as ArrayBuffer]),
+          },
           { op: "put", table: "documents", record: titled("older edit") },
         ],
       });
@@ -590,7 +595,9 @@ describe.each(adapters)("%s", (_name, make) => {
         },
       );
       for (const hash of [pdf.asset.hash, font.asset.hash]) {
-        expect(await refusal(store, { writes: [{ op: "delete", table: "assets", id: hash }] })).toEqual([
+        expect(
+          await refusal(store, { writes: [{ op: "delete", table: "assets", id: hash }] }),
+        ).toEqual([
           expect.objectContaining({
             code: "assetInUse",
             usedBy: { table: "issuedRecords", id: "doc1" },

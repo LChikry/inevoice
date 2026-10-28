@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { annexLetter } from "../annex";
 import { DEFAULT_SLOTS } from "../defaults";
 import { computeTotals as v2ComputeTotals } from "../money";
 import { SLOT_ORDER, VARIANT_IDS, type SlotName } from "../types";
@@ -77,6 +78,12 @@ export interface ConversionOptions {
   now: IsoDateTime;
   /** The id of the business the profile becomes. */
   businessId: Id;
+  /**
+   * The IANA time zone of the person converting (`Europe/Paris`): a payment's
+   * date is the day, there, that the invoice was last saved. Absent, or not
+   * one `Intl` knows: UTC, which the report says.
+   */
+  timeZone?: string;
 }
 
 export interface Converted<B> {
@@ -130,9 +137,9 @@ export const CONVERSION_RULES: readonly string[] = [
   "Each v2 invoice becomes a v3 draft: v3 numbers a document only when it issues it, " +
     "and a v2 invoice has no stored PDF to be issued with. Its v2 number and status " +
     "(draft or final) are kept on it as provenance, which nothing reads as a v3 number.",
-  "A paid amount becomes one payment, dated the day the invoice was last saved (its " +
-    "updatedAt, in UTC): v2 kept no payment date, and that is the last day it can have " +
-    "been entered.",
+  "A paid amount becomes one payment. v2 kept no payment date, so it is dated the day " +
+    "the invoice was last saved (in the converting device's time zone, else UTC) — the " +
+    "last day it can have been entered — or its issue date when that is later.",
   "A line's tax rate becomes a VAT category with that rate: S (standard rate) above " +
     "0%, Z (zero rated) at 0%. Z says only what v2 printed, a rate of 0; exempt, reverse " +
     "charge and outside the scope of VAT each claim a reason v2 never recorded. Choose " +
@@ -179,21 +186,37 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
   }
 
   const clients: Client[] = [];
+  const v2ClientIds = new Set<string>();
   for (const raw of listOf(rows.clients)) {
+    const id = stringField(raw, "id");
+    if (id !== "" && v2ClientIds.has(id)) {
+      const label = stringField(raw, "name") || id;
+      skipped.push({ table: "clients", id, label, message: SAME_ID });
+      continue;
+    }
+    if (id !== "") v2ClientIds.add(id);
     const made = convertClient(raw, stamp);
-    if (made.ok) {
-      clients.push(made.client);
-      if (made.note) notes.push(made.note);
-    } else skipped.push(made.entry);
+    notes.push(...made.notes);
+    if (made.ok) clients.push(made.client);
+    else skipped.push(made.entry);
   }
+  const clientIds = { converted: new Set(clients.map((c) => c.id)), read: v2ClientIds };
 
   const documents: DraftDocument[] = [];
   const payments: Payment[] = [];
   const assets = new Map<AssetHash, { asset: Asset; bytes: B }>();
   const paymentIds = new Set<Id>();
   let annexesFound = 0;
+  const invoiceIds = new Set<string>();
   for (const raw of listOf(rows.invoices)) {
-    const made = convertInvoice(raw, rows.annexFiles, assets, business, stamp);
+    const id = stringField(raw, "id");
+    if (id !== "" && invoiceIds.has(id)) {
+      const label = stringField(raw, "number") || id;
+      skipped.push({ table: "invoices", id, label, message: SAME_ID });
+      continue;
+    }
+    if (id !== "") invoiceIds.add(id);
+    const made = convertInvoice(raw, rows.annexFiles, assets, business, clientIds, stamp, options);
     annexesFound += made.annexesFound;
     notes.push(...made.notes);
     if (!made.ok) {
@@ -264,56 +287,149 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
 
 // ---- reading v2 rows ----------------------------------------------------------
 //
-// v2's shapes as its database stores them. Lenient where v3 decides anyway —
-// a range, an acronym's form — so a row is not skipped for a rule v3 does
-// not keep; `.optional()` rather than `.exactOptional()`, because a row read
-// back from IndexedDB keeps a key whose value is `undefined`, which an
-// editor's patch can leave behind.
+// v2's shapes as its database stores them, read leniently: a row is not
+// skipped for a rule v3 does not keep (a range, an acronym's form), and a
+// part that holds the wrong type, or a field no v2 build reads, is left out
+// on its own and noted — never the row with it, and never without a word.
+// `.optional()` rather than `.exactOptional()`, because a row read back from
+// IndexedDB keeps a key whose value is `undefined`, which an editor's patch
+// can leave behind.
 
-const V2PartySchema = z.object({
-  name: z.string().optional(),
-  email: z.string().optional(),
-  phone: z.string().optional(),
-  address: z.string().optional(),
-  website: z.string().optional(),
-});
+/** What reading one v2 row left out: fields no v2 build reads, values of the wrong type. */
+interface Leftovers {
+  unknown: string[];
+  wrongType: string[];
+  /** Whatever else a reader had to say (terms it could only partly carry). */
+  said: string[];
+}
 
-const V2BankSchema = z.object({
-  accountName: z.string().optional(),
-  bankName: z.string().optional(),
-  iban: z.string().optional(),
-  rib: z.string().optional(),
-  swift: z.string().optional(),
-  accountNumber: z.string().optional(),
-});
+function leftovers(): Leftovers {
+  return { unknown: [], wrongType: [], said: [] };
+}
 
-const V2FooterSchema = z.object({
-  note: z.string().optional(),
-  bank: V2BankSchema.optional(),
-  extra: z.string().optional(),
-});
+/** The notes a row's leftovers make, if any. */
+function leftoverNotes(left: Leftovers): string[] {
+  return [
+    ...left.said,
+    ...(left.unknown.length > 0
+      ? [`Fields no v2 build reads were left behind: ${left.unknown.join(", ")}.`]
+      : []),
+    ...(left.wrongType.length > 0
+      ? [`Values that are not what v2 stores were not carried: ${left.wrongType.join(", ")}.`]
+      : []),
+  ];
+}
 
-const V2TermsSchema = z.union([
-  z.object({ preset: z.enum(["receipt", "net15", "net30", "net45"]) }),
-  z.object({ text: z.string() }),
-]);
+/** `key` under `path`: `from.vat`, or `vat` at the top. */
+function under(path: string, key: string | number): string {
+  return path === "" ? String(key) : `${path}.${key}`;
+}
 
-const V2ProfileSchema = z.object({
-  from: V2PartySchema,
-  footer: V2FooterSchema,
-  defaultCurrency: z.string().optional(),
-  defaultLanguage: z.enum(["en", "fr"]).optional(),
-  defaultTerms: V2TermsSchema.optional(),
-});
+/** Keys of `raw` (an object) outside `known`, as paths under `path`. */
+function unknownKeys(raw: unknown, known: readonly string[], path: string): string[] {
+  if (!isObject(raw)) return [];
+  return Object.keys(raw)
+    .filter((k) => !known.includes(k))
+    .map((k) => under(path, k));
+}
 
-const V2ClientSchema = V2PartySchema.extend({
+const PARTY_KEYS = ["name", "email", "phone", "address", "website"] as const;
+const BANK_KEYS = ["accountName", "bankName", "iban", "rib", "swift", "accountNumber"] as const;
+const FOOTER_KEYS = ["note", "bank", "extra"] as const;
+const TERMS_PRESETS = ["receipt", "net15", "net30", "net45"] as const;
+
+type V2Party = Partial<Record<(typeof PARTY_KEYS)[number], string>>;
+type V2Bank = Partial<Record<(typeof BANK_KEYS)[number], string>>;
+interface V2Footer {
+  note?: string;
+  bank?: V2Bank;
+  extra?: string;
+}
+
+/** The text fields `keys` of `raw`, each one that is text; the rest noted in `left`. */
+function readText<K extends string>(
+  raw: unknown,
+  keys: readonly K[],
+  path: string,
+  left: Leftovers,
+): Partial<Record<K, string>> {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Array.isArray(raw)) {
+    left.wrongType.push(path);
+    return {};
+  }
+  left.unknown.push(...unknownKeys(raw, keys, path));
+  const out: Partial<Record<K, string>> = {};
+  for (const k of keys) {
+    const v = raw[k];
+    if (v === undefined) continue;
+    if (typeof v === "string") out[k] = v;
+    else left.wrongType.push(under(path, k));
+  }
+  return out;
+}
+
+function readFooter(raw: unknown, path: string, left: Leftovers): V2Footer {
+  if (raw === undefined) return {};
+  if (!isObject(raw) || Array.isArray(raw)) {
+    left.wrongType.push(path);
+    return {};
+  }
+  left.unknown.push(...unknownKeys(raw, FOOTER_KEYS, path));
+  const out: V2Footer = {};
+  for (const k of ["note", "extra"] as const) {
+    const v = raw[k];
+    if (typeof v === "string") out[k] = v;
+    else if (v !== undefined) left.wrongType.push(under(path, k));
+  }
+  if (raw["bank"] !== undefined)
+    out.bank = readText(raw["bank"], BANK_KEYS, under(path, "bank"), left);
+  return out;
+}
+
+/**
+ * v2's terms: a preset or the user's text. A row may hold both (older builds
+ * did): v2 printed the preset, so the preset is kept and the text noted. One
+ * holding neither printed none, and none is carried.
+ */
+function readTerms(raw: unknown, path: string, left: Leftovers): Terms | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw) || Array.isArray(raw)) {
+    left.wrongType.push(path);
+    return undefined;
+  }
+  left.unknown.push(...unknownKeys(raw, ["preset", "text"], path));
+  const preset = raw["preset"];
+  const text = raw["text"];
+  if ((TERMS_PRESETS as readonly unknown[]).includes(preset)) {
+    if (typeof text === "string" && text !== "") {
+      left.said.push(
+        `Its ${path} named both the preset ${String(preset)} and the text "${text}": ` +
+          "v2 printed the preset, which is kept; the text is not carried.",
+      );
+    }
+    return { kind: "preset", preset: preset as (typeof TERMS_PRESETS)[number] };
+  }
+  if (preset !== undefined) left.wrongType.push(under(path, "preset"));
+  if (typeof text === "string") return { kind: "custom", text };
+  left.said.push(
+    `Its ${path} named neither a preset nor text: v2 printed none, and none is carried.`,
+  );
+  return undefined;
+}
+
+const V2ClientSchema = z.object({
   id: z.string(),
   name: z.string(),
   acronym: z.string().optional(),
   createdAt: z.iso.datetime(),
 });
+const CLIENT_KEYS = ["id", "name", "acronym", "createdAt", ...PARTY_KEYS];
 
 const V2TemplateSchema = z.object({ id: z.string(), name: z.string() });
+
+const ITEM_KEYS = ["id", "title", "description", "qty", "unitPrice", "taxPct", "annexRefs"];
+const ANNEX_KEYS = ["id", "title", "fileName", "sizeBytes"];
 
 const V2InvoiceSchema = z.object({
   id: z.string(),
@@ -324,9 +440,12 @@ const V2InvoiceSchema = z.object({
   number: z.string().optional(),
   issueDate: z.iso.date(),
   dueDate: z.iso.date().optional(),
-  terms: V2TermsSchema.optional(),
-  from: V2PartySchema,
-  billTo: V2PartySchema,
+  // Read on their own (`readText`, `readFooter`, `readTerms`), part by part.
+  // Optional, as `z.unknown()` alone is not: zod 4 requires the key.
+  terms: z.unknown().optional(),
+  from: z.unknown().optional(),
+  billTo: z.unknown().optional(),
+  footer: z.unknown().optional(),
   items: z.array(
     z.object({
       id: z.string(),
@@ -346,7 +465,6 @@ const V2InvoiceSchema = z.object({
     .optional(),
   paid: z.number().int().optional(),
   showTax: z.boolean().optional(),
-  footer: V2FooterSchema,
   slots: z.record(z.string(), z.unknown()),
   annexes: z.array(z.object({ id: z.string(), title: z.string(), fileName: z.string() })),
   createdAt: z.iso.datetime(),
@@ -354,10 +472,10 @@ const V2InvoiceSchema = z.object({
 });
 
 type V2Invoice = z.infer<typeof V2InvoiceSchema>;
-type V2Party = z.infer<typeof V2PartySchema>;
-type V2Bank = z.infer<typeof V2BankSchema>;
 
-const INVOICE_KEYS = new Set([...Object.keys(V2InvoiceSchema.shape), "schemaVersion", "sizeBytes"]);
+const INVOICE_KEYS = [...Object.keys(V2InvoiceSchema.shape), "schemaVersion"];
+
+const SAME_ID = "Another row has the same id: only the first is converted. The v2 row stays.";
 
 function issuesOf(error: z.ZodError): string {
   return error.issues
@@ -394,33 +512,43 @@ function convertProfile(
   });
 
   if (raw === undefined) return empty;
-  const parsed = V2ProfileSchema.safeParse(raw);
-  if (!parsed.success) {
-    skipped.push(
-      entry(
-        `The profile could not be read (${issuesOf(parsed.error)}): the business starts empty.`,
-      ),
-    );
+  if (!isObject(raw) || Array.isArray(raw)) {
+    skipped.push(entry("The profile is not one v2 wrote: the business starts empty."));
     return empty;
   }
-  const p = parsed.data;
-  const currency = isCurrency(p.defaultCurrency) ? p.defaultCurrency : "USD";
-  if (p.defaultCurrency !== undefined && currency !== p.defaultCurrency) {
+  // Part by part: a part the profile holds wrongly is left out, and noted,
+  // and the rest still makes the business.
+  const left = leftovers();
+  left.unknown.push(
+    ...unknownKeys(
+      raw,
+      ["from", "footer", "defaultCurrency", "defaultLanguage", "defaultTerms"],
+      "",
+    ),
+  );
+  const from = readText(raw["from"], PARTY_KEYS, "from", left);
+  const footer = readFooter(raw["footer"], "footer", left);
+  const terms = readTerms(raw["defaultTerms"], "defaultTerms", left);
+  const rawCurrency = raw["defaultCurrency"];
+  const rawLanguage = raw["defaultLanguage"];
+  if (rawCurrency !== undefined && typeof rawCurrency !== "string")
+    left.wrongType.push("defaultCurrency");
+  const language = rawLanguage === "en" || rawLanguage === "fr" ? rawLanguage : "en";
+  if (rawLanguage !== undefined && rawLanguage !== language) left.wrongType.push("defaultLanguage");
+  for (const message of leftoverNotes(left)) notes.push(entry(message));
+  const currency = isCurrency(rawCurrency) ? rawCurrency : "USD";
+  if (typeof rawCurrency === "string" && currency !== rawCurrency) {
     notes.push(
-      entry(
-        `Its default currency ${p.defaultCurrency} is not one v3 knows: ` +
-          "new documents start in USD.",
-      ),
+      entry(`Its default currency ${rawCurrency} is not one v3 knows: new documents start in USD.`),
     );
   }
-  const account = bankAccount(p.footer.bank, "saved");
-  const terms = convertTerms(p.defaultTerms);
-  const address = savedAddress(p.from.address);
-  const contact = savedContact(p.from);
-  const website = nonBlank(p.from.website);
+  const account = bankAccount(footer.bank, "saved");
+  const address = savedAddress(from.address);
+  const contact = savedContact(from);
+  const website = nonBlank(from.website);
   const business: Business = {
     ...empty,
-    legalName: p.from.name ?? "",
+    legalName: from.name ?? "",
     address,
     ...(contact ? { contact } : {}),
     ...(website !== undefined ? { website } : {}),
@@ -428,11 +556,11 @@ function convertProfile(
     defaults: {
       ...empty.defaults,
       currency,
-      language: p.defaultLanguage ?? "en",
+      language,
       ...(terms ? { terms } : {}),
       ...(account ? { bankAccountId: account.id } : {}),
-      ...(p.footer.note !== undefined ? { thankYou: p.footer.note } : {}),
-      ...(p.footer.extra !== undefined ? { footerText: p.footer.extra } : {}),
+      ...(footer.note !== undefined ? { thankYou: footer.note } : {}),
+      ...(footer.extra !== undefined ? { footerText: footer.extra } : {}),
     },
   };
   const checked = BusinessSchema.safeParse(business);
@@ -453,31 +581,32 @@ function convertProfile(
 function convertClient(
   raw: unknown,
   stamp: (iso: string) => ClockStamp,
-): { ok: true; client: Client; note?: ReportEntry } | { ok: false; entry: ReportEntry } {
+):
+  | { ok: true; client: Client; notes: ReportEntry[] }
+  | { ok: false; entry: ReportEntry; notes: ReportEntry[] } {
   const id = stringField(raw, "id");
   const parsed = V2ClientSchema.safeParse(raw);
   if (!parsed.success) {
-    return {
-      ok: false,
-      entry: {
-        table: "clients",
-        id,
-        label: id,
-        message: `Not a client v2 wrote: ${issuesOf(parsed.error)}`,
-      },
-    };
+    const message = `Not a client v2 wrote: ${issuesOf(parsed.error)}`;
+    return { ok: false, entry: { table: "clients", id, label: id, message }, notes: [] };
   }
   const c = parsed.data;
   const label = c.name || c.id;
   const refuse = (message: string) => ({
     ok: false as const,
     entry: { table: "clients" as const, id: c.id, label, message },
+    notes: [],
   });
   if (!IdSchema.safeParse(c.id).success) return refuse(`Its id "${c.id}" cannot be a v3 id`);
 
-  const address = savedAddress(c.address);
-  const contact = savedContact(c);
-  const website = nonBlank(c.website);
+  const left = leftovers();
+  left.unknown.push(...unknownKeys(raw, CLIENT_KEYS, ""));
+  const source = isObject(raw) ? raw : {};
+  const fields = ["email", "phone", "address", "website"] as const;
+  const party = readText(Object.fromEntries(fields.map((k) => [k, source[k]])), fields, "", left);
+  const address = savedAddress(party.address);
+  const contact = savedContact(party);
+  const website = nonBlank(party.website);
   const client: Client = {
     id: c.id,
     name: c.name,
@@ -490,18 +619,23 @@ function convertClient(
   };
   const checked = ClientSchema.safeParse(client);
   if (!checked.success) return refuse(`v3 cannot hold it: ${issuesOf(checked.error)}`);
-  const note =
-    c.acronym !== undefined && c.acronym !== ""
-      ? {
-          table: "clients" as const,
-          id: c.id,
-          label,
-          message:
-            `Its acronym ${c.acronym} is not carried: v3 numbers by series, not by client. ` +
-            "The v2 row keeps it.",
-        }
-      : undefined;
-  return { ok: true, client: checked.data, ...(note ? { note } : {}) };
+  const notes: ReportEntry[] = leftoverNotes(left).map((message) => ({
+    table: "clients",
+    id: c.id,
+    label,
+    message,
+  }));
+  if (c.acronym !== undefined && c.acronym !== "") {
+    notes.push({
+      table: "clients",
+      id: c.id,
+      label,
+      message:
+        `Its acronym ${c.acronym} is not carried: v3 numbers by series, not by client. ` +
+        "The v2 row keeps it.",
+    });
+  }
+  return { ok: true, client: checked.data, notes };
 }
 
 // ---- invoices -----------------------------------------------------------------
@@ -524,7 +658,9 @@ function convertInvoice<B>(
   annexFiles: V2Rows<B>["annexFiles"],
   stored: ReadonlyMap<AssetHash, { asset: Asset; bytes: B }>,
   business: Business,
+  clientIds: { converted: ReadonlySet<string>; read: ReadonlySet<string> },
   stamp: (iso: string) => ClockStamp,
+  options: ConversionOptions,
 ): InvoiceResult<B> {
   const rawId = stringField(raw, "id");
   const parsed = V2InvoiceSchema.safeParse(raw);
@@ -562,8 +698,23 @@ function convertInvoice<B>(
       `Its amounts were in fifths of a unit, as v2 counted ${currency}: they are multiplied by 20.`,
     );
 
-  const unknown = Object.keys(raw as object).filter((k) => !INVOICE_KEYS.has(k));
-  if (unknown.length > 0) note(`Fields no v2 build reads were left behind: ${unknown.join(", ")}.`);
+  // Every part v3 has no field for, at every depth, is noted (with the parts
+  // read on their own below): a key no v2 build reads, a value of the wrong type.
+  const left = leftovers();
+  const source = raw as Record<string, unknown>;
+  left.unknown.push(...unknownKeys(source, INVOICE_KEYS, ""));
+  listOf(source["items"]).forEach((item, i) => {
+    left.unknown.push(...unknownKeys(item, ITEM_KEYS, `items.${i}`));
+  });
+  listOf(source["annexes"]).forEach((annex, i) => {
+    left.unknown.push(...unknownKeys(annex, ANNEX_KEYS, `annexes.${i}`));
+  });
+  left.unknown.push(...unknownKeys(source["discount"], ["kind", "value"], "discount"));
+  left.unknown.push(...unknownKeys(inv.slots, SLOT_ORDER, "slots"));
+  const from = readText(inv.from, PARTY_KEYS, "from", left);
+  const billTo = readText(inv.billTo, PARTY_KEYS, "billTo", left);
+  const footer = readFooter(inv.footer, "footer", left);
+  const terms = readTerms(inv.terms, "terms", left);
 
   // Annexes first: a line cites only the ones that made it.
   const annexes: DraftDocument["annexes"] = [];
@@ -611,6 +762,15 @@ function convertInvoice<B>(
       );
     }
     annexes.push({ id: a.id, assetHash: f.hash, title });
+  }
+  // An annex's letter is its place in the list: with one left out, every one
+  // after it prints a letter earlier than it did, and its citations with it.
+  const moved = annexes.flatMap((a, now) => {
+    const was = inv.annexes.findIndex((x) => x.id === a.id);
+    return was === now ? [] : [`${annexLetter(was)} now prints as ${annexLetter(now)}`];
+  });
+  if (moved.length > 0) {
+    note(`With annexes left out, the ones after move up a letter: ${moved.join(", ")}.`);
   }
   const attached = new Set(annexes.map((a) => a.id));
   const listed = new Set(inv.annexes.map((a) => a.id));
@@ -664,16 +824,27 @@ function convertInvoice<B>(
   }
 
   const designId = designFor(inv.slots, note);
-  const seller = snapshot(inv.from);
-  const hasBuyer =
-    inv.clientId !== undefined || Object.values(inv.billTo).some((v) => v !== undefined);
+  const seller = snapshot(from);
+  const hasBuyer = inv.clientId !== undefined || Object.values(billTo).some((v) => v !== undefined);
   let clientId = inv.clientId;
   if (clientId !== undefined && !IdSchema.safeParse(clientId).success) {
     note(`Its link to client "${clientId}" is dropped: that id cannot be a v3 id.`);
     clientId = undefined;
+  } else if (clientId !== undefined && !clientIds.converted.has(clientId)) {
+    // Kept: the link only groups documents by client, it is all v2 said of
+    // whom the invoice was for, and the client may still arrive — converted
+    // later (M5), or from another device. Until then a view shows the
+    // invoice as the buyer it names.
+    note(
+      clientIds.read.has(clientId)
+        ? `Its client ${clientId} was not converted (see the skipped clients): the link is ` +
+            "kept, so the invoice groups with that client once it is."
+        : `Its client ${clientId} is not in the v2 data: the link is kept as v2 had it, and ` +
+            "until a client with that id exists, the invoice shows as the buyer it names.",
+    );
   }
-  const account = bankAccount(inv.footer.bank, "draft");
-  const terms = convertTerms(inv.terms);
+  const account = bankAccount(footer.bank, "draft");
+  for (const message of leftoverNotes(left)) note(message);
 
   if (problems.length > 0) return fail();
   const document: DraftDocument = {
@@ -683,7 +854,7 @@ function convertInvoice<B>(
     businessId: business.id,
     seller,
     ...(hasBuyer
-      ? { buyer: { ...snapshot(inv.billTo), ...(clientId !== undefined ? { clientId } : {}) } }
+      ? { buyer: { ...snapshot(billTo), ...(clientId !== undefined ? { clientId } : {}) } }
       : {}),
     issueDate: inv.issueDate,
     ...(inv.dueDate !== undefined ? { dueDate: inv.dueDate } : {}),
@@ -694,8 +865,8 @@ function convertInvoice<B>(
     lines,
     ...(discount ? { discount } : {}),
     ...(account ? { paymentAccount: account } : {}),
-    ...(inv.footer.note !== undefined ? { thankYou: inv.footer.note } : {}),
-    ...(inv.footer.extra !== undefined ? { footerText: inv.footer.extra } : {}),
+    ...(footer.note !== undefined ? { thankYou: footer.note } : {}),
+    ...(footer.extra !== undefined ? { footerText: footer.extra } : {}),
     ...(inv.showTax === true ? { showTax: true as const } : {}),
     annexes,
     designId,
@@ -724,7 +895,7 @@ function convertInvoice<B>(
     assets,
   };
   if (inv.paid !== undefined && inv.paid !== 0) {
-    result.payment = paymentFor(inv, converted, factor, stamp);
+    result.payment = paymentFor(inv, converted, factor, stamp, options.timeZone);
   }
   return result;
 }
@@ -734,9 +905,14 @@ function paymentFor(
   doc: DraftDocument,
   factor: number,
   stamp: (iso: string) => ClockStamp,
+  timeZone: string | undefined,
 ): { ok: true; payment: Payment; note: ReportEntry } | { ok: false; message: string } {
   const amount = (inv.paid ?? 0) * factor;
-  const date = inv.updatedAt.slice(0, 10);
+  // v2 kept no date. The day the invoice was last saved is the last day the
+  // amount can have been entered; never before the invoice's issue date,
+  // which a payment against it cannot precede.
+  const saved = dayIn(inv.updatedAt, timeZone);
+  const date = saved.day > inv.issueDate ? saved.day : inv.issueDate;
   const id = `${inv.id.slice(0, 59)}-paid`;
   const parsed = PaymentSchema.safeParse({
     id,
@@ -762,8 +938,9 @@ function paymentFor(
       id: inv.id,
       label: inv.number || inv.id,
       message:
-        `Paid ${shown} becomes a payment dated ${date}, the day the invoice was last saved: ` +
-        "v2 kept no date for it.",
+        `Paid ${shown} becomes a payment dated ${date}: v2 kept no date for it. The invoice ` +
+        `was last saved on ${saved.day} (${saved.zone})` +
+        (date === saved.day ? "." : `, before its issue date, ${inv.issueDate}, which it takes.`),
     },
   };
 }
@@ -884,9 +1061,27 @@ function bankAccount(
   return account;
 }
 
-function convertTerms(t: z.infer<typeof V2TermsSchema> | undefined): Terms | undefined {
-  if (t === undefined) return undefined;
-  return "preset" in t ? { kind: "preset", preset: t.preset } : { kind: "custom", text: t.text };
+/**
+ * The calendar day of `iso` in `timeZone`, and the zone it was read in —
+ * UTC when none is given or `Intl` does not know the one given.
+ */
+function dayIn(iso: string, timeZone: string | undefined): { day: string; zone: string } {
+  if (timeZone !== undefined) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date(iso));
+      const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+      const day = `${part("year")}-${part("month")}-${part("day")}`;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return { day, zone: timeZone };
+    } catch {
+      // Not a zone this runtime knows: UTC, and the note says so.
+    }
+  }
+  return { day: iso.slice(0, 10), zone: "UTC" };
 }
 
 /**
@@ -941,6 +1136,10 @@ function amountText(minor: number, currency: CurrencyCode): string {
   const whole =
     exponent === 0 ? digits : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
   return `${sign}${whole} ${currency}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function nonBlank(v: string | undefined): string | undefined {

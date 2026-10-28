@@ -24,4 +24,6 @@ export {
   type Write,
 } from "./port";
 export { MemoryStorage } from "./memory";
-export { IndexedDbStorage } from "./indexeddb";
+export { IndexedDbStorage, type OpenResult } from "./indexeddb";
+export { MigrationError, type MigrationOutcome } from "./migrate";
+export type { MigrationReport, ReportEntry } from "@inevoice/core/from-v2";

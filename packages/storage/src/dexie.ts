@@ -748,3 +748,29 @@ export class DexieAdapter implements StorageAdapter {
     ]);
   }
 }
+
+/**
+ * Q0's move on its own, for the v3 adapter (`v3/indexeddb.ts`), which opens
+ * the same database and keeps this move ahead of its migration: with no
+ * name, the app's database and the pre-rename one, as `DexieAdapter` takes
+ * them; with a name, `options.movesFrom` if given. The move is exactly
+ * `DexieAdapter.open`'s — the database is opened at v4 for it (Dexie opens a
+ * later version's database as it is, changing nothing) — and the connection
+ * is closed after, so the v3 adapter's own open can upgrade it.
+ */
+export async function moveFormerDatabase(
+  name: string | undefined,
+  options: { movesFrom?: string; onBlocked?: () => void; blockedAfterMs?: number } = {},
+): Promise<{ name: string; report: OpenReport | undefined }> {
+  const target = name ?? DATABASE_NAME;
+  const from = name === undefined ? FORMER_DATABASE_NAME : options.movesFrom;
+  if (from === undefined) return { name: target, report: undefined };
+  const { db, report } = await openMoving(
+    target,
+    from,
+    options.onBlocked ?? (() => {}),
+    options.blockedAfterMs ?? BLOCKED_AFTER_MS,
+  );
+  db.close();
+  return { name: target, report };
+}

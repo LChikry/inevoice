@@ -259,6 +259,14 @@ describe("the profile becomes the business", () => {
     );
   });
 
+  it("is not made when nothing needs it: no profile, and no invoice to belong to it", () => {
+    const empty = convertV2({ profile: undefined, clients: [ACME], invoices: [], templates: [], annexFiles: new Map() }, OPTIONS);
+    expect(empty.businesses).toEqual([]);
+    expect(empty.report.made.businesses).toBe(0);
+    expect(empty.report.notes.filter((n) => n.table === "profile")).toEqual([]);
+    expect(empty.clients).toHaveLength(1);
+  });
+
   it("is still made when the profile cannot be read, which is reported", () => {
     const out = convertV2(rows({ profile: { from: "not a party" } }), OPTIONS);
     expect(out.businesses).toHaveLength(1);
@@ -619,7 +627,7 @@ describe("whatever the rows hold", () => {
         const out = convertV2({ profile, clients, invoices, templates: [], annexFiles: new Map() }, OPTIONS);
         for (const d of out.documents) expect(DocumentSchema.safeParse(d).success).toBe(true);
         for (const c of out.clients) expect(ClientSchema.safeParse(c).success).toBe(true);
-        expect(BusinessSchema.safeParse(out.businesses[0]).success).toBe(true);
+        for (const b of out.businesses) expect(BusinessSchema.safeParse(b).success).toBe(true);
       }),
       { numRuns: 300 },
     );

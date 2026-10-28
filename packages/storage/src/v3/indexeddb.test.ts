@@ -2,7 +2,8 @@ import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
 import { draft, issued, issueWrites } from "./fixtures";
-import { BYTES_STORE, IndexedDbStorage, libraryDB, STORES } from "./indexeddb";
+import { BYTES_STORE, libraryDB, STORES } from "./database";
+import { IndexedDbStorage } from "./indexeddb";
 
 /**
  * What the IndexedDB adapter guarantees beyond the contract suite: that the

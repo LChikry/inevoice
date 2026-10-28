@@ -80,7 +80,11 @@ export interface ConversionOptions {
 }
 
 export interface Converted<B> {
-  /** Always exactly one: the profile's, or an empty one with v2's defaults. */
+  /**
+   * The profile's business, or an empty one with v2's defaults when there are
+   * invoices to belong to it but no profile; none when there is neither —
+   * nothing is made that nothing asked for.
+   */
   businesses: Business[];
   clients: Client[];
   /** Drafts, every one (see `Provenance`). */
@@ -152,6 +156,15 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
   });
 
   const business = convertProfile(rows.profile, options, stamp, skipped, notes);
+  const needsBusiness = rows.profile !== undefined || listOf(rows.invoices).length > 0;
+  if (rows.profile === undefined && needsBusiness) {
+    notes.push({
+      table: "profile",
+      id: "profile",
+      label: "Profile",
+      message: "There was no profile: the invoices' business starts empty, with v2's defaults (USD, English).",
+    });
+  }
 
   const clients: Client[] = [];
   for (const raw of listOf(rows.clients)) {
@@ -208,7 +221,7 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
   }
 
   return {
-    businesses: [business],
+    businesses: needsBusiness ? [business] : [],
     clients,
     documents,
     payments,
@@ -223,7 +236,7 @@ export function convertV2<B>(rows: V2Rows<B>, options: ConversionOptions): Conve
         annexes: annexesFound,
       },
       made: {
-        businesses: 1,
+        businesses: needsBusiness ? 1 : 0,
         clients: clients.length,
         documents: documents.length,
         payments: payments.length,
@@ -362,10 +375,7 @@ function convertProfile(
   };
   const entry = (message: string): ReportEntry => ({ table: "profile", id: "profile", label: "Profile", message });
 
-  if (raw === undefined) {
-    notes.push(entry("There was no profile: the business starts empty, with v2's defaults (USD, English)."));
-    return empty;
-  }
+  if (raw === undefined) return empty;
   const parsed = V2ProfileSchema.safeParse(raw);
   if (!parsed.success) {
     skipped.push(entry(`The profile could not be read (${issuesOf(parsed.error)}): the business starts empty.`));

@@ -689,6 +689,76 @@ describe("v3 records already there with no record of a conversion", () => {
   });
 });
 
+/** A raw connection that ignores "versionchange" (Dexie's would close itself). */
+function holdOpen(name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(name);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** Whether `promise` settles within `ms`. */
+async function settled(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  const done = promise.then(
+    () => true,
+    () => true,
+  );
+  return Promise.race([done, new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+}
+
+describe("an upgrade to the v3 tables that another connection blocks", () => {
+  // Found in review: only Q0's move reported a block, so a tab of today's
+  // build holding the database left this open waiting with no word.
+  it("is reported at once, and the open goes on by itself once that connection closes", async () => {
+    const name = fresh();
+    await seedV4(name, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {}); // Dexie reports the block
+    const holder = await holdOpen(name);
+    const onBlocked = vi.fn();
+    const store = new IndexedDbStorage(name, { onBlocked });
+    const opening = store.open();
+    await vi.waitFor(() => expect(onBlocked).toHaveBeenCalledTimes(1), { timeout: 500 });
+    expect(await settled(opening, 50)).toBe(false);
+
+    holder.close();
+    expect((await opening).migration.state).toBe("converted");
+    expect(onBlocked).toHaveBeenCalledTimes(1);
+    store.close();
+  });
+
+  it("is reported after the deadline when no blocked event reaches it", async () => {
+    const name = fresh();
+    await seedV4(name, fixture());
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const holder = await holdOpen(name);
+    const first = new IndexedDbStorage(name); // its upgrade waits on the holder
+    const firstOpening = first.open();
+    const onBlocked = vi.fn();
+    const second = new IndexedDbStorage(name, { onBlocked, blockedAfterMs: 50 });
+    const opening = second.open(); // queued behind the first's: no event of its own
+    await vi.waitFor(() => expect(onBlocked).toHaveBeenCalledTimes(1), { timeout: 500 });
+    expect(await settled(opening, 50)).toBe(false);
+
+    holder.close();
+    const outcomes = await Promise.all([firstOpening, opening]);
+    expect(outcomes.map((o) => o.migration.state).sort()).toEqual(["converted", "done"]);
+    first.close();
+    second.close();
+  });
+
+  it("is not reported when the open is only quick", async () => {
+    const name = fresh();
+    await seedV4(name, fixture());
+    const onBlocked = vi.fn();
+    const store = new IndexedDbStorage(name, { onBlocked });
+    await store.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onBlocked).not.toHaveBeenCalled();
+    store.close();
+  });
+});
+
 describe("a database still under the pre-rename name", () => {
   it("is moved first, by Q0's move, then converted", async () => {
     const from = `old-${crypto.randomUUID()}`;

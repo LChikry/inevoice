@@ -12,7 +12,7 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core/v3";
-import { moveFormerDatabase, type OpenReport } from "../dexie";
+import { BLOCKED_AFTER_MS, moveFormerDatabase, sayIfLate, type OpenReport } from "../dexie";
 import {
   BYTES_STORE,
   ensureDeviceId,
@@ -79,8 +79,10 @@ export class IndexedDbStorage implements StoragePort {
    * With no name: the app's database, `"inevoice"`, after moving into it the
    * database of the builds from before the rename — as `DexieAdapter` does.
    * With a name (tests): that database, moving `options.movesFrom` into it
-   * first if given. `onBlocked` and `blockedAfterMs` are the move's, as
-   * `DexieAdapter` takes them.
+   * first if given. `onBlocked` is called, once, while opening waits for
+   * another connection — the move's, as `DexieAdapter` reports it, or this
+   * database's upgrade to the v3 tables — on IndexedDB's "blocked" or after
+   * `blockedAfterMs` (1.5 s; tests shorten it). The open goes on.
    */
   constructor(
     name?: string,
@@ -114,9 +116,26 @@ export class IndexedDbStorage implements StoragePort {
   }
 
   private async openAll(): Promise<{ db: Dexie; result: OpenResult }> {
-    const { name, report: moved } = await moveFormerDatabase(this.name, this.options);
+    // Once per open, whichever step waits: the move, or this database's own
+    // upgrade to the v3 tables, which waits for every other connection to it
+    // to close — a tab of today's build, say, that does not let go.
+    let blocked = false;
+    const sayBlocked = () => {
+      if (blocked) return;
+      blocked = true;
+      this.options.onBlocked?.();
+    };
+    const { name, report: moved } = await moveFormerDatabase(this.name, {
+      ...this.options,
+      onBlocked: sayBlocked,
+    });
     const db = libraryDB(name);
-    await db.open();
+    // On IndexedDB's "blocked", or once the open has taken longer than a
+    // healthy one does: an open queued behind another tab's blocked upgrade
+    // gets no event of its own. Either way the open goes on, and finishes
+    // by itself when the other connection closes.
+    db.on("blocked", sayBlocked);
+    await sayIfLate(db.open(), this.options.blockedAfterMs ?? BLOCKED_AFTER_MS, sayBlocked);
     try {
       const device = await ensureDeviceId(db);
       const migration = await migrateV2(db, device);

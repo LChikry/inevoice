@@ -35,7 +35,13 @@ const DATABASE_NAME = "inevoice";
  */
 const FORMER_DATABASE_NAME = "invoice-maker";
 
-class InvoiceDB extends Dexie {
+/**
+ * The schema of every build so far — v1 to v4, with the upgrades between
+ * them. The v3 adapter's database (`v3/indexeddb.ts`) is this one with its
+ * own version declared on top, so a database any earlier build wrote reaches
+ * the v3 tables through these same upgrades.
+ */
+export class InvoiceDB extends Dexie {
   invoices!: EntityTable<Invoice, "id">;
   /** Annex PDFs, apart from the invoice row that lists them. */
   annexBlobs!: Table<AnnexBlobRow, [invoiceId: string, annexId: string]>;

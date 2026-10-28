@@ -16,6 +16,7 @@ import {
   stamp,
   STAMP,
 } from "./fixtures";
+import { IndexedDbStorage } from "./indexeddb";
 import { MemoryStorage } from "./memory";
 import { ChangesetRejected, type Changeset, type Problem, type StoragePort, type Write } from "./port";
 
@@ -25,7 +26,11 @@ import { ChangesetRejected, type Changeset, type Problem, type StoragePort, type
  * backend (SQLite, task DT2) is added to `adapters` and must pass it as is.
  */
 
-const adapters: Array<[string, () => StoragePort]> = [["MemoryStorage", () => new MemoryStorage()]];
+const adapters: Array<[string, () => StoragePort]> = [
+  ["MemoryStorage", () => new MemoryStorage()],
+  // fake-indexeddb, as every storage test: a fresh database per case.
+  ["IndexedDbStorage", () => new IndexedDbStorage(`v3-${crypto.randomUUID()}`)],
+];
 
 /** The problems a changeset was refused with; fails the test if it was applied. */
 async function refusal(store: StoragePort, changeset: Changeset): Promise<Problem[]> {

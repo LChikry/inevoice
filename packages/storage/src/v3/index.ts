@@ -23,3 +23,5 @@ export {
   type TombstonedTable,
   type Write,
 } from "./port";
+export { MemoryStorage } from "./memory";
+export { IndexedDbStorage } from "./indexeddb";

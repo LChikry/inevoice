@@ -12,7 +12,7 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core/v3";
-import { BLOCKED_AFTER_MS, moveFormerDatabase, sayIfLate, type OpenReport } from "../dexie";
+import { moveFormerDatabase, type OpenReport } from "../dexie";
 import {
   BYTES_STORE,
   ensureDeviceId,
@@ -38,6 +38,22 @@ import {
 } from "./port";
 import { byText, documentMatches } from "./queries";
 import { hashAssetWrites, planChangeset } from "./rules";
+
+/**
+ * How long opening waits on this database's upgrade before saying it is
+ * blocked: 1.5 s, the budget for a cold start to a usable Home, past which
+ * naming the usual cause (another tab) helps more than "Loading…". The
+ * move's deadline in `dexie.ts` is the same for the same reason; it is not
+ * imported from there so that the v2 module, which the app's bundle holds,
+ * stays exactly as it is until M4.
+ */
+const BLOCKED_AFTER_MS = 1500;
+
+/** `promise`, calling `late` if it has not settled within `ms`. */
+function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promise<T> {
+  const timer = setTimeout(late, ms);
+  return promise.finally(() => clearTimeout(timer));
+}
 
 /** What opening the database did before anything could read or write it. */
 export interface OpenResult {

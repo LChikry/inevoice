@@ -471,10 +471,10 @@ async function retireFormer(
  * An open that is only slow is shown as blocked only until it finishes, and
  * the state moves on to ready the moment it does.
  */
-export const BLOCKED_AFTER_MS = 1500;
+const BLOCKED_AFTER_MS = 1500;
 
 /** `promise`, calling `late` if it has not settled within `ms`. */
-export function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promise<T> {
+function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promise<T> {
   const timer = setTimeout(late, ms);
   return promise.finally(() => clearTimeout(timer));
 }

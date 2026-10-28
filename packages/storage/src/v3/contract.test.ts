@@ -309,6 +309,17 @@ describe.each(adapters)("%s", (_name, make) => {
       ]);
     });
 
+    it("refuses an issued record written beside its document put as a draft", async () => {
+      const [pdfWrite, , recordWrite] = await issueWrites(draft(), 1);
+      const problems = await refusal(store, {
+        writes: [pdfWrite!, { op: "put", table: "documents", record: draft() }, recordWrite!],
+      });
+      expect(problems).toEqual([
+        expect.objectContaining({ code: "issueIncomplete", table: "issuedRecords", id: "doc1" }),
+      ]);
+      expect(await store.get("issuedRecords", "doc1")).toBeUndefined();
+    });
+
     it("refuses an issued record whose document is not the one put with it", async () => {
       const [pdfWrite, , recordWrite] = await issueWrites(draft(), 1);
       const other = issued(draft("doc1", { notes: "a different document" }), 1);
@@ -562,6 +573,31 @@ describe.each(adapters)("%s", (_name, make) => {
         { op: "delete", table: "assets", id: pdf.asset.hash },
       );
       expect(await store.getAsset(pdf.asset.hash)).toBeUndefined();
+    });
+
+    it("named by an issued record — its PDF, each of its fonts — are in use for good", async () => {
+      const pdf = await pdfAsset(60);
+      const font = await pdfAsset(61);
+      const document = issued(draft(), 1);
+      await put(
+        { op: "put", table: "assets", record: pdf.asset, bytes: pdf.bytes },
+        { op: "put", table: "assets", record: font.asset, bytes: font.bytes },
+        { op: "put", table: "documents", record: document },
+        {
+          op: "put",
+          table: "issuedRecords",
+          record: issuedRecord(document, pdf.asset.hash, [font.asset.hash]),
+        },
+      );
+      for (const hash of [pdf.asset.hash, font.asset.hash]) {
+        expect(await refusal(store, { writes: [{ op: "delete", table: "assets", id: hash }] })).toEqual([
+          expect.objectContaining({
+            code: "assetInUse",
+            usedBy: { table: "issuedRecords", id: "doc1" },
+          }),
+        ]);
+        expect(await store.hasAsset(hash)).toBe(true);
+      }
     });
 
     it("named by a tombstoned draft are still in use: the draft can be restored", async () => {

@@ -1170,8 +1170,18 @@ measured, what could not be verified, follow-ups.
   migration). Main bundle `index-DArwYAeO.js` 498.74 kB / 151.50 kB gzip,
   down from 505.89 / 153.97 (the move was in it).
   *Review.* Done by the implementing agent itself, at the owner's request —
-  not independent.
-  *Verified live.* See the close of this entry's branch in the log below.
+  not independent. It found two test comments in `party.test.ts` still
+  giving the conversion as their reason; fixed.
+  *Verified live* (browser pane, 3e097bb): the app opens as "Inevoice" on
+  `"inevoice"`@40 with no console errors; a database shaped as a
+  pre-rename build left it (`"invoice-maker"`@40, one invoice) is ignored —
+  not read, moved or deleted, no notice — and was removed by hand after; a
+  new invoice with a client name and a line at 450.00 survives a reload,
+  totals $450.00.
+  *Not verified live.* The "could not open your data" screen (unchanged but
+  for the removed blocked screen; `storageState.test.ts` covers its state):
+  making the open fail in the pane needs a database a v4 build cannot open,
+  which would have to be deleted again by hand.
 
 - **2026-10-28 — M3, storage port v3.** `@inevoice/storage/v3`: the port
   (`StoragePort`), its rules once (`rules.ts`: each write alone, then

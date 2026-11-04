@@ -2,8 +2,8 @@
 // `@inevoice/storage/v3`.
 //
 // A separate entry, as `@inevoice/core/v3` is: the running app still uses
-// the v2 port (`StorageAdapter`, the root export) until the engine (task M4)
-// moves it over, and nothing here may reach its bundle before then.
+// the v2 port (`StorageAdapter`, the root export) until the v3 app replaces
+// it (task V1), and nothing here may reach its bundle before then.
 
 export {
   ChangesetRejected,
@@ -24,6 +24,4 @@ export {
   type Write,
 } from "./port";
 export { MemoryStorage } from "./memory";
-export { IndexedDbStorage, type OpenOptions, type OpenResult } from "./indexeddb";
-export { MigrationError, type MigrationOutcome } from "./migrate";
-export type { MigrationReport, ReportEntry } from "@inevoice/core/from-v2";
+export { IndexedDbStorage } from "./indexeddb";

@@ -122,39 +122,7 @@ interface DocumentFields {
    * issued document, the change that issued it.
    */
   lastChange: ClockStamp;
-  /** Where the document came from, when it was not made in v3. */
-  provenance?: Provenance;
 }
-
-/**
- * A document converted from a v2 invoice — by the migration of a v2 database
- * (task M3) or an import of a v2 export (M5) — keeps what v2 said of it that
- * v3 has no field for.
- *
- * v2 numbered drafts and called an invoice "final" when it was sent; v3
- * numbers a document only when it issues it, and a v2 invoice cannot become
- * an issued one (it has no stored PDF and no issued record). So it becomes a
- * draft, and its v2 number and status are kept here: the number the client
- * was sent is not lost, and the views can say the invoice went out.
- *
- * **`number` is never a v3 number.** It is free text as it was typed —
- * `AI-001`, or anything v2 took — and nothing reads it as one: issuing (M2)
- * allocates from the series and never from here, and the uniqueness of
- * numbers does not look at it, so two converted drafts may carry the same.
- */
-export interface Provenance {
-  from: "v2";
-  /** The v2 invoice's number, as typed. Absent: it had none. */
-  number?: string;
-  /** "final" was v2's soft lock for an invoice that was sent. */
-  status: "draft" | "final";
-}
-
-export const ProvenanceSchema = z.strictObject({
-  from: z.literal("v2"),
-  number: z.string().exactOptional(),
-  status: z.enum(["draft", "final"]),
-});
 
 /** The issued invoice a credit note corrects (EN 16931 BG-3: BT-25, BT-26). */
 export interface CreditReference {
@@ -244,7 +212,6 @@ const documentShape = {
   paperSize: PaperSizeSchema,
   createdAt: IsoDateTimeSchema,
   lastChange: ClockStampSchema,
-  provenance: ProvenanceSchema.exactOptional(),
 };
 
 const invoiceShape = { kind: z.literal("invoice") };

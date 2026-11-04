@@ -212,13 +212,12 @@ describe.each(adapters)("%s", (_name, make) => {
       expect(codes(problems)).toEqual(["malformed", "malformed", "malformed", "malformed"]);
     });
 
-    // Found measuring the migration. Dexie follows its transaction across
-    // `await`s for at most 100 microtask hops after each Dexie promise, and
-    // the rules check a client, a business or a payment on its own without
-    // reading anything — so a run of more than a hundred of them in one
-    // changeset left the IndexedDB adapter's next read outside its
-    // transaction, which then committed early (PrematureCommitError). The
-    // migration writes all of a library's payments in a row.
+    // Dexie follows its transaction across `await`s for at most 100
+    // microtask hops after each Dexie promise, and the rules check a client,
+    // a business or a payment on its own without reading anything — so a run
+    // of more than a hundred of them in one changeset left the IndexedDB
+    // adapter's next read outside its transaction, which then committed early
+    // (PrematureCommitError). An import writes a library's payments in a row.
     it(
       "applies changesets of many records of one kind in a row, as one",
       { timeout: 30000 },

@@ -1,23 +1,17 @@
 import Dexie, { type Table as DexieTable, type Transaction } from "dexie";
 import type { Document, Id, Payment } from "@inevoice/core/v3";
-import { InvoiceDB } from "../dexie";
 import type { Table } from "./port";
 import { namesAsset, type Plan, type Stored } from "./rules";
 
 /**
  * The v3 tables in IndexedDB: their stores and indexes, and the reads and
- * writes the rules and the migration make inside a transaction. Shared by
- * the adapter (`indexeddb.ts`) and the migration (`migrate.ts`).
+ * writes the rules make inside a transaction.
  */
 
 /**
- * The v3 tables' stores in the IndexedDB database.
- *
- * Prefixed, because until a later task drops them the v2 tables live in the
- * same database — `clients` is already taken — and IndexedDB cannot rename a
- * store, so whatever name the v3 tables get now is theirs for good. One
- * prefix for all of them reads plainly in DevTools: `v3_*` is the model the
- * app is moving to, the rest is v2.
+ * The stores of a v3 database. It is a database of its own, not the v2 one
+ * with tables added: there is no v2 data to carry over (PLAN decision 18),
+ * so nothing here knows the v2 schema.
  *
  * Indexes, and why each exists:
  * - documents by `buyer.clientId`, `status` and `issueDate`: Home and the
@@ -34,45 +28,38 @@ import { namesAsset, type Plan, type Stored } from "./rules";
  *   `compareText` does), so a range read needs no sort.
  */
 export const STORES = {
-  businesses: "v3_businesses",
-  clients: "v3_clients",
-  documents: "v3_documents",
-  payments: "v3_payments",
-  issuedRecords: "v3_issuedRecords",
-  operations: "v3_operations",
-  assets: "v3_assets",
+  businesses: "businesses",
+  clients: "clients",
+  documents: "documents",
+  payments: "payments",
+  issuedRecords: "issuedRecords",
+  operations: "operations",
+  assets: "assets",
 } as const satisfies Record<Table, string>;
 
-/** Asset bytes, apart from their metadata so that no read of `v3_assets` loads a PDF. */
-export const BYTES_STORE = "v3_assetBytes";
-/** This database's own facts: the device id, the migration's record. */
-export const META_STORE = "v3_meta";
-
-/** The Dexie version that adds the v3 tables. Versions 1–4 are v2's. */
-export const V3_VERSION = 5;
+/** Asset bytes, apart from their metadata so that no read of `assets` loads a PDF. */
+export const BYTES_STORE = "assetBytes";
+/** This database's own facts: the device id. */
+export const META_STORE = "meta";
 
 const DEVICE_KEY = "deviceId";
 
-/** Every v3 store: what a changeset's transaction spans. */
-export const V3_STORES: readonly string[] = [...Object.values(STORES), BYTES_STORE, META_STORE];
+/** Every store: what a changeset's transaction spans. */
+export const ALL_STORES: readonly string[] = [...Object.values(STORES), BYTES_STORE, META_STORE];
 
 export const OPERATION_ORDER = "[documentId+hlc.ms+hlc.counter+deviceId+id]";
 export const SEQUENCE_KEY = "[businessId+series+fiscalYear+sequence]";
 export const NUMBER_KEY = "[businessId+number]";
 
 /**
- * The database, unopened: the v2 database's versions 1–4 (`InvoiceDB`, with
- * their upgrades), then the v3 tables beside the v2 ones. Reached by store
- * name (`STORES`) rather than through typed table properties.
+ * The database, unopened, reached by store name (`STORES`) rather than
+ * through typed table properties. Version 1: until the first public alpha a
+ * change to this schema may start the database afresh rather than migrate
+ * it (PLAN decision 18) — say so in the change that does.
  */
 export function libraryDB(name: string): Dexie {
-  const db: Dexie = new InvoiceDB(name);
-  declareV3Version(db);
-  return db;
-}
-
-function declareV3Version(db: Dexie): void {
-  db.version(V3_VERSION).stores({
+  const db = new Dexie(name);
+  db.version(1).stores({
     [STORES.businesses]: "id",
     [STORES.clients]: "id",
     [STORES.documents]: `id, buyer.clientId, status, issueDate, &${SEQUENCE_KEY}, &${NUMBER_KEY}`,
@@ -83,6 +70,7 @@ function declareV3Version(db: Dexie): void {
     [BYTES_STORE]: "hash",
     [META_STORE]: "key",
   });
+  return db;
 }
 
 /**
@@ -92,10 +80,10 @@ function declareV3Version(db: Dexie): void {
  * and gives up after 100 microtask hops with no Dexie promise among them
  * (its `ZONE_ECHO_LIMIT`). The rules check a client, a business or a
  * payment without reading anything, so a changeset with more than a hundred
- * of them in a row — the migration writes all of a library's payments in a
- * row — sent the next read outside the transaction, which then had nothing
- * left to do, committed, and was reported as `PrematureCommitError`. Found
- * while measuring the migration; the contract suite has the case. A table
+ * of them in a row — an import writing a library's payments, say — sent the
+ * next read outside the transaction, which then had nothing left to do,
+ * committed, and was reported as `PrematureCommitError`. The contract suite
+ * has the case ("many records of one kind in a row"). A table
  * taken from the transaction (`tx.table`) is bound to it, whatever was
  * awaited. Typed as the transaction, so passing the database instead does
  * not compile.

@@ -43,8 +43,6 @@ describe("v3 types and schemas agree", () => {
     expectTypeOf<v3.PartySnapshot>().toExtend<In<typeof v3.PartySnapshotSchema>>();
     expectTypeOf<Out<typeof v3.ClientSnapshotSchema>>().toExtend<v3.ClientSnapshot>();
     expectTypeOf<v3.ClientSnapshot>().toExtend<In<typeof v3.ClientSnapshotSchema>>();
-    expectTypeOf<Out<typeof v3.ProvenanceSchema>>().toExtend<v3.Provenance>();
-    expectTypeOf<v3.Provenance>().toExtend<In<typeof v3.ProvenanceSchema>>();
     expectTypeOf<Out<typeof v3.LineSchema>>().toExtend<v3.Line>();
     expectTypeOf<v3.Line>().toExtend<In<typeof v3.LineSchema>>();
     expectTypeOf<Out<typeof v3.DiscountSchema>>().toExtend<v3.Discount>();

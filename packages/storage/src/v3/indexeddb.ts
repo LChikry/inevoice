@@ -12,8 +12,8 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core/v3";
-import { moveFormerDatabase, type OpenReport } from "../dexie";
 import {
+  ALL_STORES,
   BYTES_STORE,
   ensureDeviceId,
   libraryDB,
@@ -21,11 +21,9 @@ import {
   SEQUENCE_KEY,
   STORES,
   storedIn,
-  V3_STORES,
   writePlan,
 } from "./database";
 import { ChangeFeed } from "./feed";
-import { migrateV2, type MigrationOutcome } from "./migrate";
 import {
   UnreadableRecord,
   type Changeset,
@@ -40,57 +38,17 @@ import { byText, documentMatches } from "./queries";
 import { hashAssetWrites, planChangeset } from "./rules";
 
 /**
- * How long opening waits on this database's upgrade before saying it is
- * blocked: 1.5 s, the budget for a cold start to a usable Home, past which
- * naming the usual cause (another tab) helps more than "Loading…". The
- * move's deadline in `dexie.ts` is the same for the same reason; it is not
- * imported from there so that the v2 module, which the app's bundle holds,
- * stays exactly as it is until M4.
- */
-const BLOCKED_AFTER_MS = 1500;
-
-/** `promise`, calling `late` if it has not settled within `ms`. */
-function sayIfLate<T>(promise: Promise<T>, ms: number, late: () => void): Promise<T> {
-  const timer = setTimeout(late, ms);
-  return promise.finally(() => clearTimeout(timer));
-}
-
-export interface OpenOptions {
-  movesFrom?: string;
-  onBlocked?: () => void;
-  blockedAfterMs?: number;
-  timeZone?: string;
-}
-
-/** What opening the database did before anything could read or write it. */
-export interface OpenResult {
-  /** Q0's move from the pre-rename database, when this adapter moves one (see the constructor). */
-  moved: OpenReport | undefined;
-  /** The conversion of the v2 tables into v3 records. */
-  migration: MigrationOutcome;
-}
-
-/**
  * The IndexedDB adapter. It opens its database on first use — every method
  * waits for that — and keeps the whole contract with the rules every adapter
  * shares (`planChangeset`): a changeset is planned and written inside one
- * readwrite transaction over every v3 store, so its reads and writes are one
+ * readwrite transaction over every store, so its reads and writes are one
  * consistent step that IndexedDB never interleaves with another changeset's,
  * and anything that fails inside it — a rule, a write, the unique index —
  * aborts it whole.
- *
- * Opening settles everything an older build left before anything reads or
- * writes, in this order: Q0's move of the pre-rename database into this one
- * (README invariant 19), unchanged; the upgrade of this database through
- * every v2 version to the v3 one, which adds the v3 tables beside the v2
- * ones; this device's id; and the migration of the v2 rows (`migrateV2`).
- * A failure at any step leaves the data as the step's own guarantees say,
- * rejects the open, and the next call tries again from the start.
  */
 export class IndexedDbStorage implements StoragePort {
-  private readonly name: string | undefined;
-  private readonly options: OpenOptions;
-  private opening: Promise<{ db: Dexie; result: OpenResult }> | undefined;
+  private readonly name: string;
+  private opening: Promise<Dexie> | undefined;
   private device: Id | undefined;
   private seq = 0;
   /** The changesets applied, one after the other, in call order. */
@@ -99,70 +57,37 @@ export class IndexedDbStorage implements StoragePort {
   private closed = false;
 
   /**
-   * With no name: the app's database, `"inevoice"`, after moving into it the
-   * database of the builds from before the rename — as `DexieAdapter` does.
-   * With a name (tests): that database, moving `options.movesFrom` into it
-   * first if given. `onBlocked` is called, once, while opening waits for
-   * another connection — the move's, as `DexieAdapter` reports it, or this
-   * database's upgrade to the v3 tables — on IndexedDB's "blocked" or after
-   * `blockedAfterMs` (1.5 s; tests shorten it). The open goes on.
-   * `timeZone` is the migration's, for the day a converted payment is dated
-   * in: this device's unless given (tests fix one).
+   * The database to keep the library in. No default on purpose: the v2 app
+   * holds `"inevoice"` until the v3 app replaces it (PLAN task V1), and the
+   * caller that wires this adapter in (M4) names the database it uses.
    */
-  constructor(name?: string, options: OpenOptions = {}) {
+  constructor(name: string) {
     this.name = name;
-    this.options = options;
   }
 
   /**
-   * Opens the database — the move, the upgrade, the migration — once: every
-   * caller gets the same open. Rejects with the move's `DatabaseMoveError`
-   * or the migration's `MigrationError` (nothing changed, the next call
-   * tries again), or with Dexie's error when the database cannot be opened.
+   * Opens the database once: every caller gets the same open. Rejects with
+   * Dexie's error when it cannot be opened, and the next call tries again.
    */
-  async open(): Promise<OpenResult> {
-    return (await this.opened()).result;
+  async open(): Promise<void> {
+    await this.db();
   }
 
-  private opened(): Promise<{ db: Dexie; result: OpenResult }> {
+  private db(): Promise<Dexie> {
     if (this.closed) return Promise.reject(new Error("This storage is closed"));
-    this.opening ??= this.openAll().catch((err: unknown) => {
+    this.opening ??= this.openOnce().catch((err: unknown) => {
       this.opening = undefined; // a later call tries again
       throw err;
     });
     return this.opening;
   }
 
-  private async db(): Promise<Dexie> {
-    return (await this.opened()).db;
-  }
-
-  private async openAll(): Promise<{ db: Dexie; result: OpenResult }> {
-    // Once per open, whichever step waits: the move, or this database's own
-    // upgrade to the v3 tables, which waits for every other connection to it
-    // to close — a tab of today's build, say, that does not let go.
-    let blocked = false;
-    const sayBlocked = () => {
-      if (blocked) return;
-      blocked = true;
-      this.options.onBlocked?.();
-    };
-    const { name, report: moved } = await moveFormerDatabase(this.name, {
-      ...this.options,
-      onBlocked: sayBlocked,
-    });
-    const db = libraryDB(name);
-    // On IndexedDB's "blocked", or once the open has taken longer than a
-    // healthy one does: an open queued behind another tab's blocked upgrade
-    // gets no event of its own. Either way the open goes on, and finishes
-    // by itself when the other connection closes.
-    db.on("blocked", sayBlocked);
-    await sayIfLate(db.open(), this.options.blockedAfterMs ?? BLOCKED_AFTER_MS, sayBlocked);
+  private async openOnce(): Promise<Dexie> {
+    const db = libraryDB(this.name);
+    await db.open();
     try {
-      const device = await ensureDeviceId(db);
-      const migration = await migrateV2(db, device, this.options.timeZone);
-      this.device = device;
-      return { db, result: { moved, migration } };
+      this.device = await ensureDeviceId(db);
+      return db;
     } catch (err) {
       db.close();
       throw err;
@@ -178,7 +103,7 @@ export class IndexedDbStorage implements StoragePort {
     const run = this.queue.then(async () => {
       const db = await this.db();
       const hashes = await hashAssetWrites(changeset);
-      const changes = await db.transaction("rw", V3_STORES, async (tx) => {
+      const changes = await db.transaction("rw", ALL_STORES, async (tx) => {
         const plan = await planChangeset(changeset, storedIn(tx), hashes);
         await writePlan(tx, plan);
         return plan.changes;
@@ -312,7 +237,7 @@ export class IndexedDbStorage implements StoragePort {
   close(): void {
     this.closed = true;
     void this.opening?.then(
-      ({ db }) => db.close(),
+      (db) => db.close(),
       () => undefined,
     );
   }

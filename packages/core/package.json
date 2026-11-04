@@ -6,8 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./v3": "./src/v3.ts",
-    "./from-v2": "./src/fromV2.ts"
+    "./v3": "./src/v3.ts"
   },
   "dependencies": {
     "dinero.js": "^2.0.2",

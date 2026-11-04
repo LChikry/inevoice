@@ -9,7 +9,7 @@ import { NAMED_TAX_ID_SCHEMES, type TaxIdScheme } from "./tax";
  *
  * - **Saved** (on a business or a client record): text is not blank, and a
  *   contact has a way to reach someone. A business's bank accounts and every
- *   party's completeness are not checked here (task M3, below).
+ *   party's completeness are not checked here (below).
  * - **Draft** (a party snapshot or a payment account on a document): whatever
  *   the page can hold while someone is typing — a buyer with no name yet, an
  *   address with no country, a tax identifier whose value is still empty, an
@@ -23,15 +23,14 @@ import { NAMED_TAX_ID_SCHEMES, type TaxIdScheme } from "./tax";
  * Structure is never relaxed: closed code lists, unknown keys and wrong types
  * are refused at both strengths, because no editor produces them.
  *
- * Saved strength was stricter until task M3, whose migration converts what
- * the v2 editor saved — and it saved an address as free text with no country,
- * a profile with no name, an email field holding whatever was typed, an IBAN
- * with spaces. A conversion may neither invent a country nor drop a field,
- * so those rules moved to where they are needed: an address's country and
- * the parties' names to issuing (M2, under the active jurisdiction), a bank
- * account's identifiers to issuing too (`BankAccountSchema`), the number of
- * address lines to the export that folds them (C2), an email's form to
- * whatever sends mail to it.
+ * Saved strength is not completeness either. A business or a client record
+ * is edited in place, every keystroke saved, so it holds what a page holds
+ * while someone types: an address with no country yet, no legal name yet,
+ * an email half typed, an IBAN pasted with spaces. So completeness is checked
+ * where it is needed: an address's country and the parties' names at issue
+ * (M2, under the active jurisdiction), a bank account's identifiers at issue
+ * too (`BankAccountSchema`), the number of address lines by the export that
+ * folds them (C2), an email's form as a warning the user can override (M2).
  */
 
 /** A postal address on a saved record. */
@@ -76,7 +75,7 @@ export interface Contact {
 }
 
 // The email is the text that was typed, not checked as an address (see the
-// note on strengths above): v2's forms took anything, and so does a page.
+// note on strengths above): a page holds it half typed.
 export const contactShape = {
   name: NonBlankSchema.exactOptional(),
   email: NonBlankSchema.exactOptional(),

@@ -107,8 +107,7 @@ export type Discount = { kind: "percent"; rate: Decimal } | { kind: "fixed"; amo
  * A PDF attached to a document. Its letter (A, B, …) is its position in the
  * document's list and is never stored; its bytes are an asset, named by hash.
  * It has an id of its own because the same file may be attached twice, under
- * two titles, and each is cited separately; v2 allows that, so importing v2
- * loses nothing.
+ * two titles, and each is cited separately.
  */
 export interface Annex {
   id: Id;

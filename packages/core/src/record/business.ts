@@ -41,7 +41,7 @@ export interface Business {
   id: Id;
   /**
    * The registered name (EN 16931 BT-27). May be blank until the business
-   * issues: v2's profile may have no name, and a conversion invents none.
+   * issues: the record is saved as it is typed, from the first keystroke.
    */
   legalName: string;
   /** The name it trades under, when that differs (BT-28). Absent: the legal name is used. */
@@ -108,7 +108,7 @@ export interface MonthDay {
 export interface NumberingConfig {
   /**
    * The business's prefix in every number: `ACME` in `ACME-26-0001`. Absent:
-   * not chosen yet — v2 had none to convert — and issuing asks for it.
+   * not chosen yet, and issuing asks for it.
    */
   code?: string;
   series: Series[];

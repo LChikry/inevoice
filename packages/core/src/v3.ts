@@ -5,7 +5,8 @@
 // the running app uses and both define `Client`, `ClientSchema`,
 // `computeTotals`… Kept apart, neither can shadow the other, and nothing in
 // the app's bundle pulls v3 in until a task imports it on purpose. When the
-// app has moved over (M3/M4) and v2 is deleted, the root export becomes this.
+// v3 app replaces the v2 one and v2 is deleted (task V1), the root export
+// becomes this.
 //
 // Like the rest of the package: no React, no DOM, no I/O.
 

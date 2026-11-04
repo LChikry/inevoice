@@ -222,7 +222,7 @@ describe("what no field can check on its own", () => {
 
   it("can attach the same file twice, under two titles", () => {
     // Two annexes are two citations' targets, even when the PDF is the same
-    // bytes; v2 allows it, so an import from v2 must too.
+    // bytes.
     const annexes = [
       { id: "a1", assetHash: SURVEY, title: "Survey — site A" },
       { id: "a2", assetHash: SURVEY, title: "Survey — site B" },

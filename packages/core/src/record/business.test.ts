@@ -52,11 +52,9 @@ describe("BusinessSchema", () => {
     expect(issues(business())).toEqual([]);
   });
 
-  // Changed in M3 (D5): a legal name and a country were required. v2's
-  // profile may have neither — its address is free text, its name optional —
-  // and converting it must neither invent them nor drop the business. What
-  // issuing needs (both, under EN 16931) is checked at issue (M2), as for a
-  // document's seller.
+  // Decision 20: the record is saved as it is typed, so it may lack both for a
+  // while. What issuing needs (both, under EN 16931) is checked at issue (M2),
+  // as for a document's seller.
   it("may lack its legal name and its country until it issues", () => {
     expect(issues(business({ legalName: "" }))).toEqual([]);
     expect(issues({ ...business(), address: { lines: ["Rabat, Morocco"] } })).toEqual([]);
@@ -65,9 +63,9 @@ describe("BusinessSchema", () => {
     ]);
   });
 
-  // New in M3 (D5): v2's profile holds its bank details as typed, IBAN with
-  // spaces included. Saved accounts are held at draft strength, as a
-  // document's payment account is; issuing applies BankAccountSchema (M2).
+  // Decision 20: bank details are held as typed, IBAN with spaces included —
+  // at draft strength, as a document's payment account is; issuing applies
+  // BankAccountSchema (M2).
   it("holds its bank accounts as they were typed", () => {
     const typed = {
       id: "acc1",
@@ -81,15 +79,15 @@ describe("BusinessSchema", () => {
     expect(issues(business({ bankAccounts: [unknownKey] }))).not.toEqual([]);
   });
 
-  // New in M3 (D5): v2 has no numbering code; a converted business has none
-  // until the user sets one, which issuing asks for (M2).
+  // Decision 20: a new business has no numbering code until the user sets one,
+  // which issuing asks for (M2).
   it("may have no numbering code yet, but never a malformed one", () => {
     expect(issues(business({ numbering: { series: [] } }))).toEqual([]);
     expect(issues(business({ numbering: { code: "", series: [] } }))).not.toEqual([]);
   });
 
-  // New in M3 (D4): v2's profile holds the thank-you line and the footer text
-  // new invoices start with; a business's defaults hold them now.
+  // A business's defaults hold the thank-you line and the footer text new
+  // invoices start with, as v2's profile does.
   it("starts new documents with its thank-you line and footer text", () => {
     const footerText = "SARL au capital de 10 000 MAD";
     const defaults = { ...business().defaults, thankYou: "", footerText };
@@ -175,9 +173,8 @@ describe("sellerSnapshot", () => {
       ok: false,
       error: expect.stringMatching(/^defaults.bankAccountId: /),
     });
-    // Changed in M3 (D5): this case was a blank legal name, which a business
-    // may now have (decision 20 — v2's profile may have none). Any field the
-    // schema still refuses shows the same: the reason, not an empty seller.
+    // Any field the schema refuses shows the same: the reason, not an empty
+    // seller. (A blank legal name no longer serves: decision 20 allows it.)
     expect(sellerSnapshot({ ...b, createdAt: "yesterday" })).toEqual({
       ok: false,
       error: expect.stringMatching(/^createdAt: /),

@@ -11,7 +11,6 @@ import {
 } from "@inevoice/core";
 import { DexieAdapter } from "./dexie";
 import {
-  fingerprint,
   splitAnnexBytes,
   uniqueAcronyms,
   withIssueDate,
@@ -224,52 +223,5 @@ describe("opening an old database whose rows break the new constraints", () => {
     const store = new DexieAdapter(name);
     expect((await store.getInvoice("undated"))?.issueDate).toBe("2026-03-14");
     expect((await store.getInvoice("dated"))?.issueDate).toBe("2026-03-14");
-  });
-});
-
-describe("fingerprint (what the move compares)", () => {
-  const rows = () => ({
-    invoices: [{ id: "x", number: "MM-001", total: 100 }],
-    annexBlobs: [{ invoiceId: "x", annexId: "a", data: pdf(1, 2, 3) }],
-  });
-
-  it("is the same for the same rows read twice", () => {
-    expect(fingerprint(rows())).toBe(fingerprint(rows()));
-  });
-
-  it("changes when one value changes, though the rows and keys do not", () => {
-    const edited = rows();
-    edited.invoices[0]!.number = "MM-002";
-    expect(fingerprint(edited)).not.toBe(fingerprint(rows()));
-  });
-
-  it("changes when an annex's bytes change size, or type", () => {
-    const resized = rows();
-    resized.annexBlobs[0]!.data = pdf(1, 2, 3, 4);
-    expect(fingerprint(resized)).not.toBe(fingerprint(rows()));
-    const retyped = rows();
-    retyped.annexBlobs[0]!.data = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
-    expect(fingerprint(retyped)).not.toBe(fingerprint(rows()));
-  });
-
-  it("changes when a row is added or removed", () => {
-    const more = rows();
-    more.invoices.push({ id: "y", number: "MM-003", total: 0 });
-    expect(fingerprint(more)).not.toBe(fingerprint(rows()));
-    expect(fingerprint({ ...rows(), invoices: [] })).not.toBe(fingerprint(rows()));
-  });
-
-  // What it cannot tell apart, as its doc says: none of these can differ
-  // between two reads of the same stored rows.
-  it("ignores table order, and sees JSON's view of a value", () => {
-    const { invoices, annexBlobs } = rows();
-    expect(fingerprint({ annexBlobs, invoices })).toBe(fingerprint({ invoices, annexBlobs }));
-    const same = (a: unknown, b: unknown) => fingerprint({ t: [a] }) === fingerprint({ t: [b] });
-    expect(same({ v: NaN }, { v: null })).toBe(true);
-    expect(same({ v: undefined }, {})).toBe(true);
-    expect(same({ v: new Date("2026-01-01T00:00:00.000Z") }, { v: "2026-01-01T00:00:00.000Z" })).toBe(true);
-    expect(same({ v: new Map([["k", 1]]) }, { v: {} })).toBe(true);
-    expect(same({ v: pdf(1, 2, 3) }, { v: pdf(7, 7, 7) })).toBe(true);
-    expect(same({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(false);
   });
 });

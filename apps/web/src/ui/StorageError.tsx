@@ -62,20 +62,3 @@ export function StorageError({ details }: { details: string }) {
     </main>
   );
 }
-
-/** Another tab or window holds the data open; the move waits for it, and so does this. */
-export function StorageBlocked() {
-  return (
-    <main className="storage-state">
-      <h1 id="storage-state-title">Waiting for another tab</h1>
-      <p id="storage-state-body">
-        Your data is open in another tab or window of this app, maybe an older version, and has
-        to be updated before it can be used here. Close those tabs or windows; this page carries
-        on by itself. Nothing has been changed or deleted.
-      </p>
-      <div className="storage-state-actions">
-        <TryAgain describedBy="storage-state-title storage-state-body" />
-      </div>
-    </main>
-  );
-}

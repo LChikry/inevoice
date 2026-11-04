@@ -26,6 +26,9 @@ alpha (Phase 8).
    each defect with a probe, and its findings go back to the implementer
    until the reviewer says the task meets its checks. M1 was run this way —
    three review rounds, each of which found real defects (see the Log).
+   When the owner asks one agent to do a task alone, it still writes the
+   checks first, reviews its own diff against them before verifying live,
+   and says in the log that the review was not independent.
 3. **Close it here**, in the same change: set its status in the board, and add
    an entry to the *Log* at the bottom — date, task, what changed, what you
    measured, what you could not verify, follow-ups. If the task turned out
@@ -54,27 +57,28 @@ the gate before every commit; tasks that need GitHub say so and wait.
 |---|---|---|---|
 | **Phase 0 — make today's app safe** | | | |
 | Q0 | Rename the app to Inevoice | — | done |
-| Q1 | Persistent storage and backup nudge (web) | — | todo |
+| Q1 | Persistent storage and backup nudge (web) | V1 | later (before A4) |
 | Q2 | Offline web app (service worker, installable) | — | todo |
 | Q3 | Error boundaries and a single error sink | — | todo |
-| Q4 | Fields commit while typing | — | todo |
-| Q5 | Two tabs cannot overwrite each other | — | todo |
+| Q4 | Fields commit while typing | — | dropped |
+| Q5 | Two tabs cannot overwrite each other | — | dropped |
 | R0 | GitHub repository and CI gate | **Owner** | later (owner) |
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | done |
 | M2 | Invoice series, issuing, credit notes | M1 | todo |
 | M3 | Storage port v3, IndexedDB + memory adapters | M1 | done |
 | M4 | The engine: off the UI thread, op log, undo | M3 | todo |
-| M5 | Portable package, backup, import from v2 | M1, M3 | todo |
+| M5 | Portable package and backup | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | todo |
 | P2 | Render module (Typst host) from the spike | P1 | todo |
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
-| P4 | Retire react-pdf and the HTML variants | PV2, P3 | todo |
+| P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
 | PV1 | Page canvas: pages, zoom, windowed rendering | P2, M4 | todo |
 | PV2 | Editing on the page | PV1 | todo |
 | PV3 | Structure edits: lines, annexes, clients | PV2 | todo |
+| V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | todo |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | todo |
 | SV2 | Typed custom columns and formulas | SV1 | todo |
@@ -97,7 +101,7 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | DT9 | Signed builds: Apple notarization, Windows signing | DT4, **Owner** | later (owner) |
 | **Phase 7 — alpha release** | | | |
 | A1 | Performance harness, budgets calibrated | PV2, SV1, DT2 | todo |
-| A2 | First run and onboarding | PV3, SV3 | todo |
+| A2 | First run and onboarding | V1, SV3 | todo |
 | A3 | Accessibility and keyboard audit | PV3, SV3, DS1 | todo |
 | A4 | Publish the alpha | A1–A3, DT2–DT5, DT8, **Owner** | todo |
 | **Phase 8 — compliance (after the alpha)** | | | |
@@ -106,9 +110,10 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | C3 | EU: Peppol BIS Billing 3.0 (UBL) export | C1 | todo |
 | C4 | US pack | C1 | todo |
 
-Critical path: M1 → M3 → M4 → PV1 → PV2 → PV3 → A2 → A4, with P1 → P2 joining
-at PV1 and DT1 → DT4 → DT5 joining at A4. Phase 0 can start immediately and
-in parallel; R0, DT7 and DT9 wait on the owner.
+Critical path: M1 → M3 → M4 → PV1 → PV2 → PV3 → V1 → A2 → A4, with P1 → P2
+joining at PV1 and DT1 → DT4 → DT5 joining at A4. Until V1 the v2 app runs as
+it is and the v3 app grows beside it (decision 19); Q2 and Q3 can start any
+time. R0, DT7 and DT9 wait on the owner.
 
 ## Target architecture
 
@@ -255,38 +260,39 @@ it, write it here as an amendment.
     issued record (one exception to "issued is immutable" that every storage
     adapter, the engine and sync would each have to remember).
 
-18. **The v3 tables live beside the v2 ones, in the same IndexedDB
-    database** (2026-10-28, M3). `"inevoice"` gains them at Dexie version 5
-    (`v3_businesses`, `v3_documents`…), on top of v2's versions 1–4, so any
-    database an older build left reaches them through the existing
-    upgrades, and the migration can re-check the v2 rows and write the v3
-    records in one transaction. Prefixed because `clients` is taken and
-    IndexedDB cannot rename a store. The v2 tables are only read until a
-    later task drops them. Rejected: a second database (the migration's
-    re-check and write could not be one transaction, and it would be
-    another name to move); folding Q0's move into the migration (the move
-    is tested against everything older builds left; it runs first,
-    unchanged).
-19. **v2 → v3 is one pure conversion, in core, and a v2 invoice becomes a
-    draft** (2026-10-28, M3). `convertV2` (`@inevoice/core/from-v2`, the one
-    module that reads both models) serves the migration and M5's importer.
-    A v2 invoice has no stored PDF and no issued record, so it cannot be an
-    issued document: it becomes a draft keeping its v2 number and status as
-    `provenance`, which nothing reads as a v3 number. Every row becomes a
-    record its schema accepts or is listed in the migration report with the
-    reason. Rejected: converting "final" invoices to issued ones with their
-    v2 numbers (no PDF to store, and v2 numbers break decision 4's rules);
-    dropping the v2 number (it is what the client was sent).
-20. **Saved records hold what the v2 editor saved; completeness is
-    issuing's** (2026-10-28, M3). M1 had a saved address require its
-    country, a business its legal name, a contact a valid email, a
-    business's bank accounts the full account rules. v2 saved free-text
-    addresses with no country, a profile with no name, emails as typed and
-    IBANs with spaces, and a conversion may neither invent a value nor drop
-    one. So those rules moved to where a jurisdiction needs them — issue
-    (M2) — as the document's own already had. Rejected: placeholder
-    values; a country guessed from the address text; leaving such records
-    unconverted.
+18. **No data is carried over until the first public alpha** (2026-11-04,
+    owner). Nobody uses Inevoice yet and every invoice stored so far was test
+    data, so a change may start a database afresh instead of migrating it
+    (`CLAUDE.md` › *Stage*), and the code that only carried old data is gone:
+    Q0's move from `"invoice-maker"` with its screens, and M3's v2 → v3
+    conversion (`@inevoice/core/from-v2`), its migration and the `provenance`
+    field that kept a v2 invoice's number. The v3 IndexedDB adapter has a
+    database of its own (no v2 tables beside it). From A4 on, testers' data is
+    real and migrations come back. This replaces M3's two decisions of
+    2026-10-28 on where the v3 tables live and how v2 converts. Rejected:
+    keeping that code for later — about 5,500 lines that M4 and M5 would have
+    had to wire, show screens for and keep tested, for data nobody has.
+19. **The v3 app is built beside the v2 one, then replaces it whole**
+    (2026-11-04). Until the Page view does what today's editor does, the v2
+    app stays as it is — its model, storage, templates and react-pdf — and
+    the v3 app grows beside it in `apps/web`, behind a development route, on
+    its own database. Task V1 then makes the v3 app the app and deletes v2 in
+    one change (it takes P4's place); the v3 database takes the name
+    `"inevoice"` then, starting afresh. Rejected: moving the v2 views onto the
+    engine first (M4's old text — an adapter between v2 views and v3 records
+    that the Page view would throw away); switching early to a reduced app;
+    Phase 0 fixes to v2 code that V1 deletes (Q4, Q5).
+20. **Saved records hold what a page holds mid-edit; completeness is
+    issuing's** (2026-10-28, M3; reason restated 2026-11-04). M1 had a saved
+    address require its country, a business its legal name, a contact a
+    valid email, a business's bank accounts the full account rules. A
+    business or client record is edited in place, every keystroke saved, so
+    it holds an address with no country yet, a name not typed yet, an email
+    half typed, an IBAN pasted with spaces. So those rules moved to where a
+    jurisdiction needs them — issue (M2) — as a document's own already had.
+    M3 first made the change for the v2 conversion; decision 18 removed the
+    conversion, and the reason above still holds. Rejected: placeholder
+    values; completeness on every save (a page mid-edit could not be saved).
 
 ## Open decisions — Owner
 
@@ -303,8 +309,9 @@ it, write it here as an amendment.
 ## Phase 0 — make today's app safe
 
 These fix the defects listed in the October architecture review on the code
-that exists now. They are cheap, and most of their logic carries into the new
-architecture.
+that exists now. Since decision 19 the v2 app is replaced whole by V1, so only
+the tasks whose work carries into the v3 app are still to do (Q2, Q3); Q1
+waits until there is data to protect, and Q4 and Q5 are dropped.
 
 ### Q0 — Rename the app to Inevoice
 
@@ -332,9 +339,16 @@ former database name in the move's code (with a comment saying why it
 stays), the move's tests, and this task's text and log entry; the gate
 passes; the app in the browser pane shows "Inevoice" and opens the invoices
 it had under `"invoice-maker"`, which is then gone.
+*(Amended 2026-11-04: the move was removed — there was no data to move
+(decision 18). The app opens `"inevoice"`; a database left under
+`"invoice-maker"` is ignored, and the old name appears only in this task's
+text and the log.)*
 
 ### Q1 — Persistent storage and backup nudge (web)
 
+**Later, before A4** (decision 18): until testers have data there is nothing
+for eviction to lose. Do it on the v3 app, after V1; the files below are
+today's and will have moved.
 **Why.** `navigator.storage.persist()` is never called, so the browser may evict
 the database under storage pressure, and Safari can delete a site's storage
 after 7 days without a visit unless the app is installed. For legal records
@@ -379,11 +393,10 @@ whole app.
 - One `reportError(error, context)` sink that every boundary,
   `window.onerror`, `unhandledrejection` and the autosaver's error state call.
   It logs to the console now; DT6 connects it to crash reports.
-- From Q0: the storage open's failure and its "kept" notice
-  (`apps/web/src/data/storageState.ts`), and the move's housekeeping
-  warnings that only reach the console today — a flush, check or delete of
-  the former database that failed and is retried on the next open
-  (`packages/storage/src/dexie.ts`) — go through `reportError` too.
+- The storage open's failure (`apps/web/src/data/storageState.ts`) goes
+  through `reportError` too.
+- The regions are the app's at the time: today's v2 views, or the v3 app's
+  after V1 — the boundary and the sink carry over either way.
 **Files.** `apps/web/src/ui/ErrorBoundary.tsx`, `apps/web/src/App.tsx`,
 `apps/web/src/editor/EditorPage.tsx`, `apps/web/src/main.tsx`.
 **Done when.** A dev-only `__throwIn("editor")` (and one per region) makes that
@@ -393,6 +406,9 @@ de-duplication.
 
 ### Q4 — Fields commit while typing
 
+**Dropped** (2026-11-04, decision 19): it fixes the v2 editor's fields, which
+V1 deletes. In the v3 app every edit is a command the engine makes durable at
+once (M4), and the Page view's fields commit as they are typed (PV2).
 **Why.** `packages/templates/src/html/fields.tsx` commits on blur only: totals do
 not move while you type a price, and text typed before a crash or tab kill is
 lost.
@@ -405,6 +421,8 @@ keeps the title. Screenshot of totals mid-typing.
 
 ### Q5 — Two tabs cannot overwrite each other
 
+**Dropped** (2026-11-04, decision 19): M4's one engine per origin is the
+mechanism in the v3 app, and V1 deletes the v2 app this would have patched.
 **Why.** Two tabs editing one invoice silently overwrite each other, and each
 tab's cache goes stale.
 **Do.** Web Locks: a tab holds `invoice:<id>` while its editor is open; a second
@@ -530,23 +548,14 @@ reused, and numbering splits by client.
   is issuing's, and a test must show issue calls it — `parseIssuedRecord`
   brands a record too, so a record made that way would also be accepted.
   Since decision 20, the checks the model no longer makes are issue's:
-  - the business's numbering code (absent on a converted business), its
+  - the business's numbering code (absent until the user sets one), its
     legal name and the parties' countries;
-  - `BankAccountSchema` for the account a document prints (a converted
-    business's accounts are as typed: an IBAN with spaces);
+  - `BankAccountSchema` for the account a document prints (saved accounts
+    are held as typed: an IBAN with spaces);
   - the form of the seller's and buyer's emails where they are printed or
-    exchanged — as a warning the user can override, since v2 kept any
-    text there;
-  - **lines converted from v2 at 0% carry category `Z`** (the conversion's
-    choice: it claims only the rate v2 printed). Issue asks the user to
-    confirm `Z`, or pick the category that applies (exempt, reverse
-    charge…), for every such line of a document with `provenance`.
+    exchanged — as a warning the user can override.
   The number of address lines is not issue's: an export folds the lines
-  past its format's limit (C2). A document's `provenance.number` (a v2
-  number) is never a v3 number: never allocate from it or compare with it.
-  A converted v2 invoice whose provenance says `final` was sent under its
-  v2 number: issuing it gives it a new one, which the user must be told
-  before confirming.
+  past its format's limit (C2).
 **Done when.** Tests cover allocation under concurrent `issue` calls (storage
 rejects the second, the engine retries with the next number), fiscal-year
 rollover, the 16-character limit, credit notes. In the running app (after PV3,
@@ -568,12 +577,9 @@ hash.
   run against both — and later SQLite (DT2).
 - Constraints in the adapters, not the callers: series uniqueness, immutability
   of issued records, assets referenced exist.
-- A database written by the current build (v4) is migrated when opened — the
-  owner's local data must survive (`CLAUDE.md` › *Stage*). Test it against a
-  database built the old way, as `migrations.test.ts` does today. One still
-  under the pre-rename name is moved by Q0's code first (README invariant
-  19): keep that move ahead of this migration, or fold it in and retire it
-  as the invariant says.
+- ~~A database written by the current build (v4) is migrated when opened.~~
+  Built, then removed on 2026-11-04: there is no data to carry (decision
+  18).
 - **From M1** (the model is in `packages/core/src/v3.ts`; its rules are
   `README.md` invariants 13–18):
   - Tables for businesses, clients, documents, **payments** (records of their
@@ -588,20 +594,17 @@ hash.
   - Issued records are written only as `freezeIssuedRecord` made them and read
     only through `parseIssuedRecord`, which never recomputes totals
     (invariant 16).
-  - The v2 → v3 conversion this migration needs is the same one M5's importer
-    needs: write it once, in core, and use it in both. v2 amounts in MGA and
-    MRU multiply by 20 (invariant 17); v2's single `paid` amount has no date,
-    and a v3 payment needs one — choose it and say so in the migration report.
+  - ~~The v2 → v3 conversion~~ — removed with the migration (decision 18).
 **Done when.** The contract suite passes on both adapters, including atomicity
-(a changeset with one bad write leaves nothing behind) and the migration test.
+(a changeset with one bad write leaves nothing behind).
 **As built** (2026-10-28). `@inevoice/storage/v3`: `StoragePort` —
 `apply(changeset)` (puts, tombstones, deletes of unused assets), reads by id
 and by indexed query, assets by hash, the device id, a change feed. The rules
 are one module (`rules.ts`), which plans a changeset against an adapter's
-stored rows; `MemoryStorage` and `IndexedDbStorage` only store plans. The
-migration runs in `IndexedDbStorage.open`, after Q0's move; the conversion is
-`convertV2` in `@inevoice/core/from-v2` (decisions 18–20). Nothing in the app
-uses any of it yet: M4 wires it.
+stored rows; `MemoryStorage` and `IndexedDbStorage` only store plans.
+`IndexedDbStorage(name)` opens a database of its own, schema version 1 —
+no v2 tables beside it, no default name (decision 19: the v2 app holds
+`"inevoice"` until V1). Nothing in the app uses any of it yet: M4 wires it.
 
 ### M4 — The engine: off the UI thread, op log, undo
 
@@ -620,8 +623,15 @@ ever lost; tabs that cannot collide.
   well inside the "a second on screen" rule in `CLAUDE.md`.
 - One typed, versioned message protocol between UI and engine, validated at
   both ends.
-- `apps/web/src/data/` keeps its domain-shaped hooks but subscribes to the
-  engine; TanStack Query is removed.
+- The v3 app, beside the v2 one (decision 19): `apps/web` mounts the engine
+  and a first `packages/ui` screen behind a development route (`#/next`,
+  dev builds only), on its own database (`IndexedDbStorage("inevoice-next")`
+  — the v2 app keeps `"inevoice"` until V1). The screen is the least that
+  verifies this task live — documents listed, a draft created, a few of its
+  fields and lines edited, a client linked — and the Page view (PV1)
+  replaces it. The v2
+  app's `apps/web/src/data/` and TanStack Query stay as they are; V1 deletes
+  them.
 - **Clocks that ran ahead** (from M1). `receiveHlc` refuses a change stamped
   more than an hour ahead of this device's clock, and setting the fast
   device's clock right does not cure it: its HLC never goes back, so its
@@ -630,39 +640,21 @@ ever lost; tabs that cannot collide.
   run records' `lastChange` stamps through the same drift rule as operations:
   a schema-valid stamp in the year 9999 would otherwise win every
   last-writer-wins comparison forever.
-- **From M3.** The engine opens `new IndexedDbStorage()` (no name:
-  `"inevoice"`, moving the pre-rename database first), the first production
-  code to open the database at v5. Its `open()` result needs the screens
-  Q0's move has: `MigrationError` full-screen with Try again (nothing was
-  changed); the migration report shown once, its `skipped` and `notes`
-  (rows not converted stay in the v2 tables); `refused` (v3 records with no
-  migration record — never merged into); `v2Changed` (a tab still running a
-  v2 build saved after the conversion: what it saved is not in v3; M5 has
-  the way out). Once v5 exists, a v2 build's tab still opens the database
-  (Dexie opens a later version as it is) and writes only the v2 tables:
-  say so, or lock it out. The change feed is per adapter instance: other
-  tabs need the engine's own channel (one engine per origin). The port
-  replaces a record on put: last-writer-wins is the engine's to apply
-  before writing. Changesets applied through one adapter commit in call
-  order, so the engine need not wait for one `apply` before the next; two
-  tabs have no such order — one engine per origin gives it. The price: a
-  changeset carrying a large asset holds up every later one on the adapter
-  until it is hashed (review measured 60 ms on IndexedDB, 90 ms in memory,
-  behind a 50 MB asset, against 0.5 ms alone) — acceptable because the
-  engine holds edits in memory and shows them at once, and only their
-  commit waits; the engine must not make the UI wait on `apply`. The open
-  calls `onBlocked` while another connection holds the database, for Q0's
-  move and for the v4 → v5 upgrade alike (a tab of today's build that does
-  not let go): show Q0's waiting screen for both; the open goes on by
-  itself. Its deadline also fires for an open that is only slow (a large
-  v1 → v4 upgrade), as Q0's does, so the screen must not claim another
-  tab is open when it cannot know: "Still opening — if Inevoice is open
-  in another tab or window, close it." A converted invoice may name a client that is not
-  there (not converted, or never in the v2 data): group it as the buyer it
-  names, not under a missing client. Use the port's `deviceId()` for clock
-  stamps. Inside a Dexie transaction, read and write through the
+- **From M3.** The change feed is per adapter instance: other tabs need the
+  engine's own channel (one engine per origin). The port replaces a record
+  on put: last-writer-wins is the engine's to apply before writing.
+  Changesets applied through one adapter commit in call order, so the engine
+  need not wait for one `apply` before the next; two tabs have no such order
+  — one engine per origin gives it. The price: a changeset carrying a large
+  asset holds up every later one on the adapter until it is hashed (review
+  measured 60 ms on IndexedDB, 90 ms in memory, behind a 50 MB asset,
+  against 0.5 ms alone) — acceptable because the engine holds edits in
+  memory and shows them at once, and only their commit waits; the engine
+  must not make the UI wait on `apply`. Use the port's `deviceId()` for
+  clock stamps. Inside a Dexie transaction, read and write through the
   transaction (`tx.table`), never the database (`v3/database.ts` says why;
-  the type now refuses it).
+  the type refuses it). The open shows "Loading…" and, if it fails, the
+  "could not open your data" screen the v2 app has (`ui/StorageError.tsx`).
 **Done when.** In the browser pane: edits survive killing the tab immediately
 after typing; Ctrl/Cmd+Z undoes an edit, a line deletion and a client link, and
 Shift+Ctrl/Cmd+Z redoes them; two tabs show each other's edits within a frame
@@ -670,7 +662,7 @@ or two, with no lost write. The main thread does no storage work (performance
 profile screenshot). Tests cover the protocol, undo inverses and the leader
 hand-over.
 
-### M5 — Portable package, backup, import from v2
+### M5 — Portable package and backup
 
 **Why.** JSON with base64 inflates PDFs by 33% and holds a whole backup as one
 string in memory — large backups can crash on V8's string size limit.
@@ -680,44 +672,19 @@ string in memory — large backups can crash on V8's string size limit.
   issued documents include their PDF. A library backup is a zip of everything.
 - Import validates every entry, reports invalid ones, never fails as a whole,
   and deduplicates assets by hash.
-- An importer for today's v2 `.json`/`.jsonl` exports, so the owner's current
-  data comes across. Old variant ids map to the matching starter design (P1).
-  v2 amounts in MGA and MRU are in fifths and multiply by 20 (`README.md`
-  invariant 17); v2's single `paid` has no date, and a v3 payment needs one.
-- From Q0: an in-app way out of a **kept** pre-rename database (README
-  invariant 19 — an older build wrote to it after the move, so it holds rows
-  `"inevoice"` does not, and today the app only says so on every load):
-  "Import it now", running the import planner against it so that what both
-  databases hold is not duplicated under fresh ids, or a confirmed "Remove
-  the older copy". Exporting from the older build and importing here is not
-  that way out: it re-adds every shared invoice under a fresh id.
+- No importer for v2's `.json`/`.jsonl` exports (decision 18: there is no
+  v2 data to bring across).
 - Before parsing anything imported, scan the raw JSON for `__proto__` keys and
   report them: zod skips such a key silently in every object, so a document,
   payment or design snapshot holding one would otherwise lose it without a
   word (found in M1; only custom cells report it themselves).
-- **From M3.** The v2 importer is `convertV2` (`@inevoice/core/from-v2`):
-  give it the export's rows and each annex's bytes hashed, and write what it
-  returns through the port; it reports what it could not convert. It makes
-  a business from the export's profile under the id it is given: importing
-  into a library that has one must decide whether to update that business
-  or keep both. It is also the way out of a migration whose `v2Changed` is
-  set (v2 rows saved after the conversion): import those rows, matching by
-  id what the migration already converted rather than duplicating it.
-  Template presets still have no v3 home. Pass `timeZone` (the user's,
-  as the migration passes the device's) to `convertV2`, or every payment
-  is dated in UTC. The port hashes a changeset's
-  assets one at a time, but reads each whole to hash it (Web Crypto has no
-  incremental digest): flat memory for a 200 MB backup holding one large
-  asset needs an incremental SHA-256 here.
-  **Before any task drops the v2 tables** (and Q0's move with them): three
-  kinds of data live only there — the rows the conversion skipped (its
-  report lists them), the rows a v2 build saved after it (`v2Changed`), and
-  the template presets. Each is carried first (this importer, P1's saved
-  designs) or the user resolves it in the app; dropping the tables before
-  deletes the only copy, silently.
+- **From M3.** The port hashes a changeset's assets one at a time, but reads
+  each whole to hash it (Web Crypto has no incremental digest): flat memory
+  for a 200 MB backup holding one large asset needs an incremental SHA-256
+  here.
 **Done when.** A 200 MB backup exports and re-imports with flat memory (measure
-heap before/after); round-trip tests pass; the owner's current backup imports
-with a report. Verified through the UI in the browser pane.
+heap before/after); round-trip tests pass. Verified through the UI in the
+browser pane.
 
 ---
 
@@ -749,14 +716,6 @@ with a report. Verified through the UI in the browser pane.
   `currencyExponent` returns `undefined` for a code that is not a currency,
   which the first formatter must handle. The curated units need French
   labels.
-- **From M3.** Converted documents name four design ids, one per layout v2
-  could produce: `classic` (header/A, parties/A), `columns` (header/B,
-  parties/B), `classic-with-columns-parties` (header/A, parties/B) and
-  `columns-with-classic-parties` (header/B, parties/A); items, totals and
-  footer had one variant each. Ship a starter design under each id, or map
-  the two mixed ones to `classic`/`columns` in a migration that says so.
-  Converted lines carry unit `C62` ("one"): v2 printed no unit, so the
-  designs at parity print none for it either.
 **Done when.** Tests pass; for each starter design, a screenshot of today's PDF
 beside the Typst PDF shows the same layout (differences listed in the log, not
 hidden).
@@ -800,14 +759,8 @@ output; an export from the running app opens correctly (screenshot).
 
 ### P4 — Retire react-pdf and the HTML variants
 
-**Do.** Delete `packages/templates` (both registries, tokens), react-pdf, the
-measured-pagination fallback, `packages/pdf/src/index.ts`'s react-pdf path, and
-`spikes/typst`. Remove README invariants 4, 5, 6 (react-pdf parts), 10 and 11,
-and replace them with the new renderer's rules. Check the bundle: first-screen
-JS within budget.
-**Done when.** The gate passes, nothing imports react-pdf, the app works end to
-end in the browser pane (open, edit, export), and the README invariants describe
-what is true.
+**Merged into V1** (2026-11-04, decision 19): the v2 renderer goes with the
+rest of v2, in one change, once the v3 app replaces it.
 
 ---
 
@@ -851,6 +804,34 @@ lazy); citations; link a client (copies details, as today); issue and credit
 note buttons (M2); drafts listed with no number.
 **Done when.** Each action works through the UI and undoes; issuing LS-001
 gives it its number and a stored PDF; screenshots.
+
+### V1 — The app on v3: switch over, delete v2
+
+**Why.** Decision 19: the v3 app grows beside the v2 one until it can replace
+it; this is the change that does.
+**Do.**
+- `apps/web` boots the v3 app (engine, `packages/ui`: Home, the Page view,
+  settings for the business) instead of the v2 views; the `#/next` route
+  goes.
+- Its database becomes `"inevoice"`, started afresh (decision 18): the v2
+  database is deleted on first open, with no migration, and the commit and
+  the log say so. Delete `"inevoice-next"` too.
+- Delete v2: `packages/templates` (both registries, tokens), react-pdf, the
+  measured-pagination fallback and `packages/pdf/src/index.ts`'s react-pdf
+  path (keep `merge.ts` if P3 still uses it), the v2 model in
+  `packages/core` (the root export becomes today's `v3` entry, and the `/v3`
+  sub-paths go), the v2 storage port and `DexieAdapter`, `apps/web/src/data/`
+  and TanStack Query, and `spikes/typst` (P2 took what it needed).
+- README: remove the invariants that protected v2 (4, 5, 6's react-pdf
+  parts, 8–12, 13, 17) and keep the v3 ones true; CONTEXT: the v2 terms
+  (acronym sequence, slot/variant, template preset, schema version,
+  draft/final) leave *In the code*.
+- Check the bundle: first-screen JS within the budget in `CLAUDE.md`.
+**Done when.** The gate passes; nothing imports react-pdf, the v2 model or the
+v2 port; in the browser pane the app opens on an empty library, the worked
+example (`__seedFixture()`, rewritten for v3) loads, and a document is
+created, edited, issued and exported end to end; the README invariants
+describe what is true.
 
 ---
 
@@ -1134,9 +1115,7 @@ needs the typst.ts `pdfStandard` option (P3). Verify France's and Germany's
 current requirements from official sources before starting.
 *From M3 (decision 20):* an address holds as many lines as were typed;
 EN 16931 has three street lines (BT-35, BT-36, BT-162): fold the rest into
-the third, and say so on export. A converted address is all lines — no
-city, postcode or country split out — which issuing under EN 16931 asks
-the user to complete.
+the third, and say so on export.
 **Open question from M1:** BR-CO-17 rounds each VAT category's tax once, from
 its taxable amount, while the totals (`CONTEXT.md` › *Totals*, kept from v2)
 round each line's tax; the VAT breakdown can differ from the line taxes by a
@@ -1162,6 +1141,37 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-04 — Re-plan: no data to carry; v3 beside v2, then V1.** The
+  owner confirmed nobody uses Inevoice and every invoice stored so far was
+  test data (the owner wiped the browser pane's — the "unexplained" losses
+  in the Q0 and M3 live checks). So:
+  - `CLAUDE.md` › *Stage*: local data is test data until the first public
+    alpha; a change may start a database afresh, and says so (decision 18).
+  - Removed (about 5,500 lines): Q0's move from `"invoice-maker"` — its
+    fingerprinted copy and exclusive retire, the waiting-for-another-tab
+    screen, the older-copy notice and the 1,247-line `move.test.ts`; M3's
+    v2 → v3 conversion (`@inevoice/core/from-v2`), its migration and tests,
+    and the `provenance` field. Kept: the app's open gate and its "could not
+    open your data" screen; M3's port, rules, both adapters and the contract
+    suite. The v3 IndexedDB adapter now opens a database of its own (schema
+    version 1, no `v3_` prefix, no default name).
+  - Decision 20's relaxations stay, for the reason drafts have them: a
+    business or client record is saved as it is typed.
+  - Plan: decision 19 (the v3 app grows beside the v2 one, behind `#/next`
+    on its own database, and V1 replaces v2 whole — P4 merged into it); Q1
+    later (before A4), Q4 and Q5 dropped; M4 mounts the engine in the v3
+    app instead of under the v2 views; M5 loses its v2 importer; M2, M3, P1,
+    C2 and Q3 lose their notes about converted data. The M3 entry below
+    names decisions 18 and 19 as they were on 2026-10-28; today's decision
+    18 replaces both.
+  *Measured.* Gate green at each commit: 41 test files, 625 tests (746
+  before; the 121 removed tested the move, the conversion and the
+  migration). Main bundle `index-DArwYAeO.js` 498.74 kB / 151.50 kB gzip,
+  down from 505.89 / 153.97 (the move was in it).
+  *Review.* Done by the implementing agent itself, at the owner's request —
+  not independent.
+  *Verified live.* See the close of this entry's branch in the log below.
 
 - **2026-10-28 — M3, storage port v3.** `@inevoice/storage/v3`: the port
   (`StoragePort`), its rules once (`rules.ts`: each write alone, then

@@ -76,7 +76,8 @@ measured, not "fast".
 - Everything crossing a boundary (file import, IPC message, worker message)
   is validated.
 - Pure domain functions never throw on input the schema allows.
-- Migrations are tested against databases built by older versions.
+- From the first public alpha on, migrations are tested against databases
+  built by older versions (before it, see *Stage*).
 - Errors reach the user with a next step; none is swallowed.
 
 ## Stage: alpha — radical change is welcome
@@ -92,9 +93,12 @@ Nothing is deployed and no user data exists yet, so:
 - **Do not mirror a pattern because it exists.** Much of this code predates
   these standards; `README.md` lists what is load-bearing today.
 
-The one thing this does not license: **silently discarding the developer's
-local data.** Wiping is fine when it is the point (`__seedFixture()`); as a
-side effect of something else, migrate it or say so first.
+**Local data is test data until the first public alpha (task A4).** A change
+may start the database afresh instead of migrating it — say so in the commit
+and the `PLAN.md` log — and `__seedFixture()` reseeds the worked example. Do
+not write migrations, moves between databases or compatibility code for data
+an earlier build stored. From A4 on, testers' data is real and the rule
+flips: migrate it, and test the migration (see *Reliability*).
 
 ## Working a task
 

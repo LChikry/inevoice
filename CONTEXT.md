@@ -10,9 +10,9 @@ messages. Add a term the moment you name a new concept; move a term from
 Two models exist side by side. **The running app uses the v2 model**
 (`@inevoice/core`), whose terms come first. The **v3 model**
 (`@inevoice/core/v3`, task M1) is in the code and tested, but nothing in
-the app uses it until the storage port and the engine move over (M3, M4); its
-terms follow under *The v3 model*. Where the two use one word differently, the
-v3 entry says so.
+the app uses it yet: the v3 app grows beside the v2 one (from M4) and replaces
+it whole (V1), with nothing converted between them; its terms follow under
+*The v3 model*. Where the two use one word differently, the v3 entry says so.
 
 **Invoice** — the document, and the unit of storage. Everything an invoice
 needs to render is on the record — parties, line items, discount, footer, its
@@ -80,8 +80,7 @@ deleted; only presets the user saved are stored.
 so; a database written by an older build is converted when opened.
 
 **Draft / final** — an invoice's status. Final is a soft lock today (one click
-unlocks it). **Being replaced** by issuing (see Planned). Converted to v3, a
-final invoice becomes a draft whose **provenance** says it was final.
+unlocks it). **Being replaced** by issuing (see Planned).
 
 ### The v3 model
 
@@ -199,11 +198,6 @@ instead of restoring it; a deleted payment counts for nothing. Issued
 documents have none: they are never deleted. Storage refuses to remove any
 of these outright.
 
-**Provenance** — on a document converted from a v2 invoice: `from: "v2"`,
-the v2 number as it was typed, and the v2 status (draft or final). Never a
-v3 number: nothing allocates from it, compares with it or makes it unique;
-an issued document gets its number from its series alone.
-
 **Amount bound** — every amount a document computes (each line, share and
 tax, the totals, the balance) stays within ±10^15 minor units, so every
 amount is an exact JS number. The document schema checks all but the paid
@@ -213,7 +207,7 @@ checks those.
 ### The v3 storage port
 
 In the code (`@inevoice/storage/v3`, task M3); nothing in the app uses it
-until the engine does (M4).
+until the engine does (M4). A v3 database is one of its own, not the v2 app's.
 
 **Storage port** (v3) — `StoragePort`: everything the engine may know about
 where records live. Adapters: in memory, IndexedDB, and SQLite to come; one
@@ -234,15 +228,6 @@ adapter's own commits only; other tabs are the engine's to connect.
 
 **Device id** — this device's id, kept with its data, which every clock
 stamp it makes names.
-
-**Migration** (v2 → v3) — opening a database a v2 build wrote converts its v2
-tables into v3 records once, keeping the v2 tables as they were. What it
-could not convert stays in the v2 tables and is in the **migration report**:
-what was read and made, every row **skipped** and why, the **notes** — what
-a converted row needed that v2 did not settle, such as a payment's date —
-and the rules every conversion applies. The **migration record** holds the
-report; written with the converted records, it is what says the migration
-happened.
 
 ## Rules the code keeps
 

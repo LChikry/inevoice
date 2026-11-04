@@ -15,9 +15,9 @@ const ok = (schema: { safeParse(v: unknown): { success: boolean } }, v: unknown)
 describe("addresses (EN 16931 BG-5 / BG-8)", () => {
   const paris = { lines: ["12 rue de la Paix"], city: "Paris", postalCode: "75002", country: "FR" };
 
-  // Changed in M3 (D5): a saved address needed its country. Every v2 address
-  // is free text with no country, and inventing one is not a conversion, so
-  // the country is checked where a jurisdiction needs it — at issue (M2).
+  // Decision 20: a saved address is saved as it is typed, so it may have no
+  // country yet; the country is checked where a jurisdiction needs it — at
+  // issue (M2).
   it("a saved address has no blank parts, and may have no country yet", () => {
     expect(ok(AddressSchema, paris)).toBe(true);
     expect(ok(AddressSchema, { lines: [], country: "MA" })).toBe(true);
@@ -75,9 +75,8 @@ describe("tax identifiers", () => {
 });
 
 describe("contacts", () => {
-  // Changed in M3 (D5): the email had to be a real address. v2's forms save
-  // whatever was typed in the field, and a conversion must not drop it; the
-  // address is checked where mail is sent from it, not where it is stored.
+  // Decision 20: the email is the text typed, half typed included; its form is
+  // a warning at issue (M2), not a rule of where it is stored.
   it("need at least one way to reach someone, with no blank parts", () => {
     expect(ok(ContactSchema, { email: "compta@exämple.fr" })).toBe(true);
     expect(ok(ContactSchema, { name: "Accounts", phone: "+212 5 22 00 00 00" })).toBe(true);

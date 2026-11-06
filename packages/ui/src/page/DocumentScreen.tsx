@@ -1,0 +1,425 @@
+import {
+  CURRENCY_CODES,
+  formatDate,
+  formatMoney,
+  parseAmount,
+  type CurrencyCode,
+  type Document,
+} from "@inevoice/core/v3";
+import { recordView, STARTER_DESIGNS, starterDesign } from "@inevoice/document";
+import type { DocumentView } from "@inevoice/engine";
+import { useCallback, useMemo, useState } from "react";
+import { useCommand, useEngine, useQuery } from "../engine";
+import { useRenderClient } from "../render";
+import { AnnexPanel } from "./AnnexPanel";
+import { IssueDialog } from "./IssueDialog";
+import { LineTools } from "./LineTools";
+import { PageCanvas, type ZoomControls } from "./PageCanvas";
+import { PageEditor } from "./PageEditor";
+import { ZOOM_STEPS } from "./zoom";
+
+/**
+ * A document, open: the Page view with its toolbar and side panel. Drafts
+ * are edited on the page; an issued document is shown as it was issued, and
+ * offers its stored PDF and a credit note instead.
+ */
+export function DocumentScreen({ documentId, onNavigate }: { documentId: string; onNavigate: (to: string) => void }) {
+  const view = useQuery({ type: "document", id: documentId });
+  if (view === undefined) return <p className="screen-note">Opening…</p>;
+  if (view === null) {
+    return (
+      <div className="screen-empty">
+        <h1>This document is not here</h1>
+        <p>It was deleted, or the link is wrong. Undo (Ctrl/Cmd+Z) brings back a draft deleted a moment ago.</p>
+        <button type="button" className="btn" onClick={() => onNavigate("home")}>
+          Back to documents
+        </button>
+      </div>
+    );
+  }
+  return <DocumentOpen key={documentId} documentId={documentId} view={view} onNavigate={onNavigate} />;
+}
+
+function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; view: DocumentView; onNavigate: (to: string) => void }) {
+  const doc = view.document;
+  const editable = doc.status === "draft";
+  const design = useMemo(() => starterDesign(doc.designId), [doc.designId]);
+  const { data, fields } = useMemo(
+    () => recordView(doc, view.totals, { mode: editable ? "edit" : "print" }),
+    [doc, view.totals, editable],
+  );
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [focusedLine, setFocusedLine] = useState<string | undefined>();
+  const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | undefined>();
+  const [issuing, setIssuing] = useState(false);
+  const [notice, setNotice] = useState<string | undefined>();
+  const onWarnings = useCallback((w: string[]) => setWarnings((old) => (old.join() === w.join() ? old : w)), []);
+
+  const title =
+    doc.status === "issued"
+      ? `${doc.kind === "creditNote" ? "Credit note" : "Invoice"} ${doc.number}`
+      : doc.kind === "creditNote"
+        ? "Credit note (draft)"
+        : "Invoice (draft)";
+
+  return (
+    <div className="doc-screen">
+      <PageCanvas
+        documentId={documentId}
+        design={design}
+        data={data}
+        fieldMap={fields}
+        onWarnings={onWarnings}
+        toolbar={(zoom) => (
+          <DocToolbar
+            title={title}
+            doc={doc}
+            view={view}
+            zoom={zoom}
+            onBack={() => onNavigate("home")}
+            onIssue={() => setIssuing(true)}
+            onNavigate={onNavigate}
+            onNotice={setNotice}
+          />
+        )}
+        overlay={(layout) => (
+          <>
+            <PageEditor
+              documentId={documentId}
+              layout={layout}
+              fieldMap={fields}
+              currency={doc.currency}
+              language={doc.language}
+              editable={editable}
+              {...(focusRequest ? { focusRequest } : {})}
+              onLineFocus={setFocusedLine}
+            />
+            {editable ? (
+              <LineTools
+                documentId={documentId}
+                view={view}
+                layout={layout}
+                focusedLine={focusedLine}
+                onAdded={(lineId) => setFocusRequest({ id: `lines.${lineId}.title`, nonce: Date.now() })}
+              />
+            ) : null}
+          </>
+        )}
+      />
+      <aside className="doc-side" aria-label="Document details">
+        {notice ? (
+          <p className="side-notice" role="status">
+            {notice}
+          </p>
+        ) : null}
+        {warnings.length > 0 ? (
+          <section className="side-section side-warn" role="status">
+            <h2>Check the page</h2>
+            <ul>
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        <DetailsPanel doc={doc} editable={editable} />
+        <AnnexPanel documentId={documentId} annexes={doc.annexes} editable={editable} />
+        <PaymentsPanel view={view} />
+      </aside>
+      {issuing && doc.status === "draft" ? (
+        <IssueDialog
+          documentId={documentId}
+          businessId={doc.businessId}
+          numberingCode={undefined}
+          onClose={() => setIssuing(false)}
+          onIssued={(n) => setNotice(`Issued as ${n}. Its PDF is stored; it can no longer be changed.`)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DocToolbar({
+  title,
+  doc,
+  view,
+  zoom,
+  onBack,
+  onIssue,
+  onNavigate,
+  onNotice,
+}: {
+  title: string;
+  doc: Document;
+  view: DocumentView;
+  zoom: ZoomControls;
+  onBack: () => void;
+  onIssue: () => void;
+  onNavigate: (to: string) => void;
+  onNotice: (n: string) => void;
+}) {
+  const run = useCommand();
+  const history = useQuery({ type: "history" });
+  const engine = useEngine();
+  const renderer = useRenderClient();
+  const [exporting, setExporting] = useState(false);
+  const percent = Math.round(zoom.scale * 100);
+
+  const exportPdf = async () => {
+    setExporting(true);
+    try {
+      let bytes: Uint8Array;
+      let name: string;
+      if (doc.status === "issued" && view.issuedPdf) {
+        // The PDF that was issued — the very file that was sent.
+        const stored = await engine.readAsset(view.issuedPdf);
+        if (!stored) throw new Error("The issued PDF is not in this library");
+        bytes = stored.bytes;
+        name = `${doc.number}.pdf`;
+      } else {
+        const { data } = recordView(doc, view.totals, { mode: "print" });
+        bytes = await renderer.pdf(starterDesign(doc.designId), data);
+        name = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}.pdf`;
+      }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      onNotice(`The PDF could not be made: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <header className="doc-toolbar">
+      <button type="button" className="btn btn-quiet" onClick={onBack} aria-label="Back to documents">
+        ← Documents
+      </button>
+      <h1 className="doc-title">{title}</h1>
+      <div className="toolbar-group" role="group" aria-label="History">
+        <button type="button" className="btn btn-quiet" disabled={!history?.canUndo} onClick={() => void run({ type: "undo" })} title="Undo (Ctrl/Cmd+Z)">
+          Undo
+        </button>
+        <button type="button" className="btn btn-quiet" disabled={!history?.canRedo} onClick={() => void run({ type: "redo" })} title="Redo (Shift+Ctrl/Cmd+Z)">
+          Redo
+        </button>
+      </div>
+      <div className="toolbar-group" role="group" aria-label="Zoom">
+        <select
+          aria-label="Zoom"
+          value={zoom.zoom.mode === "scale" ? String(percent) : zoom.zoom.mode}
+          onChange={(e) => {
+            const v = e.target.value;
+            zoom.setZoom(v === "fitWidth" || v === "fitPage" ? { mode: v } : { mode: "scale", scale: Number(v) / 100 });
+          }}
+        >
+          <option value="fitWidth">Fit width ({zoom.zoom.mode === "fitWidth" ? `${percent}%` : "…"})</option>
+          <option value="fitPage">Fit page ({zoom.zoom.mode === "fitPage" ? `${percent}%` : "…"})</option>
+          {ZOOM_STEPS.map((s) => (
+            <option key={s} value={String(Math.round(s * 100))}>
+              {Math.round(s * 100)}%
+            </option>
+          ))}
+          {zoom.zoom.mode === "scale" && !ZOOM_STEPS.some((s) => Math.round(s * 100) === percent) ? (
+            <option value={String(percent)}>{percent}%</option>
+          ) : null}
+        </select>
+        {zoom.pages > 0 ? (
+          <span className="toolbar-meta" aria-live="polite">
+            Page {zoom.currentPage} of {zoom.pages}
+          </span>
+        ) : null}
+      </div>
+      <div className="toolbar-spacer" />
+      <button type="button" className="btn" disabled={exporting} onClick={() => void exportPdf()}>
+        {exporting ? "Making PDF…" : doc.status === "issued" ? "Download PDF" : "Preview PDF"}
+      </button>
+      {doc.status === "draft" ? (
+        <>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => void run({ type: "deleteDraft", id: doc.id }).then((r) => r.ok && onNavigate("home"))}
+          >
+            Delete draft
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onIssue}>
+            Issue…
+          </button>
+        </>
+      ) : doc.kind === "invoice" ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            void run({ type: "createCreditNote", invoiceId: doc.id, id: crypto.randomUUID() }).then(
+              (r) => r.ok && onNavigate(`doc/${String(r.value)}`),
+            )
+          }
+        >
+          Correct with a credit note
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="btn btn-quiet"
+        onClick={() => void run({ type: "duplicateDocument", id: doc.id, newId: crypto.randomUUID() }).then((r) => r.ok && onNavigate(`doc/${String(r.value)}`))}
+      >
+        Duplicate
+      </button>
+    </header>
+  );
+}
+
+function DetailsPanel({ doc, editable }: { doc: Document; editable: boolean }) {
+  const run = useCommand();
+  const library = useQuery({ type: "library" });
+  const set = (path: string[], value: unknown) =>
+    void run({ type: "editDocument", id: doc.id, edit: { op: "set", path, value: value as never } });
+  const clients = [...(library?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <section className="side-section" aria-labelledby="details-heading">
+      <h2 id="details-heading">Document</h2>
+      <label className="field">
+        <span>Client</span>
+        <select
+          disabled={!editable}
+          value={doc.buyer?.clientId ?? ""}
+          onChange={(e) => void run({ type: "editDocument", id: doc.id, edit: { op: "linkClient", clientId: e.target.value || null } })}
+        >
+          <option value="">{doc.buyer?.name ? `${doc.buyer.name} (not saved)` : "No client"}</option>
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name || "Unnamed client"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="field-row">
+        <label className="field">
+          <span>Currency</span>
+          <select disabled={!editable} value={doc.currency} onChange={(e) => set(["currency"], e.target.value as CurrencyCode)}>
+            {CURRENCY_CODES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Language</span>
+          <select disabled={!editable} value={doc.language} onChange={(e) => set(["language"], e.target.value)}>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+          </select>
+        </label>
+      </div>
+      <div className="field-row">
+        <label className="field">
+          <span>Design</span>
+          <select disabled={!editable} value={doc.designId} onChange={(e) => set(["designId"], e.target.value)}>
+            {STARTER_DESIGNS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Paper</span>
+          <select disabled={!editable} value={doc.paperSize} onChange={(e) => set(["paperSize"], e.target.value)}>
+            <option value="a4">A4</option>
+            <option value="letter">US Letter</option>
+          </select>
+        </label>
+      </div>
+      {editable ? <DiscountField doc={doc} /> : null}
+      {editable ? (
+        <label className="check">
+          <input type="checkbox" checked={doc.showTax === true} onChange={(e) => set(["showTax"], e.target.checked ? true : undefined)} />
+          <span>Always show the tax column</span>
+        </label>
+      ) : null}
+    </section>
+  );
+}
+
+function DiscountField({ doc }: { doc: Document }) {
+  const run = useCommand();
+  const kind = doc.discount?.kind ?? "none";
+  const set = (value: unknown) => void run({ type: "editDocument", id: doc.id, edit: { op: "set", path: ["discount"], value: value as never } });
+  return (
+    <div className="field-row">
+      <label className="field">
+        <span>Discount</span>
+        <select
+          value={kind}
+          onChange={(e) =>
+            set(e.target.value === "none" ? undefined : e.target.value === "percent" ? { kind: "percent", rate: "10" } : { kind: "fixed", amount: 0 })
+          }
+        >
+          <option value="none">None</option>
+          <option value="percent">Percentage</option>
+          <option value="fixed">Fixed amount</option>
+        </select>
+      </label>
+      {doc.discount ? <p className="field-hint">Edit its value on the page, in the totals.</p> : null}
+    </div>
+  );
+}
+
+function PaymentsPanel({ view }: { view: DocumentView }) {
+  const run = useCommand();
+  const doc = view.document;
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  if (doc.kind === "creditNote") return null;
+  const parsed = parseAmount(amount, doc.currency);
+  return (
+    <section className="side-section" aria-labelledby="payments-heading">
+      <h2 id="payments-heading">Payments</h2>
+      <p className="side-figures">
+        <span>Total {formatMoney(view.totals.total, doc.currency)}</span>
+        <span>Paid {formatMoney(view.totals.paid, doc.currency)}</span>
+        <strong>Due {formatMoney(view.totals.balanceDue, doc.currency)}</strong>
+      </p>
+      {view.payments.length > 0 ? (
+        <ul className="payment-list">
+          {view.payments.map((p) => (
+            <li key={p.id}>
+              <span>{formatDate(p.date, "en")}</span>
+              <span>{formatMoney(p.amount, doc.currency)}</span>
+              <button type="button" className="btn-icon" aria-label={`Delete the payment of ${formatMoney(p.amount, doc.currency)}`} onClick={() => void run({ type: "deletePayment", id: p.id })}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <form
+        className="field-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (parsed === undefined || parsed === 0) return;
+          void run({ type: "recordPayment", documentId: doc.id, amount: parsed, date, id: crypto.randomUUID() }).then((r) => r.ok && setAmount(""));
+        }}
+      >
+        <label className="field">
+          <span>Amount</span>
+          <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={amount !== "" && parsed === undefined} />
+        </label>
+        <label className="field">
+          <span>Date</span>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <button type="submit" className="btn" disabled={parsed === undefined || parsed === 0}>
+          Record
+        </button>
+      </form>
+    </section>
+  );
+}

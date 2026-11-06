@@ -1,6 +1,7 @@
 import { broadcastTransport, EngineClient } from "@inevoice/engine";
-import { EngineProvider, NextApp, RenderBench, RenderProvider } from "@inevoice/ui";
+import { AppShell, EngineProvider, RenderBench, RenderProvider } from "@inevoice/ui";
 import "@inevoice/ui/next.css";
+import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
 import { StorageError } from "../ui/StorageError";
 import { ENGINE_CHANNEL } from "./names";
@@ -62,7 +63,7 @@ export function NextRoot() {
   return (
     <EngineProvider client={client}>
       <RenderProvider createWorker={createRenderWorker}>
-        <NextApp />
+        <AppShell base="#/next" />
       </RenderProvider>
     </EngineProvider>
   );

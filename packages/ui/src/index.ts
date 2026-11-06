@@ -2,6 +2,7 @@
 // to the engine, through `EngineProvider`'s client.
 export { EngineProvider, ErrorReportContext, useCommand, useEngine, useQuery, useUndoShortcuts } from "./engine";
 export { ParsedInput, TextArea, TextInput } from "./fields";
-export { NextApp } from "./next/NextApp";
 export { RenderProvider, useRenderClient } from "./render";
 export { RenderBench } from "./next/RenderBench";
+export { AppShell, parseRoute, type Route } from "./app/AppShell";
+export { DocumentScreen } from "./page/DocumentScreen";

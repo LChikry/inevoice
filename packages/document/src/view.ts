@@ -60,6 +60,10 @@ export type FieldType =
   | "terms"
   | "unit"
   | "country"
+  /** A party's postal code and city, edited together; the value is the whole address. */
+  | "cityLine"
+  /** A line's VAT category and rate; the value is `{ category, rate }`. */
+  | "tax"
   | "custom";
 
 /** Where a field's value lives on the document, and what kind of value it is. */
@@ -239,8 +243,9 @@ export function recordView(
         push(field(`${base}.address.lines.0`, "", { path: [base, "address", "lines", 0], type: "text", value: "" }, ph("address")));
       }
       const cityLine = [p.address.postalCode, p.address.city].filter(Boolean).join(" ");
-      if (cityLine) push(field(`${base}.address.city`, cityLine, { path: [base, "address", "city"], type: "text", value: p.address.city ?? "", optional: true }));
-      else if (edit) push(field(`${base}.address.city`, "", { path: [base, "address", "city"], type: "text", value: "", optional: true }, ph("city")));
+      const cityTarget: FieldTarget = { path: [base, "address"], type: "cityLine", value: p.address };
+      if (cityLine) push(field(`${base}.address.city`, cityLine, cityTarget));
+      else if (edit) push(field(`${base}.address.city`, "", cityTarget, ph("city")));
       if (p.address.subdivision) push(field(`${base}.address.subdivision`, p.address.subdivision, { path: [base, "address", "subdivision"], type: "text", value: p.address.subdivision, optional: true }));
       push(
         field(
@@ -287,7 +292,7 @@ export function recordView(
       unit: lf("unit", unitLabel(line.unit, lang), "unit", line.unit, edit ? "—" : undefined),
       unitPrice: lf("unitPrice", formatAmount(line.unitPrice, currency), "money", line.unitPrice),
       // A 0 % line prints a dash, as v2 did: no tax, rather than a rate of nothing.
-      tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "percent", line.tax),
+      tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "tax", line.tax),
       amount: { text: formatMoney(totals.lines[i]?.amount ?? 0, currency) },
     };
     for (const c of document.columns) {

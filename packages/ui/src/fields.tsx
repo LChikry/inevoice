@@ -7,19 +7,27 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type TextareaHTM
  * engine that is not the echo of what this input sent (an undo, another
  * tab's edit) replaces what is shown.
  */
-function useEngineText(value: string, onChange: (next: string) => void) {
+function useEngineText(value: string, onChange: (next: string) => void, normalize: (typed: string) => string = (t) => t) {
   const [shown, setShown] = useState(value);
-  const sent = useRef<string | undefined>(undefined);
+  // What this input sent and has not yet seen come back, oldest first. Typing
+  // faster than the engine answers puts several here; each echo clears the
+  // ones up to it. An echo may be tidied (blank lines dropped): compared
+  // normalised, and what is typed stays as typed.
+  const pending = useRef<string[]>([]);
   useEffect(() => {
-    if (value === sent.current) return; // our own edit, coming back
-    sent.current = undefined;
+    const i = pending.current.findIndex((p) => normalize(p) === value);
+    if (i >= 0) {
+      pending.current.splice(0, i + 1);
+      return;
+    }
+    pending.current = [];
     setShown(value);
-  }, [value]);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   return {
     value: shown,
     change: (next: string) => {
       setShown(next);
-      sent.current = next;
+      pending.current.push(next);
       onChange(next);
     },
   };
@@ -28,20 +36,24 @@ function useEngineText(value: string, onChange: (next: string) => void) {
 type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & {
   value: string;
   onValue: (next: string) => void;
+  /** How the engine will store what is typed, so its echo is recognised. */
+  normalize?: (typed: string) => string;
 };
 
-export function TextInput({ value, onValue, ...rest }: TextProps) {
-  const t = useEngineText(value, onValue);
+export function TextInput({ value, onValue, normalize, ...rest }: TextProps) {
+  const t = useEngineText(value, onValue, normalize);
   return <input {...rest} value={t.value} onChange={(e) => t.change(e.target.value)} />;
 }
 
 type AreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & {
   value: string;
   onValue: (next: string) => void;
+  /** How the engine will store what is typed, so its echo is recognised. */
+  normalize?: (typed: string) => string;
 };
 
-export function TextArea({ value, onValue, ...rest }: AreaProps) {
-  const t = useEngineText(value, onValue);
+export function TextArea({ value, onValue, normalize, ...rest }: AreaProps) {
+  const t = useEngineText(value, onValue, normalize);
   return <textarea {...rest} value={t.value} onChange={(e) => t.change(e.target.value)} />;
 }
 

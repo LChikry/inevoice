@@ -53,7 +53,10 @@
   top-edge: "ascender",
   bottom-edge: "descender",
 )
-#set par(leading: 0.3em, spacing: 0.5em)
+// Leading is the gap between one line's descender and the next's ascender:
+// 0.15em makes Inter's lines 1.36em apart, which the Page view's inputs use
+// as their line height.
+#set par(leading: 0.15em, spacing: 0.5em)
 #set table.cell(breakable: false)
 
 // ── text styles ─────────────────────────────────────────────────────────────

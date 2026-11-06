@@ -53,6 +53,18 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   compareText: v3.compareText,
   compareOperations: v3.compareOperations,
   en16931Values: v3.en16931Values,
+  defaultSeries: v3.defaultSeries,
+  seriesFor: v3.seriesFor,
+  fiscalYearOf: v3.fiscalYearOf,
+  parseTemplate: v3.parseTemplate,
+  formatNumber: v3.formatNumber,
+  seriesProblem: v3.seriesProblem,
+  nextSequence: v3.nextSequence,
+  checkIssue: v3.checkIssue,
+  allocateNumber: v3.allocateNumber,
+  planIssue: v3.planIssue,
+  creditNoteDraft: v3.creditNoteDraft,
+  seriesReport: v3.seriesReport,
 };
 
 describe("no exported pure function throws, on any plain data (R3)", () => {

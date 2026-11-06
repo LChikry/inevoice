@@ -40,3 +40,7 @@ export * from "./issued/issued";
 export * from "./operations/hlc";
 export * from "./operations/operation";
 export * from "./record/en16931";
+export * from "./issuing/series";
+export * from "./issuing/issue";
+export * from "./issuing/creditNote";
+export * from "./issuing/report";

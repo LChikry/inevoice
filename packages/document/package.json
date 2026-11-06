@@ -1,0 +1,18 @@
+{
+  "name": "@inevoice/document",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@inevoice/core": "workspace:*",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
+    "@types/node": "^26.1.2"
+  }
+}

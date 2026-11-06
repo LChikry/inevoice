@@ -74,6 +74,8 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   label: v3.label,
   termsLabel: v3.termsLabel,
   annexLetter: v3.annexLetter,
+  unitLabel: v3.unitLabel,
+  countryName: v3.countryName,
 };
 
 describe("no exported pure function throws, on any plain data (R3)", () => {

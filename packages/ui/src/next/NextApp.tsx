@@ -1,4 +1,5 @@
 import {
+  formatAmount,
   formatDecimal,
   formatMoney,
   parseAmount,
@@ -273,7 +274,7 @@ function LineRow({
           inputMode="decimal"
           disabled={!editable}
           value={line.unitPrice}
-          format={(v) => formatMoney(v, currency).replace(/^[^\d-]+/, "")}
+          format={(v) => formatAmount(v, currency)}
           parse={(t) => parseAmount(t, currency)}
           onValue={(v) => set("unitPrice", v)}
         />

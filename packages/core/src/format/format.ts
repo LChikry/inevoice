@@ -2,6 +2,7 @@ import { currencyExponent, type CurrencyCode } from "../record/currency";
 import { toScaled, type Decimal } from "../record/decimal";
 import type { IsoDate, Language, Money } from "../record/scalars";
 import type { TermsPreset } from "../record/terms";
+import type { UnitCode } from "../record/units";
 
 /**
  * How v3 values read on a page and in a form, by the rules in `CONTEXT.md`:
@@ -24,7 +25,8 @@ function exponentOf(currency: unknown): number {
 export function formatAmount(amount: Money, currency: CurrencyCode): string {
   const e = exponentOf(currency);
   const n = typeof amount === "number" && Number.isFinite(amount) ? Math.trunc(amount) : 0;
-  const sign = n < 0 ? "-" : "";
+  // U+2212, the minus sign, as print sets it; parsing takes it and "-" alike.
+  const sign = n < 0 ? "\u2212" : "";
   const digits = Math.abs(n).toString().padStart(e + 1, "0");
   const int = e === 0 ? digits : digits.slice(0, -e);
   const frac = e === 0 ? "" : `.${digits.slice(-e)}`;
@@ -34,12 +36,12 @@ export function formatAmount(amount: Money, currency: CurrencyCode): string {
 /** The amount with its currency: `€1,234.56`, `MAD 1,234.56`, `-$5.00`. */
 export function formatMoney(amount: Money, currency: CurrencyCode): string {
   const plain = formatAmount(amount, currency);
-  const negative = plain.startsWith("-");
+  const negative = plain.startsWith("\u2212");
   const abs = negative ? plain.slice(1) : plain;
   const code = typeof currency === "string" ? currency : "";
   const symbol = Object.hasOwn(SYMBOLS, code) ? SYMBOLS[code] : undefined;
   const body = symbol ? `${symbol}${abs}` : `${code} ${abs}`;
-  return negative ? `-${body}` : body;
+  return negative ? `\u2212${body}` : body;
 }
 
 // Only symbols nobody misreads; every other currency prints its code.
@@ -53,7 +55,7 @@ const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", JPY: 
  */
 export function parseAmount(text: string, currency: CurrencyCode): Money | undefined {
   if (typeof text !== "string") return undefined;
-  let s = text.replace(/[\s  ]/g, "").replace(/^[^\d.,-]+/, "");
+  let s = text.replace(/[\s\u00a0\u202f]/g, "").replace(/\u2212/g, "-").replace(/^[^\d.,-]+/, "");
   const e = exponentOf(currency);
   const commas = (s.match(/,/g) ?? []).length;
   if (!s.includes(".") && commas === 1 && /,\d{1,3}$/.test(s) && !/,\d{3}$/.test(s)) {
@@ -76,7 +78,7 @@ export function formatDecimal(value: Decimal): string {
   const digits = (negative ? -units : units).toString().padStart(scale + 1, "0");
   const int = scale === 0 ? digits : digits.slice(0, -scale);
   const frac = scale === 0 ? "" : `.${digits.slice(-scale)}`;
-  return `${negative ? "-" : ""}${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac}`;
+  return `${negative ? "\u2212" : ""}${int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${frac}`;
 }
 
 /**
@@ -86,7 +88,7 @@ export function formatDecimal(value: Decimal): string {
  */
 export function parseDecimal(text: string, options: { signed?: boolean; maxScale?: number } = {}): Decimal | undefined {
   if (typeof text !== "string") return undefined;
-  let s = text.replace(/[\s  ]/g, "");
+  let s = text.replace(/[\s\u00a0\u202f]/g, "").replace(/\u2212/g, "-");
   const commas = (s.match(/,/g) ?? []).length;
   if (!s.includes(".") && commas === 1 && !/,\d{3}$/.test(s)) s = s.replace(",", ".");
   s = s.replace(/,(?=\d{3}(\D|$))/g, "");
@@ -220,4 +222,71 @@ export function annexLetter(index: number): string {
     n = Math.floor(n / 26) - 1;
   } while (n >= 0);
   return s;
+}
+
+/**
+ * A unit as a page prints it, per language: short and plain (`h`, `jour`).
+ * `C62` ("one", a plain count) prints nothing. Every curated unit has both
+ * languages (`format.test.ts` holds the list to `UNITS`).
+ */
+export const UNIT_LABELS: Record<UnitCode, { en: string; fr: string }> = {
+  C62: { en: "", fr: "" },
+  H87: { en: "pc", fr: "pce" },
+  EA: { en: "each", fr: "unité" },
+  PR: { en: "pair", fr: "paire" },
+  SET: { en: "set", fr: "lot" },
+  NAR: { en: "art.", fr: "art." },
+  LS: { en: "lump sum", fr: "forfait" },
+  E48: { en: "service", fr: "prestation" },
+  ACT: { en: "activity", fr: "activité" },
+  E51: { en: "job", fr: "travail" },
+  E54: { en: "trip", fr: "déplacement" },
+  D68: { en: "words", fr: "mots" },
+  ZP: { en: "page", fr: "page" },
+  SEC: { en: "s", fr: "s" },
+  MIN: { en: "min", fr: "min" },
+  HUR: { en: "h", fr: "h" },
+  LH: { en: "labour h", fr: "h de travail" },
+  DAY: { en: "day", fr: "jour" },
+  E49: { en: "working day", fr: "jour ouvré" },
+  WEE: { en: "week", fr: "semaine" },
+  MON: { en: "month", fr: "mois" },
+  QAN: { en: "quarter", fr: "trimestre" },
+  ANN: { en: "year", fr: "an" },
+  GRM: { en: "g", fr: "g" },
+  KGM: { en: "kg", fr: "kg" },
+  TNE: { en: "t", fr: "t" },
+  ONZ: { en: "oz", fr: "oz" },
+  LBR: { en: "lb", fr: "lb" },
+  MMT: { en: "mm", fr: "mm" },
+  CMT: { en: "cm", fr: "cm" },
+  MTR: { en: "m", fr: "m" },
+  KMT: { en: "km", fr: "km" },
+  INH: { en: "in", fr: "po" },
+  FOT: { en: "ft", fr: "pi" },
+  YRD: { en: "yd", fr: "vg" },
+  SMI: { en: "mi", fr: "mi" },
+  MTK: { en: "m²", fr: "m²" },
+  FTK: { en: "sq ft", fr: "pi²" },
+  MLT: { en: "ml", fr: "ml" },
+  LTR: { en: "l", fr: "l" },
+  MTQ: { en: "m³", fr: "m³" },
+  GLL: { en: "gal", fr: "gal" },
+  KWH: { en: "kWh", fr: "kWh" },
+  E34: { en: "GB", fr: "Go" },
+};
+
+export function unitLabel(unit: UnitCode, language: Language): string {
+  if (typeof unit !== "string" || !Object.hasOwn(UNIT_LABELS, unit)) return "";
+  return UNIT_LABELS[unit][language === "fr" ? "fr" : "en"];
+}
+
+/** A country's name in `language` (`FR` → `France` / `France`), or the code itself. */
+export function countryName(code: string, language: Language): string {
+  if (typeof code !== "string" || !/^[A-Z]{2}$/.test(code)) return "";
+  try {
+    return new Intl.DisplayNames([language === "fr" ? "fr" : "en"], { type: "region" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
 }

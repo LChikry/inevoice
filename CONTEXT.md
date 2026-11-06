@@ -328,10 +328,21 @@ Its amounts are positive: what is credited (PLAN decision 21).
 *In v3:* a document of kind `creditNote`, which must name the invoice it
 corrects (`creditFor`: its id, number and issue date).
 
-**Design** — how an invoice looks: a **theme** (fonts, colours, spacing) and a
-tree of **blocks** (text, field, table, image, shape, group, columns) bound to
-record fields. Replaces slots and variants. Starter designs ship as data, not
-code. *In v3:* only the design reference and snapshot; the model is P1's.
+**Design** — how an invoice looks: a **theme** (fonts, colours, sizes,
+density) and a tree of **blocks** (title, meta, party, items, totals,
+payment, notes, text, image, rule, spacer, group, columns) bound to the
+record. Replaces slots and variants. Starter designs ship as data
+(`classic`, `columns`). *In the code since P1* (`packages/document`); a
+design snapshot's `design` is one.
+
+**Record view** — a document as a page is laid out from it: every string
+formatted, every editable value a **field** with an id. In print mode an
+empty field is left out; in edit mode it shows as a muted **affordance**,
+on the editor's page only.
+
+**Field** — an editable value on a page, named by an id (`buyer.name`,
+`lines.<line id>.title`); the page reports where each landed (its box), and
+the field map says which part of the document it edits.
 
 **Page view** — the word-processor view: the invoice as real A4/Letter pages,
 edited in place, with the design fully visible.

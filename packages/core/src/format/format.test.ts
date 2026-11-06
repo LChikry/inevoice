@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { UNIT_CODES } from "../record/units";
 import {
+  UNIT_LABELS,
+  countryName,
+  unitLabel,
   annexLetter,
   formatAmount,
   formatDate,
@@ -12,12 +16,12 @@ import {
 describe("money", () => {
   it("formats minor units exactly, with the currency's digits", () => {
     expect(formatAmount(123456, "EUR")).toBe("1,234.56");
-    expect(formatAmount(-5, "EUR")).toBe("-0.05");
+    expect(formatAmount(-5, "EUR")).toBe("\u22120.05");
     expect(formatAmount(1234, "JPY")).toBe("1,234");
     expect(formatAmount(1234, "BHD")).toBe("1.234");
     expect(formatAmount(10 ** 15, "USD")).toBe("10,000,000,000,000.00");
     expect(formatMoney(123456, "EUR")).toBe("€1,234.56");
-    expect(formatMoney(-500, "USD")).toBe("-$5.00");
+    expect(formatMoney(-500, "USD")).toBe("\u2212$5.00");
     expect(formatMoney(100, "MAD")).toBe("MAD 1.00");
   });
 
@@ -33,6 +37,7 @@ describe("money", () => {
     expect(parseAmount("1,234", "EUR")).toBe(123400);
     expect(parseAmount("€ 45", "EUR")).toBe(4500);
     expect(parseAmount("-3", "EUR")).toBe(-300);
+    expect(parseAmount("\u22123.50", "EUR")).toBe(-350);
     expect(parseAmount("12.", "EUR")).toBeUndefined();
     expect(parseAmount("-", "EUR")).toBeUndefined();
     expect(parseAmount("1.234", "EUR")).toBeUndefined();
@@ -63,5 +68,20 @@ describe("dates and letters", () => {
 
   it("letters annexes by position", () => {
     expect([0, 1, 25, 26, 27].map(annexLetter)).toEqual(["A", "B", "Z", "AA", "AB"]);
+  });
+});
+
+describe("units and countries", () => {
+  it("labels every curated unit in both languages", () => {
+    expect(Object.keys(UNIT_LABELS).sort()).toEqual([...UNIT_CODES].sort());
+    expect(unitLabel("HUR", "fr")).toBe("h");
+    expect(unitLabel("DAY", "fr")).toBe("jour");
+    expect(unitLabel("C62", "en")).toBe("");
+  });
+
+  it("names countries in the document's language", () => {
+    expect(countryName("DE", "en")).toBe("Germany");
+    expect(countryName("DE", "fr")).toBe("Allemagne");
+    expect(countryName("nope", "en")).toBe("");
   });
 });

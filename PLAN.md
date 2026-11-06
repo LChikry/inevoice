@@ -70,7 +70,7 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | M4 | The engine: off the UI thread, op log, undo | M3 | done |
 | M5 | Portable package and backup | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
-| P1 | Design model → Typst, starter designs at parity | M1 | todo |
+| P1 | Design model → Typst, starter designs at parity | M1 | done |
 | P2 | Render module (Typst host) from the spike | P1 | todo |
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
@@ -1165,6 +1165,50 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-06 — P1, the design model and Typst.** `packages/document`:
+  the design as data (`Design`, version 1: a typed theme — bundled font
+  families, `#rrggbb` colours, sizes in ranges, density, radius — margins,
+  and a tree of blocks: title, meta, party, items, totals, payment, notes,
+  thank-you, footer text, annexes, text, image, rule, spacer, group,
+  columns); `parseDesign` (refuses `__proto__` keys); the record view
+  (`recordView`: every string formatted by core, every editable value a
+  field with an id, and the field map from id to document path and value
+  type; `print` leaves empty fields out, `edit` shows them as muted
+  affordances); one fixed Typst program (`typst/program.typ`) that reads
+  `/design.json` and `/data.json` and lays them out — no design and no user
+  text is ever Typst source (a test types `#panic`, `$x$` and `]#[` into a
+  title and a note); `typstFiles`; the starter designs `classic` and
+  `columns`; the LS-001 fixture in v3 terms; bundled OFL fonts (Inter,
+  Noto Sans, Noto Sans Arabic, in `packages/document/fonts/`). Every field
+  reports its box (page, position, width, text width, height, size,
+  weight, font, colour). Core gains unit labels in English and French
+  (M1's follow-up), country names, and prints a negative amount with U+2212
+  (parsing takes it and "-").
+  *Measured.* Both designs lay LS-001 out on 2 pages, as v2 does. The
+  pagination series, 0–40 lines in each design, every one checked (no row
+  lost or split, the header on page 1, no empty page): classic turns to 2
+  pages at 10 lines and 3 at 39; columns at 9 and 38. Native compiler, the
+  whole series of 82 renders: 0.9 s. Gate green: 46 test files, 714 tests.
+  *Compared with v2* (react-pdf PDFs of LS-001 in both presets, rendered
+  for this and looked at page by page beside the Typst ones): the same
+  layout — title and meta table (or sender and title), parties, items with
+  descriptions and citations, totals, footer at the page foot. Differences,
+  on purpose: the table header repeats on page 2; with an amount paid, the
+  totals read Total, Paid, then Balance due (v2 printed Balance due, then
+  Paid, and no Total); page numbers `1 / 2` at the foot; a draft's number
+  reads "Draft" (numbers come at issue); the parties print v3's structured
+  address, tax ids and contact, so page 1 holds 14 lines where v2's held
+  15; bank labels say "Account holder" and "BIC / SWIFT"; negative amounts
+  use the minus sign. Not on the page yet: the logo (DS3), notes in v2 (v3
+  adds them under the totals).
+  *Review.* Not independent. Found while comparing: rows were 6 pt shorter
+  than v2's (Typst's text box runs cap height to baseline; the program now
+  sets ascender to descender, which also gives the Page view exact line
+  metrics); the totals block sat left (its block had no width); the #/next
+  screen stripped the new minus sign from unit prices.
+  *Not verified.* The edit-mode affordances only in tests (the Page view,
+  PV1–PV2, shows them); right-to-left layout of a whole page; the web's
+  WASM compiler (P2).
 - **2026-11-06 — M4, the engine.** `packages/engine`: commands (one per
   intention, zod-validated where they enter), applied to the in-memory
   library at once and written with their operation in one changeset, each

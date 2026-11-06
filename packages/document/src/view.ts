@@ -1,0 +1,405 @@
+import {
+  TAX_ID_SCHEMES,
+  annexLetter,
+  countryName,
+  formatAmount,
+  formatDate,
+  formatDecimal,
+  formatMoney,
+  label,
+  showsTax,
+  termsLabel,
+  unitLabel,
+  type CurrencyCode,
+  type Document,
+  type DocumentTotals,
+  type Language,
+  type LabelKey,
+  type Line,
+  type PartySnapshot,
+} from "@inevoice/core/v3";
+
+/**
+ * The **record view**: a document as the Typst program reads it — every
+ * string already formatted (money, dates, labels), every editable value
+ * tagged with a field id. The program does layout only; it never computes a
+ * total or formats a number, so a page cannot disagree with the rest of the
+ * app. User text travels only in this JSON, never in Typst source, so a `#`
+ * or `*` typed in a title prints as itself.
+ *
+ * Two modes. `print` is the PDF: what is empty is left out. `edit` is the
+ * Page view: an empty optional field shows as a muted affordance ("Add a
+ * note") the user can click — on the editor's page only, never in a PDF.
+ *
+ * The view also returns the **field map**: for each field id, where its
+ * value lives on the document and what kind of value it is, so the Page
+ * view knows which edit a click on the page makes.
+ */
+
+export type ViewMode = "print" | "edit";
+
+/** A value on the page: its field id (for editing) and its text. `empty`: an affordance. */
+export interface Field {
+  id: string;
+  text: string;
+  empty?: true;
+}
+
+/** Text with no field: computed, or a fixed label. */
+export interface Plain {
+  text: string;
+}
+
+export type FieldType =
+  | "text"
+  | "multiline"
+  | "money"
+  | "quantity"
+  | "percent"
+  | "date"
+  | "terms"
+  | "unit"
+  | "country"
+  | "custom";
+
+/** Where a field's value lives on the document, and what kind of value it is. */
+export interface FieldTarget {
+  /** Path into the document; `{ id }` steps name a line by its id. */
+  path: Array<string | number | { id: string }>;
+  type: FieldType;
+  /** The value as stored (minor units, a decimal string, an ISO date…). */
+  value: unknown;
+  /** Removed rather than set to "" when cleared (an optional field). */
+  optional?: true;
+  /** For `custom`: the column's type. */
+  columnType?: string;
+  /** For a line field: the line's id. */
+  lineId?: string;
+}
+
+export type FieldMap = Record<string, FieldTarget>;
+
+export interface PartyView {
+  label: string;
+  name: Field;
+  lines: Field[];
+}
+
+export interface LineView {
+  id: string;
+  /** Every column's cell; the design picks which it shows. */
+  cells: Record<string, Field | Plain>;
+  description: Field | null;
+  cites: string[];
+}
+
+export interface PageData {
+  lang: Language;
+  mode: ViewMode;
+  kind: Document["kind"];
+  status: Document["status"];
+  label: Record<LabelKey, string>;
+  title: string;
+  meta: {
+    number: Field | Plain;
+    issueDate: Field;
+    dueDate: Field | null;
+    terms: Field | null;
+    credits: Plain | null;
+  };
+  seller: PartyView;
+  buyer: PartyView;
+  showTax: boolean;
+  /** Column headings and alignment, by column key. */
+  columns: Record<string, { label: string; align: "left" | "right" }>;
+  lines: LineView[];
+  /** Rows in order. `strong`: the amount to pay (or credited), set large under a rule; `muted`: paid. */
+  totals: Array<{ label: string; amount: string; field?: Field; strong?: true; muted?: true }>;
+  bank: Array<{ label: string; value: Field }>;
+  notes: Field | null;
+  thankYou: Field | null;
+  footerText: Field | null;
+  annexes: Array<{ letter: string; title: string }>;
+  /** The logo's path in the compiler's files, or none. */
+  logo: string | null;
+  paper: "a4" | "us-letter";
+}
+
+export interface ViewOptions {
+  mode: ViewMode;
+  /** Path of the business's logo in the compiler's files, if it has one. */
+  logo?: string;
+}
+
+const LABEL_KEYS: LabelKey[] = [
+  "invoice", "creditNote", "draft", "billTo", "from", "number", "creditNumber", "credits", "issueDate",
+  "dueDate", "terms", "item", "qty", "unit", "unitPrice", "taxPct", "amount", "subtotal", "discount", "tax",
+  "total", "totalCredited", "paid", "balanceDue", "paymentInfo", "accountHolder", "bank", "iban", "bic", "rib",
+  "accountNumber", "routingCode", "annexes", "annex", "notes", "thankYou", "page",
+];
+
+const PLACEHOLDERS: Record<string, { en: string; fr: string }> = {
+  name: { en: "Name", fr: "Nom" },
+  clientName: { en: "Client name", fr: "Nom du client" },
+  address: { en: "Address", fr: "Adresse" },
+  city: { en: "City", fr: "Ville" },
+  postalCode: { en: "Postal code", fr: "Code postal" },
+  country: { en: "Country", fr: "Pays" },
+  email: { en: "Email", fr: "E-mail" },
+  title: { en: "Item", fr: "Désignation" },
+  description: { en: "Description", fr: "Description" },
+  notes: { en: "Add a note", fr: "Ajouter une note" },
+  footerText: { en: "Add footer text", fr: "Ajouter un pied de page" },
+  dueDate: { en: "Add a due date", fr: "Ajouter une échéance" },
+  terms: { en: "Add terms", fr: "Ajouter des conditions" },
+  thankYou: { en: "Add a thank-you line", fr: "Ajouter un remerciement" },
+};
+
+/**
+ * The view of `document` with its `totals`, in `options.mode`. Pure and
+ * total: a schema-valid document always gives a view.
+ */
+export function recordView(
+  document: Document,
+  totals: DocumentTotals,
+  options: ViewOptions,
+): { data: PageData; fields: FieldMap } {
+  const lang = document.language;
+  const edit = options.mode === "edit" && document.status === "draft";
+  const currency = document.currency as CurrencyCode;
+  const fields: FieldMap = {};
+  const ph = (key: string) => PLACEHOLDERS[key]![lang];
+
+  /** A field for `value` at `path`, or — empty — an affordance in edit mode, else nothing. */
+  const field = (
+    id: string,
+    text: string,
+    target: FieldTarget,
+    placeholder?: string,
+  ): Field | null => {
+    if (text.trim() !== "") {
+      if (edit) fields[id] = target;
+      return { id, text };
+    }
+    if (!edit || placeholder === undefined) return null;
+    fields[id] = target;
+    return { id, text: placeholder, empty: true };
+  };
+  const must = (f: Field | null, id: string): Field => f ?? { id, text: "" };
+
+  const labels = Object.fromEntries(LABEL_KEYS.map((k) => [k, label(lang, k)])) as Record<LabelKey, string>;
+  const isCredit = document.kind === "creditNote";
+
+  const number: Field | Plain =
+    document.status === "issued" ? { text: document.number } : { text: labels.draft };
+  const meta: PageData["meta"] = {
+    number,
+    issueDate: must(
+      field("issueDate", formatDate(document.issueDate, lang), { path: ["issueDate"], type: "date", value: document.issueDate }),
+      "issueDate",
+    ),
+    dueDate: field(
+      "dueDate",
+      document.dueDate ? formatDate(document.dueDate, lang) : "",
+      { path: ["dueDate"], type: "date", value: document.dueDate ?? null, optional: true },
+      ph("dueDate"),
+    ),
+    terms: isCredit
+      ? null
+      : field(
+          "terms",
+          document.terms?.kind === "preset"
+            ? termsLabel(lang, document.terms.preset)
+            : document.terms?.kind === "custom"
+              ? document.terms.text
+              : "",
+          { path: ["terms"], type: "terms", value: document.terms ?? null, optional: true },
+          ph("terms"),
+        ),
+    credits:
+      document.kind === "creditNote"
+        ? { text: `${labels.credits} ${document.creditFor.number} (${formatDate(document.creditFor.issueDate, lang)})` }
+        : null,
+  };
+
+  const party = (key: "seller" | "buyer", p: PartySnapshot | undefined, heading: string): PartyView => {
+    const base = key;
+    const name = must(
+      field(`${base}.name`, p?.name ?? "", { path: p ? [base, "name"] : [base], type: "text", value: p?.name ?? "" }, ph(key === "buyer" ? "clientName" : "name")),
+      `${base}.name`,
+    );
+    const lines: Field[] = [];
+    const push = (f: Field | null) => f && lines.push(f);
+    if (p) {
+      if (p.displayName) push(field(`${base}.displayName`, p.displayName, { path: [base, "displayName"], type: "text", value: p.displayName, optional: true }));
+      p.address.lines.forEach((line, i) =>
+        push(field(`${base}.address.lines.${i}`, line, { path: [base, "address", "lines", i], type: "text", value: line })),
+      );
+      if (p.address.lines.length === 0 && edit) {
+        push(field(`${base}.address.lines.0`, "", { path: [base, "address", "lines", 0], type: "text", value: "" }, ph("address")));
+      }
+      const cityLine = [p.address.postalCode, p.address.city].filter(Boolean).join(" ");
+      if (cityLine) push(field(`${base}.address.city`, cityLine, { path: [base, "address", "city"], type: "text", value: p.address.city ?? "", optional: true }));
+      else if (edit) push(field(`${base}.address.city`, "", { path: [base, "address", "city"], type: "text", value: "", optional: true }, ph("city")));
+      if (p.address.subdivision) push(field(`${base}.address.subdivision`, p.address.subdivision, { path: [base, "address", "subdivision"], type: "text", value: p.address.subdivision, optional: true }));
+      push(
+        field(
+          `${base}.address.country`,
+          p.address.country ? countryName(p.address.country, lang) : "",
+          { path: [base, "address", "country"], type: "country", value: p.address.country ?? null, optional: true },
+          ph("country"),
+        ),
+      );
+      p.taxIds.forEach((t, i) => {
+        const name = t.scheme === "other" ? t.label : TAX_ID_SCHEMES[t.scheme].label;
+        push(field(`${base}.taxIds.${i}`, t.value ? `${name} ${t.value}` : "", { path: [base, "taxIds", i, "value"], type: "text", value: t.value }));
+      });
+      const c = p.contact;
+      if (c?.name) push(field(`${base}.contact.name`, c.name, { path: [base, "contact", "name"], type: "text", value: c.name, optional: true }));
+      push(field(`${base}.contact.email`, c?.email ?? "", { path: [base, "contact", "email"], type: "text", value: c?.email ?? "", optional: true }, c ? ph("email") : undefined));
+      if (c?.phone) push(field(`${base}.contact.phone`, c.phone, { path: [base, "contact", "phone"], type: "text", value: c.phone, optional: true }));
+      if (p.website) push(field(`${base}.website`, p.website, { path: [base, "website"], type: "text", value: p.website, optional: true }));
+    }
+    return { label: heading, name, lines };
+  };
+
+  const showTax = showsTax(document, totals);
+  const columns: PageData["columns"] = {
+    item: { label: labels.item, align: "left" },
+    qty: { label: labels.qty, align: "right" },
+    unit: { label: labels.unit, align: "left" },
+    unitPrice: { label: labels.unitPrice, align: "right" },
+    tax: { label: labels.taxPct, align: "right" },
+    amount: { label: labels.amount, align: "right" },
+  };
+  for (const c of document.columns) {
+    columns[`custom:${c.id}`] = { label: c.name, align: c.type === "text" || c.type === "date" ? "left" : "right" };
+  }
+
+  const letters = new Map(document.annexes.map((a, i) => [a.id, annexLetter(i)]));
+  const lines: LineView[] = document.lines.map((line: Line, i) => {
+    const at = (key: string) => ["lines", { id: line.id }, key];
+    const lf = (key: string, text: string, type: FieldType, value: unknown, placeholder?: string): Field | Plain =>
+      field(`lines.${line.id}.${key}`, text, { path: at(key), type, value, lineId: line.id }, placeholder) ?? { text: "" };
+    const cells: Record<string, Field | Plain> = {
+      item: lf("title", line.title, "text", line.title, ph("title")),
+      qty: lf("quantity", formatDecimal(line.quantity), "quantity", line.quantity),
+      unit: lf("unit", unitLabel(line.unit, lang), "unit", line.unit, edit ? "—" : undefined),
+      unitPrice: lf("unitPrice", formatAmount(line.unitPrice, currency), "money", line.unitPrice),
+      // A 0 % line prints a dash, as v2 did: no tax, rather than a rate of nothing.
+      tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "percent", line.tax),
+      amount: { text: formatMoney(totals.lines[i]?.amount ?? 0, currency) },
+    };
+    for (const c of document.columns) {
+      const v = line.custom[c.id];
+      const text =
+        v === undefined
+          ? ""
+          : c.type === "money" && typeof v === "number"
+            ? formatAmount(v, currency)
+            : c.type === "date" && typeof v === "string"
+              ? formatDate(v, lang)
+              : c.type === "duration" && typeof v === "number"
+                ? `${Math.floor(v / 3600)}:${String(Math.floor((v % 3600) / 60)).padStart(2, "0")}`
+                : c.type === "percent" && typeof v === "string"
+                  ? `${formatDecimal(v)}%`
+                  : c.type === "number" && typeof v === "string"
+                    ? formatDecimal(v)
+                    : String(v);
+      const key = `custom:${c.id}`;
+      const id = `lines.${line.id}.custom.${c.id}`;
+      cells[key] =
+        field(id, text, { path: ["lines", { id: line.id }, "custom", c.id], type: "custom", value: v ?? null, columnType: c.type, optional: true, lineId: line.id }, edit ? "—" : undefined) ??
+        { text: "" };
+    }
+    const description = field(
+      `lines.${line.id}.description`,
+      line.description ?? "",
+      { path: at("description"), type: "multiline", value: line.description ?? "", optional: true, lineId: line.id },
+    );
+    return {
+      id: line.id,
+      cells,
+      description,
+      cites: line.citations.map((c) => letters.get(c) ?? "?"),
+    };
+  });
+
+  const money = (m: number) => formatMoney(m, currency);
+  const rows: PageData["totals"] = [{ label: labels.subtotal, amount: money(totals.subtotal) }];
+  if (document.discount) {
+    if (document.discount.kind === "percent") {
+      const f = field("discount.rate", `${formatDecimal(document.discount.rate)}%`, { path: ["discount", "rate"], type: "percent", value: document.discount.rate });
+      rows.push({
+        label: `${labels.discount} (${formatDecimal(document.discount.rate)}%)`,
+        amount: money(-totals.discountAmount),
+        ...(f ? { field: f } : {}),
+      });
+    } else {
+      const f = field("discount.amount", formatAmount(document.discount.amount, currency), { path: ["discount", "amount"], type: "money", value: document.discount.amount });
+      rows.push({ label: labels.discount, amount: money(-totals.discountAmount), ...(f ? { field: f } : {}) });
+    }
+  }
+  if (showTax) rows.push({ label: labels.tax, amount: money(totals.taxAmount) });
+  // The amount to pay is the one set large. With nothing paid it is the
+  // total, so no separate Total row repeats it (v2's totals/A); with a
+  // payment, the total and what was paid come first.
+  if (isCredit) {
+    rows.push({ label: labels.totalCredited, amount: money(totals.total), strong: true });
+  } else {
+    if (totals.paid !== 0) {
+      rows.push({ label: labels.total, amount: money(totals.total) });
+      rows.push({ label: labels.paid, amount: money(-totals.paid), muted: true });
+    }
+    rows.push({ label: labels.balanceDue, amount: money(totals.balanceDue), strong: true });
+  }
+
+  const bank: PageData["bank"] = [];
+  const acc = document.paymentAccount;
+  if (acc) {
+    const add = (key: "holder" | "bankName" | "iban" | "bic" | "rib" | "accountNumber" | "routingCode", l: LabelKey) => {
+      const v = acc[key];
+      if (v === undefined || v === "") return;
+      const target: FieldTarget = { path: ["paymentAccount", key], type: "text", value: v };
+      if (key !== "holder") target.optional = true;
+      const f = field(`paymentAccount.${key}`, v, target);
+      if (f) bank.push({ label: labels[l], value: f });
+    };
+    add("holder", "accountHolder");
+    add("bankName", "bank");
+    add("iban", "iban");
+    add("bic", "bic");
+    add("rib", "rib");
+    add("accountNumber", "accountNumber");
+    add("routingCode", "routingCode");
+  }
+
+  const thankYou =
+    document.thankYou === undefined
+      ? field("thankYou", labels.thankYou, { path: ["thankYou"], type: "text", value: labels.thankYou })
+      : field("thankYou", document.thankYou, { path: ["thankYou"], type: "text", value: document.thankYou }, ph("thankYou"));
+
+  const data: PageData = {
+    lang,
+    mode: edit ? "edit" : "print",
+    kind: document.kind,
+    status: document.status,
+    label: labels,
+    title: isCredit ? labels.creditNote : labels.invoice,
+    meta,
+    seller: party("seller", document.seller, labels.from),
+    buyer: party("buyer", document.buyer, labels.billTo),
+    showTax,
+    columns,
+    lines,
+    totals: rows,
+    bank,
+    notes: field("notes", document.notes ?? "", { path: ["notes"], type: "multiline", value: document.notes ?? "", optional: true }, ph("notes")),
+    thankYou,
+    footerText: field("footerText", document.footerText ?? "", { path: ["footerText"], type: "multiline", value: document.footerText ?? "", optional: true }, ph("footerText")),
+    annexes: document.annexes.map((a, i) => ({ letter: annexLetter(i), title: a.title })),
+    logo: options.logo ?? null,
+    paper: document.paperSize === "letter" ? "us-letter" : "a4",
+  };
+  return { data, fields };
+}

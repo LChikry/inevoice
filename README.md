@@ -57,6 +57,8 @@ packages/storage     StorageAdapter port + Dexie / in-memory adapters,
 packages/engine      the v3 engine (M4): commands, op log, undo, subscriptions,
                      issuing; the view↔engine protocol and EngineClient
 packages/ui          the v3 app's views (React), talking only to the engine
+packages/document    the design model, the record view, the Typst program,
+                     starter designs, bundled OFL fonts (fonts/)
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
 packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
 apps/web             the application
@@ -192,6 +194,24 @@ uses it, and the production bundle does not contain it.
 26. **A commit tells subscribers before it writes**, so a subscriber must
     never be able to stop the write: `notify` catches and rethrows on its
     own task.
+
+### The design and Typst (`packages/document`)
+
+27. **Nothing user-typed or design-supplied is ever Typst source.** The
+    program `typst/program.typ` is fixed; designs and record views reach it
+    as JSON (`/design.json`, `/data.json`). Splicing any string into the
+    source would let a title run Typst code.
+28. **The record view formats; the program only lays out.** Money, dates,
+    labels and totals are computed in TypeScript (core), so a page cannot
+    disagree with the rest of the app. A `calc` or a number format in the
+    program is a second truth.
+29. **Starter design ids, bundled font family names and every value a
+    design can hold are stored** (documents name designs; issued records
+    freeze them): append, never rename or remove — or bump
+    `DESIGN_VERSION` and read the older shape.
+30. **Text boxes run ascender to descender** (`top-edge`, `bottom-edge` in
+    the program). The Page view lays inputs over field boxes; with Typst's
+    default edges they would be cap-height tall.
 
 ### The database's name
 

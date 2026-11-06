@@ -57,6 +57,8 @@ packages/storage     StorageAdapter port + Dexie / in-memory adapters,
 packages/engine      the v3 engine (M4): commands, op log, undo, subscriptions,
                      issuing; the view↔engine protocol and EngineClient
 packages/ui          the v3 app's views (React), talking only to the engine
+packages/render      the render module: typst.ts (WASM) host, its worker,
+                     RenderClient (latest-only, worker recycling), SVG patching
 packages/document    the design model, the record view, the Typst program,
                      starter designs, bundled OFL fonts (fonts/)
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
@@ -212,6 +214,20 @@ uses it, and the production bundle does not contain it.
 30. **Text boxes run ascender to descender** (`top-edge`, `bottom-edge` in
     the program). The Page view lays inputs over field boxes; with Typst's
     default edges they would be cap-height tall.
+
+### The render module (`packages/render`)
+
+31. **Every render of a session goes through `renderSvgDiff`, and the page
+    loads `@inevoice/render/base.css`.** Starting from `renderSvg` drops
+    glyphs first used later ("rig" printed "ri"); without the stylesheet the
+    selection layer prints over the glyphs. A whole SVG comes only from a
+    fresh session (`full`, another document, a new worker).
+32. **The render worker is disposable.** typst.ts never frees Typst's memo
+    caches, so `RenderClient` replaces the worker when its WASM memory
+    passes the limits; nothing may live only in the worker.
+33. **Per-row and per-field Typst functions capture only small values.** A
+    closure is memoised with its captures; one capturing `data` hashes the
+    whole document per call and misses the cache on every edit.
 
 ### The database's name
 

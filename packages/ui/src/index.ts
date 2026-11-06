@@ -3,3 +3,5 @@
 export { EngineProvider, ErrorReportContext, useCommand, useEngine, useQuery, useUndoShortcuts } from "./engine";
 export { ParsedInput, TextArea, TextInput } from "./fields";
 export { NextApp } from "./next/NextApp";
+export { RenderProvider, useRenderClient } from "./render";
+export { RenderBench } from "./next/RenderBench";

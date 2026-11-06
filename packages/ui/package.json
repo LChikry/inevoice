@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",
+    "@inevoice/document": "workspace:*",
     "@inevoice/engine": "workspace:*",
+    "@inevoice/render": "workspace:*",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

@@ -1,3 +1,4 @@
+/// <reference path="./typst.d.ts" />
 import type { Design } from "./design";
 import program from "./typst/program.typ?raw";
 import type { PageData } from "./view";

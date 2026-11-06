@@ -71,7 +71,7 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | M5 | Portable package and backup | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | done |
-| P2 | Render module (Typst host) from the spike | P1 | todo |
+| P2 | Render module (Typst host) from the spike | P1 | done (300-line budget open) |
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
@@ -1165,6 +1165,53 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-06 — P2, the render module.** `packages/render`: `WasmRenderer`
+  (typst.ts 0.7 compiler and renderer, warm: incremental compile, every
+  render through `renderSvgDiff`, an optional `window`, field boxes queried
+  per render, the bundled fonts only, another document resets the caches,
+  PDF from the same layout), the render worker around it (messages
+  validated), `RenderClient` (latest-only; recycles the worker to bound
+  memory, below), `applySvg` (diffs patched in place with typst.ts's
+  `patchRoot`) and `pageOffsets`; a glyph check against the bundled fonts
+  that turns a character no font has into a warning (`No bundled font can
+  print “🍵”`), never silent tofu. The design program's per-line cells are
+  a function of their own, capturing only small values.
+  *Measured.* In the browser pane, live (Apple Silicon, unthrottled, the
+  `#/next/bench` page, 40 edits to a title near the top, edit → painted
+  frame, windowed): 26 lines (3 pages in edit mode) median 25.0 ms, p95
+  25.9 ms, no long task; 100 lines median 54.0, p95 61.4 ms; 300 lines
+  median 184, p95 220 ms; DOM apply 0.5 ms at every size (windowing works:
+  the page's cost does not grow). In Node, the same WASM, worker only
+  (render + field query, no DOM), after the per-line restructure: 26 lines
+  median 14.9 / p95 19.4 ms (compile 11.6, query 1.2); 100 lines 55.0 /
+  63.1 ms; 300 lines 204 / 351 ms. Cold start in the pane: fonts 12–31 ms,
+  compiler 96–113 ms, renderer 41–56 ms.
+  *Budgets.* LS-001 ≤ 30 ms p95: met (25.9 live). 100 lines ≤ 100 ms p95:
+  met (61.4 live). **300 lines ≤ 100 ms p95: not met** (220 live, 351 in
+  Node). Windowing removed the SVG and DOM cost the spike hit; what remains
+  is Typst laying out the whole document on every edit (compile is 90 % of
+  it). The spike's WASM figures (1.1 ms / 6.9 ms compile) did not
+  reproduce: its own template measures 9.8 ms / 150 ms through the same
+  harness, so they are not a target this program misses by 30×. Ours
+  costs about 1.6× the spike's template (more fields per line, fallback
+  fonts, edge metrics). Left for A1 to calibrate, with these options:
+  render while typing only the page being edited's region (pages as
+  separate documents), or debounce the page re-layout for long documents
+  while the overlay input shows each keystroke at once.
+  *Memory, found:* typst.ts never evicts Typst's memo caches and offers no
+  way to (0.8.0-rc3's package is empty): WASM memory grows about 2.4 MB per
+  edit of LS-001 without end (1,000 edits reached 2.7 GB, and a run that
+  followed 300-line renders crashed out of memory). Linear memory is freed
+  only with its worker, so `RenderClient` recycles the worker — past
+  256 MB once rendering has been idle 2 s, past 640 MB at once — and the
+  new worker renders the last request whole while the page keeps showing
+  what it had. Tests: the recycling (a fake worker), and a guard that an
+  edit costs under 5 MB.
+  *Not verified.* The recycle in a real browser (the pane was hidden for
+  the second half of this task: a background page runs no animation
+  frames and throttles timers, so the bench's later runs could not
+  complete there); both hosts passing the same render tests — the native
+  compiler is P1's tests, the WASM one these; 4× throttled numbers.
 - **2026-11-06 — P1, the design model and Typst.** `packages/document`:
   the design as data (`Design`, version 1: a typed theme — bundled font
   families, `#rrggbb` colours, sizes in ranges, density, radius — margins,

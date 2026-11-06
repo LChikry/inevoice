@@ -20,12 +20,18 @@ importers:
       '@inevoice/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@inevoice/document':
+        specifier: workspace:*
+        version: link:../../packages/document
       '@inevoice/engine':
         specifier: workspace:*
         version: link:../../packages/engine
       '@inevoice/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
+      '@inevoice/render':
+        specifier: workspace:*
+        version: link:../../packages/render
       '@inevoice/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -146,6 +152,37 @@ importers:
         specifier: 6.1.200
         version: 6.1.200
 
+  packages/render:
+    dependencies:
+      '@inevoice/core':
+        specifier: workspace:*
+        version: link:../core
+      '@inevoice/document':
+        specifier: workspace:*
+        version: link:../document
+      '@myriaddreamin/typst-ts-renderer':
+        specifier: 0.7.0
+        version: 0.7.0
+      '@myriaddreamin/typst-ts-web-compiler':
+        specifier: 0.7.0
+        version: 0.7.0
+      '@myriaddreamin/typst.ts':
+        specifier: 0.7.0
+        version: 0.7.0(@myriaddreamin/typst-ts-renderer@0.7.0)(@myriaddreamin/typst-ts-web-compiler@0.7.0)
+      '@pdf-lib/fontkit':
+        specifier: 1.1.1
+        version: 1.1.1
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@myriaddreamin/typst-ts-node-compiler':
+        specifier: 0.7.0
+        version: 0.7.0
+      '@types/node':
+        specifier: ^26.1.2
+        version: 26.1.2
+
   packages/storage:
     dependencies:
       '@inevoice/core':
@@ -183,9 +220,15 @@ importers:
       '@inevoice/core':
         specifier: workspace:*
         version: link:../core
+      '@inevoice/document':
+        specifier: workspace:*
+        version: link:../document
       '@inevoice/engine':
         specifier: workspace:*
         version: link:../engine
+      '@inevoice/render':
+        specifier: workspace:*
+        version: link:../render
       react:
         specifier: 19.2.8
         version: 19.2.8

@@ -1,5 +1,5 @@
 import { broadcastTransport, EngineClient } from "@inevoice/engine";
-import { EngineProvider, NextApp } from "@inevoice/ui";
+import { EngineProvider, NextApp, RenderBench, RenderProvider } from "@inevoice/ui";
 import "@inevoice/ui/next.css";
 import { useEffect, useState } from "react";
 import { StorageError } from "../ui/StorageError";
@@ -48,11 +48,22 @@ export function NextRoot() {
     };
   }, [client]);
 
+  const createRenderWorker = () =>
+    new Worker(new URL("./render.worker.ts", import.meta.url), { type: "module", name: "inevoice-render" });
+  if (location.hash.startsWith("#/next/bench")) {
+    return (
+      <RenderProvider createWorker={createRenderWorker}>
+        <RenderBench />
+      </RenderProvider>
+    );
+  }
   if (failure) return <StorageError details={failure} />;
   if (!connected) return <div className="loading">Loading…</div>;
   return (
     <EngineProvider client={client}>
-      <NextApp />
+      <RenderProvider createWorker={createRenderWorker}>
+        <NextApp />
+      </RenderProvider>
     </EngineProvider>
   );
 }

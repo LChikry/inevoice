@@ -260,3 +260,36 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* The render benchmark (P2), #/next/bench. */
+.bench {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  font: 13px/1.45 Inter, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  background: #e9e9e6;
+}
+.bench-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 16px;
+  background: #fff;
+  border-bottom: 1px solid #ddd;
+}
+.bench-results {
+  margin: 0;
+  padding: 6px 16px 6px 36px;
+  background: #fff;
+  font-size: 12px;
+}
+.bench-scroll {
+  flex: 1;
+  overflow: auto;
+}
+.bench-pages {
+  width: max-content;
+  margin: 24px auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}

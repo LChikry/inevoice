@@ -11,8 +11,10 @@
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",
+    "@inevoice/document": "workspace:*",
     "@inevoice/engine": "workspace:*",
     "@inevoice/pdf": "workspace:*",
+    "@inevoice/render": "workspace:*",
     "@inevoice/storage": "workspace:*",
     "@inevoice/templates": "workspace:*",
     "@inevoice/ui": "workspace:*",

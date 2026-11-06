@@ -18,6 +18,12 @@
 }
 #let hair = 0.5pt + color-of("rule")
 #let editing = data.mode == "edit"
+// Small slices of the data, for the functions called per row and per field.
+// A closure is memoised with what it captures: one that captured `data`
+// would hash the whole document on every call and miss the cache whenever
+// anything changed — every row re-laid out on every keystroke.
+#let labels = data.label
+#let colinfo = data.columns
 
 #set document(title: data.title + " " + data.meta.number.text)
 #set page(
@@ -183,10 +189,34 @@
   if key == "item" { 1fr } else if key == "qty" { 56pt } else if key == "unit" { 56pt } else if key == "unitPrice" { 86pt } else if key == "tax" { 56pt } else if key == "amount" { 91pt } else { 76pt }
 }
 
-#let items-block(b) = {
-  let keys = b.columns.filter(k => k in data.columns and (k != "tax" or data.showTax))
+// One line's cells. Takes only what it shows, so an unchanged line is laid
+// out from the cache.
+#let item-cells(line, keys, descriptions, colinfo) = keys.map(k => {
+  let cell = line.cells.at(k)
+  let a = if colinfo.at(k).align == "right" { right } else { left }
+  if k == "item" {
+    stack(
+      spacing: 3pt,
+      stack(
+        dir: ltr,
+        spacing: 2pt,
+        field(cell, style: (weight: 500)),
+        ..if line.cites.len() > 0 {
+          (text(size: size-of("micro"), fill: color-of("muted"), baseline: -3pt, line.cites.map(c => "[" + c + "]").join(" ")),)
+        },
+      ),
+      ..if descriptions and line.description != none { (field(line.description, style: (size: "small", color: "muted")),) },
+    )
+  } else {
+    field(cell, align: a)
+  }
+})
+
+#let items-block(b, lines, colinfo, show-tax) = {
+  let keys = b.columns.filter(k => k in colinfo and (k != "tax" or show-tax))
   let style = b.style
   let header-fill = if style == "boxed" { color-of("fill") } else { none }
+  let aligns = keys.map(k => if colinfo.at(k).align == "right" { right } else { left })
   table(
     columns: keys.map(column-width),
     // Gaps are left padding, not column-gutter: a gutter would break the rules.
@@ -197,31 +227,9 @@
     ),
     fill: (x, y) => if y == 0 { header-fill } else if style == "zebra" and calc.even(y) { color-of("fill") } else { none },
     stroke: (x, y) => if style == "zebra" { none } else { (bottom: hair, top: if y == 0 { hair }) },
-    align: (x, y) => if data.columns.at(keys.at(x)).align == "right" { right } else { left },
-    table.header(..keys.map(k => micro(data.columns.at(k).label))),
-    ..data
-      .lines
-      .map(line => keys.map(k => {
-        let cell = line.cells.at(k)
-        let a = if data.columns.at(k).align == "right" { right } else { left }
-        if k == "item" {
-          stack(
-            spacing: 3pt,
-            stack(
-              dir: ltr,
-              spacing: 2pt,
-              field(cell, style: (weight: 500)),
-              ..if line.cites.len() > 0 {
-                (text(size: size-of("micro"), fill: color-of("muted"), baseline: -3pt, line.cites.map(c => "[" + c + "]").join(" ")),)
-              },
-            ),
-            ..if b.descriptions and line.description != none { (field(line.description, style: (size: "small", color: "muted")),) },
-          )
-        } else {
-          field(cell, align: a)
-        }
-      }))
-      .flatten(),
+    align: (x, y) => aligns.at(x),
+    table.header(..keys.map(k => micro(colinfo.at(k).label))),
+    ..lines.map(line => item-cells(line, keys, b.descriptions, colinfo)).flatten(),
   )
 }
 
@@ -292,7 +300,7 @@
   } else if k == "party" {
     party-block(b)
   } else if k == "items" {
-    items-block(b)
+    items-block(b, data.lines, colinfo, data.showTax)
   } else if k == "totals" {
     totals-block(b)
   } else if k == "payment" {

@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { CLASSIC } from "@inevoice/document";
+import { RenderClient, type WorkerLike } from "./client";
+import type { FromRender, ToRender } from "./protocol";
+
+/** A worker that answers each render after `answer` is called, reporting `memory` MB. */
+class FakeWorker implements WorkerLike {
+  onmessage: ((e: MessageEvent<FromRender>) => void) | null = null;
+  onerror: ((e: ErrorEvent) => void) | null = null;
+  readonly sent: ToRender[] = [];
+  terminated = false;
+  memory = 50;
+  postMessage(message: unknown): void {
+    const m = message as ToRender;
+    this.sent.push(m);
+    if (m.type === "init") queueMicrotask(() => this.emit({ type: "ready", timings: {} }));
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+  renders(): Array<Extract<ToRender, { type: "render" }>> {
+    return this.sent.filter((m): m is Extract<ToRender, { type: "render" }> => m.type === "render");
+  }
+  answer(seq: number): void {
+    this.emit({
+      type: "rendered",
+      seq,
+      svg: "<svg/>",
+      diff: true,
+      fields: [],
+      pages: [],
+      warnings: [],
+      timings: { compile: 1, load: 0, svg: 0, query: 0, artifactBytes: 0, wasmMB: this.memory },
+    });
+  }
+  emit(m: FromRender): void {
+    this.onmessage?.({ data: m } as MessageEvent<FromRender>);
+  }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const req = (title: string) => ({ docKey: "d", design: CLASSIC, data: { title } as never, window: null });
+
+describe("RenderClient", () => {
+  it("renders only the newest request once the one in flight returns", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });
+    await client.ready;
+    client.render(req("a"));
+    client.render(req("b"));
+    client.render(req("c"));
+    await tick();
+    const w = workers[0]!;
+    expect(w.renders().map((r) => JSON.parse(r.data).title)).toEqual(["a"]);
+    w.answer(w.renders()[0]!.seq);
+    await tick();
+    expect(w.renders().map((r) => JSON.parse(r.data).title)).toEqual(["a", "c"]);
+  });
+
+  it("starts a fresh worker past the hard memory limit, and renders whole on it", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [], hardLimitMB: 100 });
+    await client.ready;
+    client.render(req("a"));
+    await tick();
+    workers[0]!.memory = 150;
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    await tick();
+    expect(workers[0]!.terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.sent[0]!.type).toBe("init");
+    expect(workers[1]!.renders()).toEqual([expect.objectContaining({ full: true })]);
+  });
+
+  it("past the soft limit, waits for the page to be idle before recycling", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), {
+      fonts: [],
+      softLimitMB: 100,
+      idleMs: 20,
+    });
+    await client.ready;
+    client.render(req("a"));
+    await tick();
+    workers[0]!.memory = 150;
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    await tick();
+    expect(workers).toHaveLength(1); // not while the user may still be typing
+    await new Promise((r) => setTimeout(r, 40));
+    expect(workers).toHaveLength(2);
+    await tick();
+    expect(workers[1]!.renders()).toEqual([expect.objectContaining({ full: true })]);
+  });
+});

@@ -1,0 +1,14 @@
+// The render module (PLAN task P2): Typst behind a small interface. On the
+// web, a worker (`./worker.ts`, started by the app) runs typst.ts; the page
+// talks to it through `RenderClient` and patches SVG diffs in place.
+export {
+  applySvg,
+  pageOffsets,
+  RenderClient,
+  type RenderClientOptions,
+  type Rendered,
+  type RenderRequest,
+  type WorkerLike,
+} from "./client";
+export { BUNDLED_FONT_URLS } from "./fonts";
+export type { FieldBox, PageSize, Rect, RenderTimings } from "./protocol";

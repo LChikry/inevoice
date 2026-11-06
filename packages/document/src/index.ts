@@ -29,3 +29,4 @@ export {
   type ViewOptions,
 } from "./view";
 export { MAIN, TYPST_PROGRAM, typstFiles } from "./generate";
+export * from "./fixtures";

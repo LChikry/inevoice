@@ -74,6 +74,25 @@ importers:
         specifier: 11.1.15
         version: 11.1.15
 
+  packages/engine:
+    dependencies:
+      '@inevoice/core':
+        specifier: workspace:*
+        version: link:../core
+      '@inevoice/storage':
+        specifier: workspace:*
+        version: link:../storage
+      immer:
+        specifier: 11.1.15
+        version: 11.1.15
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
+      fake-indexeddb:
+        specifier: 6.2.5
+        version: 6.2.5
+
   packages/pdf:
     dependencies:
       '@inevoice/core':

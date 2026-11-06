@@ -1,0 +1,20 @@
+{
+  "name": "@inevoice/engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/index.ts"
+  },
+  "dependencies": {
+    "@inevoice/core": "workspace:*",
+    "@inevoice/storage": "workspace:*",
+    "immer": "11.1.15",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.5"
+  }
+}

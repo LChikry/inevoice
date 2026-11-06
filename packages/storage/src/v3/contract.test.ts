@@ -760,6 +760,8 @@ describe.each(adapters)("%s", (_name, make) => {
       await put({ op: "put", table: "documents", record: draft("doc2") });
       await put({ op: "put", table: "payments", record: payment("e", "doc2", 1) });
       expect((await store.listPayments("doc1")).map((p) => p.id)).toEqual(["c", "a", "b"]);
+      // Every document's, when none is named.
+      expect((await store.listPayments()).map((p) => p.id)).toEqual(["c", "a", "b", "e"]);
       expect((await store.listPayments("doc1", { includeDeleted: true })).map((p) => p.id)).toEqual(
         ["c", "a", "b", "d"],
       );

@@ -171,15 +171,14 @@ export class IndexedDbStorage implements StoragePort {
   }
 
   async listPayments(
-    documentId: Id,
+    documentId?: Id,
     options: { includeDeleted?: boolean } = {},
   ): Promise<Payment[]> {
     const db = await this.db();
-    const payments = await db
-      .table<Payment>(STORES.payments)
-      .where("documentId")
-      .equals(documentId)
-      .toArray();
+    const table = db.table<Payment>(STORES.payments);
+    const payments = await (documentId === undefined
+      ? table.toArray()
+      : table.where("documentId").equals(documentId).toArray());
     return payments
       .filter((p) => options.includeDeleted || p.deletedAt === undefined)
       .sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id));

@@ -1,4 +1,4 @@
-import { BusinessSchema, type Business, type Series } from "../record/business";
+import { BusinessSchema, type Business, type IssueRules, type Series } from "../record/business";
 import {
   DraftDocumentSchema,
   type DraftDocument,
@@ -20,13 +20,13 @@ import { fiscalYearOf, formatNumber, nextSequence, seriesFor, seriesProblem } fr
  */
 
 /**
- * The rules a document is issued under. A jurisdiction pack (task C1) will
- * replace this closed list; until then:
+ * The rules a document is issued under (`Business.issueRules`). A
+ * jurisdiction pack (task C1) will replace this closed list; until then:
  * - `en16931` — the EU semantic model: both parties named and located, a
  *   title on every line, each line's rate fitting its VAT category;
  * - `basic` — what every invoice needs anywhere: a number and a line.
  */
-export type IssueRules = "en16931" | "basic";
+export type { IssueRules };
 
 export interface IssueProblem {
   /** Where on the document (or `business.…` on the business): a path a view can point at. */
@@ -52,7 +52,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function checkIssue(
   document: DraftDocument,
   business: Business,
-  rules: IssueRules = "en16931",
+  rules?: IssueRules,
 ): IssueCheck {
   const doc = DraftDocumentSchema.safeParse(document);
   if (!doc.success) {
@@ -63,7 +63,8 @@ export function checkIssue(
     const message = `The business cannot be read: ${describeIssues(biz.error)}`;
     return { errors: [{ path: "business", message }], warnings: [] };
   }
-  return check(doc.data, biz.data, rules === "basic" ? "basic" : "en16931");
+  const active = rules ?? biz.data.issueRules ?? "en16931";
+  return check(doc.data, biz.data, active === "basic" ? "basic" : "en16931");
 }
 
 function check(document: DraftDocument, business: Business, rules: IssueRules): IssueCheck {
@@ -199,7 +200,7 @@ export function planIssue(
   business: Business,
   issuedSequences: Iterable<number>,
   lastChange: ClockStamp,
-  rules: IssueRules = "en16931",
+  rules?: IssueRules,
 ): IssuePlan {
   const checked = checkIssue(draft, business, rules);
   if (checked.errors.length > 0) return { ok: false, errors: checked.errors };

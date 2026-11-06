@@ -28,6 +28,11 @@ import {
   type PaperSize,
 } from "./scalars";
 import { TermsSchema, type Terms } from "./terms";
+import { LineTaxSchema, type LineTax } from "./line";
+
+/** See `Business.issueRules`. */
+export const ISSUE_RULES = ["en16931", "basic"] as const;
+export type IssueRules = (typeof ISSUE_RULES)[number];
 
 /**
  * A **business**: the user's own legal entity, the issuer of documents. A user
@@ -60,6 +65,12 @@ export interface Business {
   /** The day each fiscal year starts on. Series restart on it. */
   fiscalYearStart: MonthDay;
   numbering: NumberingConfig;
+  /**
+   * The rules its documents are issued under (`checkIssue`): `en16931`, the
+   * EU model, or `basic`, a number and a line. Absent: `en16931`. A
+   * jurisdiction pack replaces this (task C1).
+   */
+  issueRules?: IssueRules;
   createdAt: IsoDateTime;
   /**
    * The clock stamp of its last change, which last-writer-wins compares. There
@@ -92,6 +103,12 @@ export interface BusinessDefaults {
   thankYou?: string;
   /** The footer text new documents start with (legal mentions, a reminder). */
   footerText?: string;
+  /**
+   * The VAT category and rate a new line starts with, when the document has
+   * no line to copy them from. Absent: standard rate at 0 %, which issuing
+   * under EN 16931 asks the user to settle.
+   */
+  lineTax?: LineTax;
 }
 
 /** A day of the year with no year: `{ month: 4, day: 1 }` is 1 April. */
@@ -181,6 +198,7 @@ const BusinessDefaultsSchema = z.strictObject({
   bankAccountId: IdSchema.exactOptional(),
   thankYou: z.string().exactOptional(),
   footerText: z.string().exactOptional(),
+  lineTax: LineTaxSchema.exactOptional(),
 });
 
 export const BusinessSchema = z
@@ -196,6 +214,7 @@ export const BusinessSchema = z
     defaults: BusinessDefaultsSchema,
     fiscalYearStart: MonthDaySchema,
     numbering: NumberingConfigSchema,
+    issueRules: z.enum(ISSUE_RULES).exactOptional(),
     createdAt: IsoDateTimeSchema,
     lastChange: ClockStampSchema,
     deletedAt: IsoDateTimeSchema.exactOptional(),

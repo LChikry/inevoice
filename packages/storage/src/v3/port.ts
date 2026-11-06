@@ -79,8 +79,8 @@ export interface StoragePort {
   listDocuments(query?: DocumentQuery): Promise<Document[]>;
   /** One series' issued documents in one fiscal year, by sequence. */
   listIssued(businessId: Id, series: Id, fiscalYear: number): Promise<IssuedDocument[]>;
-  /** A document's payments, by date, then id. */
-  listPayments(documentId: Id, options?: { includeDeleted?: boolean }): Promise<Payment[]>;
+  /** A document's payments — every payment when no document is named — by date, then id. */
+  listPayments(documentId?: Id, options?: { includeDeleted?: boolean }): Promise<Payment[]>;
   /**
    * A document's operations in clock order (`compareOperations`: clock, then
    * device, then id), optionally only those with a clock in `[from, to)`, and

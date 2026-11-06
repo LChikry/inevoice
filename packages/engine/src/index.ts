@@ -1,0 +1,37 @@
+// The engine: the one owner of the data (PLAN task M4). Views talk to it
+// through `EngineClient`, over any `Transport`; it runs wherever it is
+// served (`serveEngine`, `serveAsLeader`).
+export { Engine, type EngineOptions, type IssueRenderer, type Notice } from "./engine";
+export {
+  CommandSchema,
+  DocumentEditSchema,
+  type Command,
+  type CommandError,
+  type CommandResult,
+  type CommandType,
+  type DocumentEdit,
+  type PathStep,
+} from "./commands";
+export {
+  QuerySchema,
+  type DocumentSummary,
+  type DocumentView,
+  type History,
+  type IssuePreview,
+  type Library,
+  type Query,
+  type QueryResult,
+} from "./queries";
+export {
+  broadcastTransport,
+  FromEngineSchema,
+  memoryHub,
+  PROTOCOL_VERSION,
+  ToEngineSchema,
+  type FromEngine,
+  type ToEngine,
+  type Transport,
+} from "./protocol";
+export { serveAsLeader, serveEngine, type Locks } from "./host";
+export { EngineClient, type AssetBytes } from "./client";
+export { dueDateFor } from "./edits";

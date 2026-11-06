@@ -1,0 +1,386 @@
+import { MAX_DRIFT_MS, type Business, type Document } from "@inevoice/core/v3";
+import { MemoryStorage, type StoragePort } from "@inevoice/storage/v3";
+import { describe, expect, it } from "vitest";
+import type { Command, CommandResult } from "./commands";
+import { Engine, type IssueRenderer } from "./engine";
+import type { DocumentView, History, IssuePreview, Library } from "./queries";
+
+const T0 = Date.parse("2026-11-06T09:00:00.000Z");
+
+/** A fake PDF renderer: deterministic bytes per document number. */
+const renderer: IssueRenderer = {
+  async render(document) {
+    const pdf = new TextEncoder().encode(`%PDF-1.7 ${document.number} ${document.id}`) as Uint8Array<ArrayBuffer>;
+    return { pdf, design: { designId: document.designId, design: { v: 1 } }, fonts: [] };
+  },
+};
+
+interface Harness {
+  engine: Engine;
+  storage: StoragePort;
+  clock: { now: number };
+  run(command: Command, client?: string): Promise<CommandResult>;
+  ok(command: Command, client?: string): Promise<unknown>;
+  doc(id: string): Document;
+  library(): Library;
+}
+
+async function harness(storage: StoragePort = new MemoryStorage({ deviceId: "dev-a" }), clock = { now: T0 }): Promise<Harness> {
+  let n = 0;
+  const engine = await Engine.open({
+    storage,
+    appVersion: "0.1.0",
+    now: () => clock.now,
+    newId: () => `id${++n}`,
+    issueRenderer: renderer,
+  });
+  let cmd = 0;
+  const run = (command: Command, client = "view") => engine.execute(client, `cmd${++cmd}-${client}`, command);
+  return {
+    engine,
+    storage,
+    clock,
+    run,
+    ok: async (command, client) => {
+      const r = await run(command, client);
+      if (!r.ok) throw new Error(`${command.type}: ${r.error.message} ${JSON.stringify(r.error.problems ?? [])}`);
+      return r.value;
+    },
+    doc: (id) => (engine.read("view", { type: "document", id }) as DocumentView).document,
+    library: () => engine.read("view", { type: "library" }) as Library,
+  };
+}
+
+/** A business ready to issue (code, country) and a client, and a draft for that client. */
+async function setUp(h: Harness): Promise<{ biz: string; client: string; draft: string }> {
+  const biz = (await h.ok({ type: "createBusiness", legalName: "Atelier Nord SARL" })) as string;
+  await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["numbering", "code"], value: "ACME" } });
+  await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["address", "country"], value: "FR" } });
+  const client = (await h.ok({ type: "createClient", name: "Acme Industries" })) as string;
+  await h.ok({
+    type: "editClient",
+    id: client,
+    edit: { op: "set", path: ["addresses"], value: [{ id: "a1", address: { lines: ["1 Main St"], country: "DE" } }] },
+  });
+  const draft = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+  const line = h.doc(draft).lines[0]!.id;
+  await h.ok({
+    type: "editDocument",
+    id: draft,
+    edit: { op: "set", path: ["lines", { id: line }, "title"], value: "Site survey" },
+  });
+  await h.ok({
+    type: "editDocument",
+    id: draft,
+    edit: { op: "set", path: ["lines", { id: line }, "unitPrice"], value: 45000 },
+  });
+  await h.ok({
+    type: "editDocument",
+    id: draft,
+    edit: { op: "set", path: ["lines", { id: line }, "tax"], value: { category: "S", rate: "20" } },
+  });
+  return { biz, client, draft };
+}
+
+describe("commands", () => {
+  it("creates a draft from the business's defaults, with one line, the client copied in", async () => {
+    const h = await harness();
+    const { biz, client, draft } = await setUp(h);
+    const doc = h.doc(draft);
+    expect(doc).toMatchObject({
+      status: "draft",
+      kind: "invoice",
+      businessId: biz,
+      seller: { name: "Atelier Nord SARL" },
+      buyer: { name: "Acme Industries", clientId: client, address: { lines: ["1 Main St"], country: "DE" } },
+      issueDate: "2026-11-06",
+    });
+    expect(doc.lines).toHaveLength(1);
+    expect(h.library().documents.map((d) => [d.id, d.total, d.buyerName])).toEqual([[draft, 54000, "Acme Industries"]]);
+  });
+
+  it("makes every answered edit durable: a new engine on the same storage sees it", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const again = await harness(h.storage);
+    expect(again.doc(draft).lines[0]!.title).toBe("Site survey");
+    const ops = await h.storage.listOperations(draft);
+    expect(ops.map((o) => o.kind)).toEqual(["createDraft", "setField", "setField", "setField"]);
+  });
+
+  it("applies commands from one view in the order sent, without waiting between them", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    const path = ["lines", { id: line }, "title"];
+    const sent = ["S", "Si", "Sit", "Site"].map((value) =>
+      h.run({ type: "editDocument", id: draft, edit: { op: "set", path, value } }),
+    );
+    // In memory already, before any commit resolves.
+    expect(h.doc(draft).lines[0]!.title).toBe("Site");
+    await Promise.all(sent);
+    expect((await h.storage.get("documents", draft))!.lines[0]!.title).toBe("Site");
+  });
+
+  it("refuses what the model refuses, and writes nothing", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const before = await h.storage.listOperations(draft);
+    const bad = await h.run({ type: "editDocument", id: draft, edit: { op: "set", path: ["currency"], value: "XXQ" } });
+    expect(bad).toMatchObject({ ok: false, error: { code: "refused" } });
+    const locked = await h.run({ type: "editDocument", id: draft, edit: { op: "set", path: ["status"], value: "issued" } });
+    expect(locked).toMatchObject({ ok: false, error: { code: "refused" } });
+    const nonsense = await h.run({ type: "frobnicate" } as never);
+    expect(nonsense).toMatchObject({ ok: false, error: { code: "invalid" } });
+    const missing = await h.run({ type: "editDocument", id: draft, edit: { op: "removeLine", lineId: "nope" } });
+    expect(missing).toMatchObject({ ok: false, error: { code: "refused" } });
+    expect(await h.storage.listOperations(draft)).toEqual(before);
+    expect(h.doc(draft).currency).toBe("EUR");
+  });
+
+  it("applies one command id once", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const add = { type: "editDocument", id: draft, edit: { op: "addLine" } } as const;
+    await h.engine.execute("view", "same-id", add);
+    await h.engine.execute("view", "same-id", add);
+    expect(h.doc(draft).lines).toHaveLength(2);
+    // A new engine (the leader moved) given it again, marked resent, finds its operation.
+    const next = await harness(h.storage);
+    await next.engine.execute("view", "same-id", add, true);
+    expect(next.doc(draft).lines).toHaveLength(2);
+  });
+
+  it("sets the due date from Net-N terms, and follows the issue date", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "setTerms", terms: { kind: "preset", preset: "net30" } } });
+    expect(h.doc(draft).dueDate).toBe("2026-12-06");
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "setIssueDate", date: "2026-12-01" } });
+    expect(h.doc(draft).dueDate).toBe("2026-12-31");
+  });
+
+  it("drops an annex's citations with it, and keeps citations in annex order", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const hash = (await h.ok({
+      type: "putAsset",
+      asset: { mediaType: "application/pdf", originalName: "survey.pdf", bytes: new TextEncoder().encode("%PDF annex") },
+    })) as string;
+    const line = h.doc(draft).lines[0]!.id;
+    for (const id of ["A", "B"]) {
+      await h.ok({ type: "editDocument", id: draft, edit: { op: "attachAnnex", annex: { id, assetHash: hash, title: id } } });
+    }
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "toggleCitation", lineId: line, annexId: "B" } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "toggleCitation", lineId: line, annexId: "A" } });
+    expect(h.doc(draft).lines[0]!.citations).toEqual(["A", "B"]);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "removeAnnex", annexId: "A" } });
+    expect(h.doc(draft).lines[0]!.citations).toEqual(["B"]);
+    expect((await h.storage.get("documents", draft))!.annexes.map((a) => a.id)).toEqual(["B"]);
+  });
+});
+
+describe("undo and redo", () => {
+  it("undoes and redoes an edit, a line deletion and a client link", async () => {
+    const h = await harness();
+    const { draft, client } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Thanks" } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "removeLine", lineId: line } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "linkClient", clientId: null } });
+    expect(h.doc(draft).buyer?.clientId).toBeUndefined();
+    expect(h.doc(draft).lines).toHaveLength(0);
+
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).buyer?.clientId).toBe(client);
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).lines.map((l) => l.title)).toEqual(["Site survey"]);
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).notes).toBeUndefined();
+
+    await h.ok({ type: "redo" });
+    await h.ok({ type: "redo" });
+    expect(h.doc(draft).notes).toBe("Thanks");
+    expect(h.doc(draft).lines).toHaveLength(0);
+    // And it is all stored, not just shown.
+    expect((await h.storage.get("documents", draft))!.lines).toHaveLength(0);
+  });
+
+  it("undoes typing into one field as one step, separate fields as separate steps", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    h.clock.now += 5000;
+    for (const value of ["T", "Th", "Tha", "Than", "Thank", "Thanks"]) {
+      h.clock.now += 200;
+      await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value } });
+    }
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).notes).toBeUndefined();
+    await h.ok({ type: "redo" });
+    expect(h.doc(draft).notes).toBe("Thanks");
+    h.clock.now += 5000; // a pause: a new step
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Thanks!" } });
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).notes).toBe("Thanks");
+  });
+
+  it("keeps one history per view", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "from A" } }, "a");
+    expect(await h.run({ type: "undo" }, "b")).toMatchObject({ ok: false, error: { code: "nothingToUndo" } });
+    expect(h.engine.read("a", { type: "history" })).toEqual({ canUndo: true, canRedo: false, undoLabel: "Edit" } satisfies History);
+  });
+
+  it("undoes the creation of a draft by deleting it, and redoes it", async () => {
+    const h = await harness();
+    const { biz } = await setUp(h);
+    const id = (await h.ok({ type: "createDraft", businessId: biz })) as string;
+    expect(h.library().documents.map((d) => d.id)).toContain(id);
+    await h.ok({ type: "undo" });
+    expect(h.library().documents.map((d) => d.id)).not.toContain(id);
+    await h.ok({ type: "redo" });
+    expect(h.library().documents.map((d) => d.id)).toContain(id);
+  });
+});
+
+describe("issuing", () => {
+  it("numbers invoices in order, stores their PDF, and freezes them", async () => {
+    const h = await harness();
+    const { biz, client, draft } = await setUp(h);
+    expect(h.engine.read("view", { type: "issuePreview", id: draft })).toEqual({
+      ok: true,
+      number: "ACME-26-0001",
+      warnings: [],
+    } satisfies IssuePreview);
+    expect(await h.ok({ type: "issue", id: draft, acceptWarnings: false })).toBe("ACME-26-0001");
+
+    const second = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "title"], value: "Report" } });
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "tax"], value: { category: "S", rate: "20" } } });
+    expect(await h.ok({ type: "issue", id: second, acceptWarnings: false })).toBe("ACME-26-0002");
+
+    const record = await h.storage.get("issuedRecords", draft);
+    expect(record?.document.number).toBe("ACME-26-0001");
+    const pdf = await h.engine.readAsset(record!.pdf);
+    expect(new TextDecoder().decode(pdf!.bytes)).toBe(`%PDF-1.7 ACME-26-0001 ${draft}`);
+
+    expect(await h.run({ type: "deleteDraft", id: draft })).toMatchObject({ ok: false, error: { code: "refused" } });
+    expect(
+      await h.run({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "x" } }),
+    ).toMatchObject({ ok: false, error: { code: "refused" } });
+    // No undo step reaches an issued document.
+    while ((await h.run({ type: "undo" })).ok);
+    expect(h.doc(draft).status).toBe("issued");
+    expect(h.doc(draft).lines[0]!.title).toBe("Site survey");
+  });
+
+  it("says what stops a draft, and asks for its warnings to be accepted", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addLine" } });
+    const blocked = await h.run({ type: "issue", id: draft, acceptWarnings: true });
+    expect(blocked).toMatchObject({ ok: false, error: { code: "issueBlocked" } });
+    // The new line copied its neighbour's tax (S 20 %): only its title is missing.
+    expect(blocked.ok === false && blocked.error.problems?.map((p) => p.path)).toEqual(["lines.1.title"]);
+    await h.ok({ type: "undo" });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["dueDate"], value: "2026-01-01" } });
+    expect(await h.run({ type: "issue", id: draft, acceptWarnings: false })).toMatchObject({
+      ok: false,
+      error: { code: "issueBlocked", problems: [{ path: "dueDate" }] },
+    });
+    expect(await h.run({ type: "issue", id: draft, acceptWarnings: true })).toMatchObject({ ok: true });
+  });
+
+  it("numbers credit notes in their own series", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "issue", id: draft, acceptWarnings: false });
+    const cn = (await h.ok({ type: "createCreditNote", invoiceId: draft })) as string;
+    expect(h.doc(cn)).toMatchObject({ kind: "creditNote", creditFor: { number: "ACME-26-0001" } });
+    expect(await h.ok({ type: "issue", id: cn, acceptWarnings: false })).toBe("ACME-26CN-0001");
+    const series = (h.library().businesses[0] as Business).numbering.series.map((s) => s.id);
+    expect(series).toEqual(["invoice", "credit-note"]);
+  });
+
+  it("retries with the next number when another engine took it (storage refuses the second)", async () => {
+    const storage = new MemoryStorage({ deviceId: "dev-a" });
+    const a = await harness(storage);
+    const { biz, client, draft } = await setUp(a);
+    const other = (await a.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    await a.ok({ type: "editDocument", id: other, edit: { op: "set", path: ["lines", 0, "title"], value: "Report" } });
+    await a.ok({ type: "editDocument", id: other, edit: { op: "set", path: ["lines", 0, "tax"], value: { category: "S", rate: "20" } } });
+    // B loaded the library before A issued: its memory says the series is empty.
+    const b = await harness(storage);
+    expect(await a.ok({ type: "issue", id: draft, acceptWarnings: false })).toBe("ACME-26-0001");
+    expect(await b.ok({ type: "issue", id: other, acceptWarnings: false })).toBe("ACME-26-0002");
+    const issued = await storage.listIssued(biz, "invoice", 2026);
+    expect(issued.map((d) => d.number)).toEqual(["ACME-26-0001", "ACME-26-0002"]);
+  });
+});
+
+describe("payments", () => {
+  it("records payments against a document, and its balance follows", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "recordPayment", documentId: draft, amount: 20000, date: "2026-11-10" });
+    const view = h.engine.read("view", { type: "document", id: draft }) as DocumentView;
+    expect(view.totals).toMatchObject({ total: 54000, paid: 20000, balanceDue: 34000 });
+    await h.ok({ type: "undo" });
+    expect((h.engine.read("view", { type: "document", id: draft }) as DocumentView).totals.paid).toBe(0);
+    expect(await h.run({ type: "recordPayment", documentId: draft, amount: 10 ** 15, date: "2026-11-10" })).toMatchObject({
+      ok: true,
+    });
+    expect(await h.run({ type: "recordPayment", documentId: draft, amount: -(10 ** 15), date: "2026-11-10" })).toMatchObject({
+      ok: true,
+    });
+    expect(await h.run({ type: "recordPayment", documentId: draft, amount: -(10 ** 15), date: "2026-11-10" })).toMatchObject({
+      ok: false,
+    });
+  });
+});
+
+describe("subscriptions", () => {
+  it("tells a subscriber when the result changes, and only then", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const seen: DocumentView[] = [];
+    const stop = h.engine.subscribe("view", { type: "document", id: draft }, (v) => seen.push(v as DocumentView));
+    expect(seen).toHaveLength(1);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Hi" } });
+    expect(seen).toHaveLength(2);
+    await h.ok({ type: "createClient", name: "Unrelated" });
+    expect(seen).toHaveLength(2);
+    stop();
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Hey" } });
+    expect(seen).toHaveLength(2);
+  });
+});
+
+describe("clocks that ran ahead", () => {
+  it("re-stamps a record stamped more than an hour ahead, keeping its content", async () => {
+    const storage = new MemoryStorage({ deviceId: "dev-a" });
+    const h = await harness(storage);
+    const { draft } = await setUp(h);
+    // The device's clock ran a day fast when it saved this; now it is right again.
+    const fast = { ...(await storage.get("documents", draft))!, notes: "from the future" } as Document;
+    fast.lastChange = { hlc: { ms: T0 + 24 * 3_600_000, counter: 0 }, deviceId: "dev-a" };
+    await storage.apply({ writes: [{ op: "put", table: "documents", record: fast }] });
+
+    const notices: string[] = [];
+    const engine = await Engine.open({
+      storage,
+      appVersion: "0.1.0",
+      now: () => T0 + 60_000,
+      onNotice: (n) => notices.push(n.message),
+    });
+    const stored = (await storage.get("documents", draft))!;
+    expect(stored.notes).toBe("from the future");
+    expect(stored.lastChange.hlc.ms).toBeLessThanOrEqual(T0 + 60_000 + MAX_DRIFT_MS);
+    expect(stored.lastChange.hlc.ms).toBeGreaterThanOrEqual(T0 + 60_000);
+    expect(notices).toHaveLength(1);
+    engine.close();
+  });
+});

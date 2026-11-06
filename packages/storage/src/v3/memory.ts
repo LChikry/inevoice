@@ -142,13 +142,15 @@ export class MemoryStorage implements StoragePort {
   }
 
   async listPayments(
-    documentId: Id,
+    documentId?: Id,
     options: { includeDeleted?: boolean } = {},
   ): Promise<Payment[]> {
     this.ensureOpen();
     return this.values<Payment>("payments")
       .filter(
-        (p) => p.documentId === documentId && (options.includeDeleted || p.deletedAt === undefined),
+        (p) =>
+          (documentId === undefined || p.documentId === documentId) &&
+          (options.includeDeleted || p.deletedAt === undefined),
       )
       .sort((a, b) => byText(a.date, b.date) || byText(a.id, b.id))
       .map((p) => structuredClone(p));

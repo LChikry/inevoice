@@ -51,6 +51,77 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
+## Hand-off — where the work stands (2026-11-06)
+
+Read this first if you are picking the plan up. One agent ran M2 → PV3 in a
+single session at the owner's request ("implement the whole plan; commit,
+review and verify live as you go"); its reviews were its own, not
+independent. Everything is on `main`; the gate is green (49 test files,
+726 tests; main bundle 498.83 kB / 151.53 kB gzip, unchanged by v3, which
+lives only behind the dev route).
+
+**Done:** M4 (engine), P1 (design → Typst), P2 (render module; the 300-line
+budget is open — see its log). **Core of M2 done**; its running-app check
+is part of PV3's.
+
+**Built, not closed — PV1, PV2, PV3** (`packages/ui/src/page/`,
+`packages/ui/src/app/`, at `#/next` in `pnpm dev`). Seen working live: Home
+lists documents; a draft opens as real pages with affordances for empty
+fields; typing a long title on the page wraps it and reflows the rows;
+Tab moves through fields in reading order; totals and the side panel follow
+each keystroke; Cmd+Z reverts; "+ Add line" adds a line and opens its title.
+Open before each can be closed:
+1. *PV1:* scroll at 60 fps with LS-001 and 300 lines (performance
+   profile); zoom keeps the point under the cursor (unit-tested, not seen);
+   screenshots at three zoom levels; the page tiles. Seed a v3 LS-001: there
+   is no `__seedFixture()` for v3 yet — `packages/document/src/fixtures.ts`
+   has the records (`FIXTURE_BUSINESS`, `FIXTURE_CLIENTS`, `ls001()`,
+   `LS001_PAYMENTS`); write a dev seed that sends them through the engine
+   (or `storage.apply`) at `#/next`.
+2. *PV2:* every field type on LS-001 (date picker, terms, unit, country,
+   postal code + city, tax popover, money and quantity parsing); Arabic IME
+   input; edit → pixels numbers in the log. **Seen and unexplained:** after
+   editing the quantity and pressing Enter, the first Cmd+Z seemed to do
+   nothing and the second undid both edits — find out (stale render, or an
+   extra no-op undo step). **Seen:** in the pane (which ran as a background
+   page that session) a new line appeared over a second late and the keys
+   typed before its editor opened were lost — check in a visible pane; if
+   it reproduces, open the editor optimistically or buffer keys.
+   Edit mode's affordances (notes, footer text, empty address lines) can
+   push the footer to an extra page that print does not have — decide
+   whether affordances should take no space.
+3. *PV3:* drag and keyboard reordering, duplicate, delete, citations from
+   the line menu, annexes (attach a real PDF, retitle, reorder, thumbnail),
+   linking a client, **issuing** (the engine worker loads Typst on the first
+   issue and stores the PDF and the fonts — not yet run live), a credit
+   note (`ACME-26CN-0001`), payments. This also closes **M2**'s running-app
+   check: issue two invoices → `…-0001`, `…-0002`; delete refused; a credit
+   note numbered in its own series.
+4. The `impeccable` critique of the new UI (CLAUDE.md) has not been run.
+5. The live checks of P2 that the background pane prevented: worker
+   recycling in a real browser; the bench (`#/next/bench`, or
+   `await __bench(300, 40)` in the console) with the pane visible.
+
+**Browser-pane caution.** When the Claude window is not on screen the pane
+runs as a background page: no animation frames, throttled timers. Timing
+measured there is meaningless and rAF-based code (the bench) stalls. Use
+`mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
+performance checks.
+
+**Next, in order:** close PV1–PV3 (above) → P3 (Typst PDF + annex merge
+with `packages/pdf/src/merge.ts`; desktop PDF/A later) → M5 (`.invoice`
+package and backup, incremental SHA-256) → V1 (switch `apps/web` to the v3
+app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
+A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
+
+**Shapes worth knowing before touching them:** the engine
+(`packages/engine/src/engine.ts`: commands applied in memory synchronously,
+then committed; `idle()` before a hand-over); the record view's field map
+(`packages/document/src/view.ts`) is what the page editor edits through
+(`packages/ui/src/page/fieldCommands.ts`); the render worker is disposable
+(README invariant 32); engine-backed inputs keep a queue of pending echoes
+(`packages/ui/src/fields.tsx`, `PageEditor.tsx`).
+
 ## Status board
 
 | ID | Task | Depends on | Status |
@@ -75,9 +146,9 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
-| PV1 | Page canvas: pages, zoom, windowed rendering | P2, M4 | todo |
-| PV2 | Editing on the page | PV1 | todo |
-| PV3 | Structure edits: lines, annexes, clients | PV2 | todo |
+| PV1 | Page canvas: pages, zoom, windowed rendering | P2, M4 | in progress (built; checks open) |
+| PV2 | Editing on the page | PV1 | in progress (built; checks open) |
+| PV3 | Structure edits: lines, annexes, clients | PV2 | in progress (built; checks open) |
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | todo |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | todo |
@@ -1165,6 +1236,13 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-06 — PV1–PV3, first round (not closed).** The Page view and
+  the v3 app shell, built and partly verified live; what is open is in the
+  *Hand-off* section at the top. Also: engine-backed inputs queue every
+  pending echo (an echo of an earlier keystroke arriving after a later one
+  used to overwrite it — found in review); the engine worker renders the
+  issued PDF with the bundled fonts; the interim M4 screen was deleted
+  (PV1 replaces it, as M4's text said). Review not independent.
 - **2026-11-06 — P2, the render module.** `packages/render`: `WasmRenderer`
   (typst.ts 0.7 compiler and renderer, warm: incremental compile, every
   render through `renderSvgDiff`, an optional `window`, field boxes queried

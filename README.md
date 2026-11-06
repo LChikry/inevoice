@@ -56,7 +56,9 @@ packages/storage     StorageAdapter port + Dexie / in-memory adapters,
                      IndexedDB adapters
 packages/engine      the v3 engine (M4): commands, op log, undo, subscriptions,
                      issuing; the view↔engine protocol and EngineClient
-packages/ui          the v3 app's views (React), talking only to the engine
+packages/ui          the v3 app's views (React), talking only to the engine:
+                     app/ (shell, Home, clients, business), page/ (the Page
+                     view: canvas, in-place editor, line tools, annexes, issue)
 packages/render      the render module: typst.ts (WASM) host, its worker,
                      RenderClient (latest-only, worker recycling), SVG patching
 packages/document    the design model, the record view, the Typst program,

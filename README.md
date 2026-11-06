@@ -44,20 +44,25 @@ annexes, a credit line). It is excluded from production builds.
 
 ```
 packages/core        domain model, money, numbering, schemas, import policy
-  src/v3.ts          the v3 model, as `@inevoice/core/v3` — not yet used
-                     by the app: record/ (business, client, document, lines,
+  src/v3.ts          the v3 model, as `@inevoice/core/v3` — used by the v3
+                     app at #/next: record/ (business, client, document, lines,
                      payments, totals, EN 16931 map), design/, assets/, issued/,
-                     operations/ (op log shape, hybrid logical clock)
+                     operations/ (op log shape, hybrid logical clock),
+                     issuing/ (series, issue checks, credit notes), format/
 packages/storage     StorageAdapter port + Dexie / in-memory adapters,
                      autosave and annex staging
-  src/v3/            the v3 port, as `@inevoice/storage/v3` — not yet used by
-                     the app: port.ts, rules.ts (every rule, once), memory and
+  src/v3/            the v3 port, as `@inevoice/storage/v3`, used by the
+                     engine: port.ts, rules.ts (every rule, once), memory and
                      IndexedDB adapters
+packages/engine      the v3 engine (M4): commands, op log, undo, subscriptions,
+                     issuing; the view↔engine protocol and EngineClient
+packages/ui          the v3 app's views (React), talking only to the engine
 packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
 packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
 apps/web             the application
   src/data/          the only path to stored state
   src/pdf/           the PDF worker and the app's side of it
+  src/next/          the v3 app at #/next (dev only): engine worker, root
 spikes/typst         rendering-engine spike (not part of the app)
 ```
 
@@ -125,7 +130,8 @@ the part they protect — when a task removes one, it removes it here too.
 
 ### The v3 model (`@inevoice/core/v3`)
 
-In the code since M1; nothing in the app imports it yet.
+In the code since M1; the v3 app at `#/next` (development builds only, M4)
+uses it, and the production bundle does not contain it.
 
 13. **v3 stays behind its own entry.** The root export never re-exports it,
     and v3's own modules import nothing from v2 (only its tests do, to compare
@@ -167,6 +173,26 @@ In the code since M1; nothing in the app imports it yet.
     first public alpha, starts the database afresh). A code that
     leaves its standard (a withdrawn currency, as BGN was) stays in the list.
 
+### The engine (`packages/engine`)
+
+23. **The engine is the only writer of the v3 port, and the only owner of
+    the v3 data.** Views send commands and subscribe to queries; they never
+    hold a record as the truth (`packages/ui`'s inputs keep only what is
+    being typed, and take any engine value that is not their own echo).
+24. **A command from one view is applied in memory with no `await` before
+    it** (`Engine.run`): that is what keeps two keystrokes in order. Only a
+    *resent* command awaits a storage read first. An `await` added before
+    `dispatch` reorders typing.
+25. **One engine per origin** (PLAN decision 22): every tab's worker waits
+    for the Web Lock named in `apps/web/src/next/names.ts`; only the holder
+    serves, over the `BroadcastChannel` of the same name. An engine that
+    stops serving awaits `idle()` before it releases the lock, or the next
+    one loads the library without its last write. Every message crossing is
+    parsed by `ToEngineSchema` / `FromEngineSchema`.
+26. **A commit tells subscribers before it writes**, so a subscriber must
+    never be able to stop the write: `notify` catches and rethrows on its
+    own task.
+
 ### The database's name
 
 19. **The app's IndexedDB database is `"inevoice"`.** Builds before the
@@ -177,7 +203,7 @@ In the code since M1; nothing in the app imports it yet.
 
 ### The v3 storage port (`@inevoice/storage/v3`)
 
-In the code since M3; nothing in the app imports it yet.
+In the code since M3; the engine (M4) is its only user.
 
 20. **A v3 database is a database of its own, never `"inevoice"` before
     V1.** `IndexedDbStorage(name)` has no default name on purpose: the v2

@@ -1,0 +1,142 @@
+import type {
+  Command,
+  CommandResult,
+  EngineClient,
+  Query,
+  QueryResult,
+} from "@inevoice/engine";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+
+/**
+ * The views' one way to the engine. A view reads with `useQuery` — a
+ * subscription, so it re-renders when, and only when, the engine says the
+ * result changed — and changes things with `useCommand`. It never keeps a
+ * copy of a record as the truth.
+ */
+
+const EngineContext = createContext<EngineClient | null>(null);
+
+export function EngineProvider({ client, children }: { client: EngineClient; children: ReactNode }) {
+  return <EngineContext.Provider value={client}>{children}</EngineContext.Provider>;
+}
+
+export function useEngine(): EngineClient {
+  const client = useContext(EngineContext);
+  if (!client) throw new Error("useEngine outside an EngineProvider");
+  return client;
+}
+
+/**
+ * Store per (client, query): one subscription shared by every component
+ * asking the same question, dropped when the last one unmounts.
+ */
+const stores = new WeakMap<EngineClient, Map<string, QueryStore>>();
+
+interface QueryStore {
+  value: unknown;
+  loaded: boolean;
+  listeners: Set<() => void>;
+  stop?: () => void;
+}
+
+function storeFor(client: EngineClient, query: Query): QueryStore {
+  let byKey = stores.get(client);
+  if (!byKey) {
+    byKey = new Map();
+    stores.set(client, byKey);
+  }
+  const key = JSON.stringify(query);
+  let store = byKey.get(key);
+  if (!store) {
+    store = { value: undefined, loaded: false, listeners: new Set() };
+    byKey.set(key, store);
+  }
+  return store;
+}
+
+/** The query's latest result, or `undefined` until the engine has answered. */
+export function useQuery<Q extends Query>(query: Q): QueryResult<Q> | undefined {
+  const client = useEngine();
+  const key = JSON.stringify(query);
+  const store = useMemo(() => storeFor(client, query), [client, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      store.listeners.add(onChange);
+      if (!store.stop) {
+        store.stop = client.subscribe(query, (value) => {
+          store.value = value;
+          store.loaded = true;
+          for (const l of store.listeners) l();
+        });
+      }
+      return () => {
+        store.listeners.delete(onChange);
+        if (store.listeners.size === 0) {
+          // Kept a moment: a view remounting (a route change) reuses it.
+          setTimeout(() => {
+            if (store.listeners.size === 0 && store.stop) {
+              store.stop();
+              delete store.stop;
+              store.loaded = false;
+              store.value = undefined;
+            }
+          }, 2000);
+        }
+      };
+    },
+    [client, store], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  return useSyncExternalStore(subscribe, () => store.value as QueryResult<Q> | undefined);
+}
+
+/**
+ * The function that sends a command. A command the engine refuses is
+ * reported to `onError` (the app's error sink shows it); it is never
+ * swallowed.
+ */
+export function useCommand(): (command: Command) => Promise<CommandResult> {
+  const client = useEngine();
+  const report = useContext(ErrorReportContext);
+  return useCallback(
+    async (command: Command) => {
+      const result = await client.execute(command);
+      if (!result.ok && result.error.code !== "nothingToUndo" && result.error.code !== "issueBlocked") {
+        report(result.error.message, command.type);
+      }
+      return result;
+    },
+    [client, report],
+  );
+}
+
+/** Where a refused command is told to the user. */
+export const ErrorReportContext = createContext<(message: string, context: string) => void>((message, context) =>
+  console.error(`[${context}] ${message}`),
+);
+
+/**
+ * Ctrl/Cmd+Z undoes and Shift+Ctrl/Cmd+Z (or Ctrl+Y) redoes, in any view,
+ * text fields included: every edit is the engine's, so its history is the
+ * only one — a field's own undo would undo text the engine already holds.
+ */
+export function useUndoShortcuts(): void {
+  const run = useCommand();
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "z") {
+        e.preventDefault();
+        void latest.current({ type: e.shiftKey ? "redo" : "undo" });
+      } else if (key === "y" && e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        void latest.current({ type: "redo" });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}

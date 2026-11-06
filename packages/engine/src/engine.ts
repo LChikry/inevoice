@@ -962,8 +962,29 @@ export class Engine {
     return this.compute(client, query).value;
   }
 
+  /**
+   * Tells every subscriber whose result changed. Runs inside a commit,
+   * before the write: a subscriber that throws (a result its transport
+   * cannot carry) must not stop the edit being saved, so its error is
+   * rethrown on its own task — where the error sink sees it — and the
+   * others are still told.
+   */
   private notify(): void {
-    for (const sub of [...this.subscribers]) this.evaluate(sub, false);
+    for (const sub of [...this.subscribers]) {
+      try {
+        this.evaluate(sub, false);
+      } catch (err) {
+        setTimeout(() => {
+          throw err;
+        }, 0);
+      }
+    }
+  }
+
+  /** A view went away: its history goes with it. */
+  forget(client: string): void {
+    this.history.delete(client);
+    for (const sub of [...this.subscribers]) if (sub.client === client) this.subscribers.delete(sub);
   }
 
   private evaluate(sub: Subscriber, first: boolean): void {

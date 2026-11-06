@@ -384,3 +384,24 @@ describe("clocks that ran ahead", () => {
     engine.close();
   });
 });
+
+describe("a subscriber that throws", () => {
+  it("does not stop the edit being saved", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    let calls = 0;
+    h.engine.subscribe("view", { type: "document", id: draft }, () => {
+      if (++calls > 1) throw new Error("cannot carry this");
+    });
+    const errors: unknown[] = [];
+    const onError = (e: unknown) => errors.push(e);
+    // Node's process, which the DOM-typed tsconfig does not declare.
+    const proc = (globalThis as unknown as { process: { on(e: string, f: (x: unknown) => void): void; off(e: string, f: (x: unknown) => void): void } }).process;
+    proc.on("uncaughtException", onError);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "saved anyway" } });
+    await new Promise((r) => setTimeout(r, 5));
+    proc.off("uncaughtException", onError);
+    expect((await h.storage.get("documents", draft))!.notes).toBe("saved anyway");
+    expect(errors).toHaveLength(1);
+  });
+});

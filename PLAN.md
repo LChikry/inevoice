@@ -65,9 +65,9 @@ the gate before every commit; tasks that need GitHub say so and wait.
 | R0 | GitHub repository and CI gate | **Owner** | later (owner) |
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | done |
-| M2 | Invoice series, issuing, credit notes | M1 | todo |
+| M2 | Invoice series, issuing, credit notes | M1 | in progress (UI at PV3) |
 | M3 | Storage port v3, IndexedDB + memory adapters | M1 | done |
-| M4 | The engine: off the UI thread, op log, undo | M3 | todo |
+| M4 | The engine: off the UI thread, op log, undo | M3 | done |
 | M5 | Portable package and backup | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | todo |
@@ -293,6 +293,29 @@ it, write it here as an amendment.
     M3 first made the change for the v2 conversion; decision 18 removed the
     conversion, and the reason above still holds. Rejected: placeholder
     values; completeness on every save (a page mid-edit could not be saved).
+
+21. **A credit note's amounts are positive** (2026-11-06, M2). Its lines
+    carry what is credited as positive values and `kind: "creditNote"`
+    says they are credited — EN 16931's convention (type code 381), which
+    every e-invoice export needs anyway. A credit note totals like an
+    invoice, its PDF reads naturally, and the totals' rounding of a negative
+    half (toward +∞) never applies to a credited amount. A partial credit
+    takes the lines and quantities chosen; a fixed discount is credited in
+    proportion to the credited quantities. Rejected: negative lines (v2's
+    habit), which every export would have to flip and whose halves round
+    differently from the invoice they reverse.
+22. **One engine per origin: a worker per tab, a Web Lock, one broadcast
+    channel** (2026-11-06, M4). Every tab starts the engine's worker; each
+    waits for the lock `inevoice-engine…`, and only its holder opens the
+    library and serves. Views and the serving worker talk over one
+    `BroadcastChannel`, so no tab's main thread relays anything; when the
+    holder's tab closes, the next worker takes the lock, loads the library
+    and announces itself, and views resubscribe and resend what was
+    unanswered (applied once: by command id in one engine, by its operation
+    in the next). An engine handing over waits for its writes first.
+    Rejected: a `SharedWorker` (simplest, but absent from Chrome on
+    Android, and Electron uses a utility process anyway); relaying through
+    the leader tab's main thread (a busy page would stall every tab).
 
 ## Open decisions — Owner
 
@@ -1141,6 +1164,61 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-06 — M4, the engine.** `packages/engine`: commands (one per
+  intention, zod-validated where they enter), applied to the in-memory
+  library at once and written with their operation in one changeset, each
+  answered once it has committed; undo/redo per view from immer's inverse
+  patches, typing into one field within 1.5 s one step, creations undone by
+  tombstone, no step ever reaching an issued document; queries as
+  subscriptions keyed on record identity; issuing (M2) with an injected PDF
+  renderer, serialised, retried when storage refuses a taken number; one
+  versioned protocol validated at both ends; `EngineClient` resends what
+  was unanswered when a new engine announces itself; `serveAsLeader` holds
+  the Web Lock and drains its writes before handing over (decision 22);
+  records stamped more than an hour ahead re-stamped on open, with a
+  notice. `packages/ui`: `EngineProvider`, `useQuery`, `useCommand`,
+  Ctrl/Cmd+Z everywhere, engine-backed inputs that send every keystroke.
+  `apps/web`: the engine worker, `#/next` (development only) on
+  `"inevoice-next"`. The storage port lists every payment; `Business`
+  gains `defaults.lineTax` and `issueRules`; core gains v3 formatting
+  (`formatMoney`, `parseAmount`, `formatDate`, labels).
+  *Measured* (browser pane, Apple Silicon, unthrottled): a command's round
+  trip to a durable commit, 60 edits, median 3.4 ms, p95 8.0 ms, max 25 ms;
+  the main thread opened no database during them. Gate green: 45 test
+  files, 701 tests; main bundle `index-*.js` 498.83 kB / 151.53 kB gzip
+  (+0.09 kB, the route), no engine code in it.
+  *Verified live* (browser pane): business set up, draft created, client
+  created and linked, a line's title, quantity, price and rate typed
+  (€1,620.00), notes typed; Cmd+Z undid the whole note in one step, then the
+  rate, Shift+Cmd+Z redid it; a line deletion and a client unlink undone;
+  text typed and the tab reloaded at once — kept; two tabs, one engine
+  (one lock held, one waiting), each showing the other's typing; the
+  holder's tab closed, the other's worker took the lock, text typed after
+  it survived a reload. Found and fixed live: the view missed an engine
+  that answered between its first render and its effect ("Loading…" for
+  ever); a hot reload started a second worker and client.
+  *Review.* By the implementing agent, not independent (the owner asked
+  for the whole plan in one session). Found: a subscriber whose result
+  cannot cross its transport would have thrown inside the commit and lost
+  the edit — now rethrown on its own task, with a test; a closed view's
+  history was never dropped (`bye` now forgets it).
+  *Not verified.* No performance profile screenshot (the numbers above
+  stand in); no 4× throttled run; a frozen (not closed) leader tab would
+  stall the others — no timeout steals the lock yet; receiving another
+  device's changes (sync) does not exist, so the drift rule runs only on
+  open.
+- **2026-11-06 — M2, the issuing rules (core).** `packages/core/src/issuing`:
+  number templates (`{CODE}-{YY}{SERIES}-{SEQ:4}`, tokens checked, a year
+  and exactly one sequence required, a series letter only with
+  `{SERIES}`), checked against decision 4 at the number they would
+  produce; `fiscalYearOf`; `checkIssue` (EN 16931 or basic rules, the
+  saved-account rules on the printed account, emails as warnings);
+  `planIssue` (highest + 1, the default series added to the business);
+  credit-note drafts (decision 21); the gap report. All total on plain
+  data. The engine (M4) issues with them; the UI (issue button, number
+  confirmation, credit notes) is PV3's, so M2 stays in progress until its
+  running-app check there.
 
 - **2026-11-04 — Re-plan: no data to carry; v3 beside v2, then V1.** The
   owner confirmed nobody uses Inevoice and every invoice stored so far was

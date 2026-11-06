@@ -3,13 +3,16 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { name: "home" }
   | { name: "editor"; invoiceId: string }
-  | { name: "settings" };
+  | { name: "settings" }
+  /** The v3 app, development builds only (PLAN decision 19). */
+  | { name: "next" };
 
 function parse(hash: string): Route {
   const path = hash.replace(/^#/, "");
   const editor = /^\/invoice\/(.+)$/.exec(path);
   if (editor) return { name: "editor", invoiceId: decodeURIComponent(editor[1]!) };
   if (path === "/settings") return { name: "settings" };
+  if (path === "/next" || path.startsWith("/next/")) return { name: "next" };
   return { name: "home" };
 }
 
@@ -21,6 +24,8 @@ export function hrefFor(route: Route): string {
       return `#/invoice/${encodeURIComponent(route.invoiceId)}`;
     case "settings":
       return "#/settings";
+    case "next":
+      return "#/next";
   }
 }
 

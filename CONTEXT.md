@@ -204,6 +204,27 @@ amount is an exact JS number. The document schema checks all but the paid
 amount and the balance, which depend on the payments; recording a payment
 checks those.
 
+### The engine
+
+In the code (`packages/engine`, task M4); the v3 app at `#/next` uses it.
+
+**Engine** — the one owner of the data: it keeps the library in memory,
+applies commands, writes them to storage with their operations, and answers
+queries. It runs off the UI thread — a worker on the web, one per origin
+(the tab whose worker holds the engine lock serves every tab).
+
+**Command** — one user intention sent to the engine (`editDocument`,
+`issue`, `undo`…), validated where it enters. Answered once its change is
+durable; a refused command changes nothing.
+
+**Query** — what a view asks the engine (`library`, `document`,
+`issuePreview`, `history`); a subscription, answered now and again whenever
+the result changes.
+
+**Undo step** — what one Ctrl/Cmd+Z undoes: one command, or a run of edits
+to one field each within 1.5 s of the last (typing a word is one step).
+Each view has its own history; no step reaches an issued document.
+
 ### The v3 storage port
 
 In the code (`@inevoice/storage/v3`, task M3); nothing in the app uses it
@@ -277,7 +298,9 @@ new renderer, the Sheet view — must keep them or change them here first.
 Defined now so the work in `PLAN.md` uses one vocabulary. Where the v3 model
 already has a term's shape, the entry says which part.
 
-**Invoice series** — the numbering a business owns. One continuous sequence per
+**Invoice series** — the numbering a business owns. *In the code since M2*
+(`issuing/series.ts`): templates, defaults, `fiscalYearOf`. Text kept here
+until the UI uses it (PV3). One continuous sequence per
 business, per series, per fiscal year: `ACME-26-0001`, `ACME-26-0002`. Unique
 by (business, series, fiscal year, sequence). A business has one series unless
 it has a reason for another (a second device issuing offline, a separate
@@ -301,6 +324,7 @@ issued document and the **issued record** it produces; the act itself is M2's.
 
 **Credit note** — an issued document that reverses all or part of an issued
 invoice, numbered in its own series, referencing the invoice it corrects.
+Its amounts are positive: what is credited (PLAN decision 21).
 *In v3:* a document of kind `creditNote`, which must name the invoice it
 corrects (`creditFor`: its id, number and issue date).
 
@@ -316,10 +340,6 @@ edited in place, with the design fully visible.
 fast keyboard entry, paste from a spreadsheet, typed custom columns and
 formulas. Both views edit the same record; an edit in one is undoable from the
 other.
-
-**Engine** — the module that owns the data: commands, the operation log, undo,
-storage and queries. It runs off the UI thread (a worker on the web, a utility
-process on desktop); the UI talks to it through one typed message channel.
 
 **Jurisdiction pack** — one country's (or standard's) rules: required fields,
 numbering constraints, tax rules, and the structured formats it exchanges

@@ -65,6 +65,15 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   planIssue: v3.planIssue,
   creditNoteDraft: v3.creditNoteDraft,
   seriesReport: v3.seriesReport,
+  formatAmount: v3.formatAmount,
+  formatMoney: v3.formatMoney,
+  parseAmount: v3.parseAmount,
+  formatDecimal: v3.formatDecimal,
+  parseDecimal: v3.parseDecimal,
+  formatDate: v3.formatDate,
+  label: v3.label,
+  termsLabel: v3.termsLabel,
+  annexLetter: v3.annexLetter,
 };
 
 describe("no exported pure function throws, on any plain data (R3)", () => {

@@ -44,3 +44,4 @@ export * from "./issuing/series";
 export * from "./issuing/issue";
 export * from "./issuing/creditNote";
 export * from "./issuing/report";
+export * from "./format/format";

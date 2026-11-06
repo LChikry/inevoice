@@ -20,6 +20,9 @@ importers:
       '@inevoice/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@inevoice/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@inevoice/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
@@ -29,6 +32,9 @@ importers:
       '@inevoice/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@inevoice/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@tanstack/react-query':
         specifier: 5.101.4
         version: 5.101.4(react@19.2.8)
@@ -155,6 +161,28 @@ importers:
       '@types/react':
         specifier: 19.2.17
         version: 19.2.17
+
+  packages/ui:
+    dependencies:
+      '@inevoice/core':
+        specifier: workspace:*
+        version: link:../core
+      '@inevoice/engine':
+        specifier: workspace:*
+        version: link:../engine
+      react:
+        specifier: 19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.17
+        version: 19.2.17
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.17)
 
   spikes/typst:
     dependencies:

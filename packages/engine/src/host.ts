@@ -96,6 +96,7 @@ export function serveEngine(
         );
         return;
       case "bye":
+        engine.forget(m.client);
         for (const [k, stop] of subs) {
           if (k.startsWith(`${m.client}\u0000`)) {
             stop();

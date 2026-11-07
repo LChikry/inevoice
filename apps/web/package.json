@@ -16,11 +16,7 @@
     "@inevoice/pdf": "workspace:*",
     "@inevoice/render": "workspace:*",
     "@inevoice/storage": "workspace:*",
-    "@inevoice/templates": "workspace:*",
     "@inevoice/ui": "workspace:*",
-    "@tanstack/react-query": "5.101.4",
-    "immer": "11.1.15",
-    "pdfjs-dist": "6.1.200",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

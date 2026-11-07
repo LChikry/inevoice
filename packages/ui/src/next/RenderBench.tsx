@@ -1,4 +1,4 @@
-import { computeTotals, type DraftDocument } from "@inevoice/core/v3";
+import { computeTotals, type DraftDocument } from "@inevoice/core";
 import { CLASSIC, ls001, LS001_PAYMENTS, recordView } from "@inevoice/document";
 import { applySvg, type Rendered } from "@inevoice/render";
 import "@inevoice/render/base.css";
@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRenderClient } from "../render";
 
 /**
- * The render module's benchmark (task P2), at `#/next/bench` in development:
+ * The render module's benchmark (task P2), at `#/bench` in development:
  * the spike's, ported. LS-001 at 26, 100 or 300 lines; 40 edits to a title
  * near the top, each measured from the edit to the frame that shows it
  * (latest-only rendering, waiting included); and a soak of 1,000 edits that
@@ -186,14 +186,14 @@ export function RenderBench() {
       <div className="bench-controls">
         <strong>Render benchmark</strong>
         {[26, 100, 300].map((n) => (
-          <button key={n} type="button" className="nx-btn" aria-pressed={lines === n} onClick={() => setLines(n)}>
+          <button key={n} type="button" className="bench-btn" aria-pressed={lines === n} onClick={() => setLines(n)}>
             {n} lines
           </button>
         ))}
-        <button type="button" className="nx-btn" onClick={() => void run(40, "40 edits")}>
+        <button type="button" className="bench-btn" onClick={() => void run(40, "40 edits")}>
           Run 40 edits
         </button>
-        <button type="button" className="nx-btn" onClick={() => void run(1000, "Soak, 1,000 edits")}>
+        <button type="button" className="bench-btn" onClick={() => void run(1000, "Soak, 1,000 edits")}>
           Soak 1,000
         </button>
         <span role="status">{status}</span>

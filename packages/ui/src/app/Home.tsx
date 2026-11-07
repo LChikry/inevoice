@@ -1,4 +1,4 @@
-import { formatDate, formatMoney, type CurrencyCode } from "@inevoice/core/v3";
+import { formatDate, formatMoney, type CurrencyCode } from "@inevoice/core";
 import type { DocumentSummary } from "@inevoice/engine";
 import { useMemo, useState } from "react";
 import { useCommand, useQuery } from "../engine";

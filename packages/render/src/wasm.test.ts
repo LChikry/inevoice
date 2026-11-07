@@ -1,4 +1,4 @@
-import { computeTotals, type DraftDocument } from "@inevoice/core/v3";
+import { computeTotals, type DraftDocument } from "@inevoice/core";
 import { CLASSIC, ls001, LS001_PAYMENTS, recordView } from "@inevoice/document";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";

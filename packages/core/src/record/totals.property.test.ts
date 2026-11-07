@@ -1,7 +1,5 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { computeTotals as computeTotalsV2 } from "../money";
-import type { Discount as DiscountV2, LineItem } from "../types";
 import { CURRENCY_CODES, type CurrencyCode } from "./currency";
 import { pow10, toScaled } from "./decimal";
 import { DocumentSchema, type DraftDocument } from "./document";
@@ -431,87 +429,5 @@ describe("at the bounds", () => {
     ]);
     expect(t.subtotal).toBe(MAX_AMOUNT);
     expect(t.total).toBe(1);
-  });
-});
-
-describe("against v2", () => {
-  // Wherever v2 can express a document and its float arithmetic is still
-  // exact, v3 must give the same totals: the rules did not change, only the
-  // arithmetic. Bounds keep v2 exact (every product under 2^53): unit prices
-  // within ±10^4, quantities up to 1000 with 3 decimals, rates with 2, at most
-  // 8 lines. MGA and MRU are left out: v2 counts their minor units in fifths.
-  const v2Currency = fc.constantFrom(...CURRENCY_CODES.filter((c) => c !== "MGA" && c !== "MRU"));
-  const v2Rate = fc.oneof(fc.constant("0"), decimalUpTo(100, 2));
-  const v2Line = fc.record({
-    quantity: decimalUpTo(1000, 3),
-    unitPrice: fc.integer({ min: -10_000, max: 10_000 }),
-    rate: v2Rate,
-  });
-  const v2Discount: fc.Arbitrary<Discount | undefined> = fc.option(
-    fc.oneof(
-      v2Rate.map((r): Discount => ({ kind: "percent", rate: r })),
-      fc.integer({ min: 0, max: 100_000_000 }).map(fixed),
-    ),
-    { nil: undefined },
-  );
-  const comparable = fc
-    .record({
-      lines: fc.array(v2Line, { maxLength: 8 }),
-      discount: v2Discount,
-      payments,
-      currency: v2Currency,
-    })
-    .map(toCase);
-
-  it("gives the same totals as v2's computeTotals", () => {
-    fc.assert(
-      fc.property(comparable, ({ doc, payments }) => {
-        assertValid({ doc, payments });
-        const v3 = computeTotals(doc, payments);
-        const items: LineItem[] = doc.lines.map((l) => ({
-          id: l.id,
-          title: l.title,
-          qty: Number(l.quantity),
-          unitPrice: l.unitPrice,
-          taxPct: Number(l.tax.rate),
-          annexRefs: [],
-        }));
-        const discountV2: DiscountV2 | undefined =
-          doc.discount === undefined
-            ? undefined
-            : doc.discount.kind === "percent"
-              ? { kind: "pct", value: Number(doc.discount.rate) }
-              : { kind: "fixed", value: doc.discount.amount };
-        const v2 = computeTotalsV2({
-          items,
-          currency: doc.currency,
-          paid: v3.paid,
-          ...(discountV2 !== undefined ? { discount: discountV2 } : {}),
-        });
-        // v2 can return -0 (a 0% discount on a negative subtotal, multiplied
-        // in floats); v3 computes in bigint, which has no -0. They are equal
-        // numbers (`-0 === 0`) and v2's formatter prints no sign for -0, so
-        // the comparison treats them as one.
-        const unsigned = (n: number) => (n === 0 ? 0 : n);
-        expect({
-          subtotal: v3.subtotal,
-          discountAmt: v3.discountAmount,
-          taxAmt: v3.taxAmount,
-          hasTax: v3.hasTax,
-          total: v3.total,
-          paid: v3.paid,
-          balanceDue: v3.balanceDue,
-        }).toEqual({
-          ...v2,
-          subtotal: unsigned(v2.subtotal),
-          discountAmt: unsigned(v2.discountAmt),
-          taxAmt: unsigned(v2.taxAmt),
-          total: unsigned(v2.total),
-          paid: unsigned(v2.paid),
-          balanceDue: unsigned(v2.balanceDue),
-        });
-      }),
-      { numRuns: 1000 },
-    );
   });
 });

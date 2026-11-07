@@ -17,7 +17,7 @@ import {
   type LabelKey,
   type Line,
   type PartySnapshot,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 
 /**
  * The **record view**: a document as the Typst program reads it — every

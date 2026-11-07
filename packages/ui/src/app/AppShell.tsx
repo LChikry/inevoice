@@ -10,7 +10,7 @@ import { Setup } from "./Setup";
 /**
  * The v3 app: Home (every document), a document in the Page view, clients,
  * and the business's settings. Routes live in the URL's hash under `base`
- * (`#/next` while the v3 app grows beside v2; `#` once it is the app).
+ * (`#`).
  */
 export type Route = { name: "home" } | { name: "doc"; id: string } | { name: "clients" } | { name: "settings" };
 

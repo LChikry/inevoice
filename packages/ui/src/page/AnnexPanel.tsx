@@ -1,4 +1,4 @@
-import { annexLetter, type Annex } from "@inevoice/core/v3";
+import { annexLetter, type Annex } from "@inevoice/core";
 import { useEffect, useRef, useState } from "react";
 import { useCommand, useEngine } from "../engine";
 import { TextInput } from "../fields";

@@ -7,84 +7,23 @@ messages. Add a term the moment you name a new concept; move a term from
 
 ## In the code
 
-Two models exist side by side. **The running app uses the v2 model**
-(`@inevoice/core`), whose terms come first. The **v3 model**
-(`@inevoice/core/v3`, task M1) is in the code and tested, but nothing in
-the app uses it yet: the v3 app grows beside the v2 one (from M4) and replaces
-it whole (V1), with nothing converted between them; its terms follow under
-*The v3 model*. Where the two use one word differently, the v3 entry says so.
+The app runs on one model (`@inevoice/core`). Until task V1 a v2 model ran
+the app while this one grew beside it; V1 deleted v2, and its terms
+(invoice, portable invoice, acronym and its sequence, slot and variant,
+template preset, schema version, draft/final) left with it. A term marked
+"(v3)" below is one whose v2 meaning differed.
 
-**Invoice** — the document, and the unit of storage. Everything an invoice
-needs to render is on the record — parties, line items, discount, footer, its
-list of annexes and its slot choices — except the annex PDFs (see **Annex
-bytes**). Nothing is resolved by reference at render time, so an invoice
-imported from another machine renders identically without its clients or
-templates.
-
-**Portable invoice** — an invoice together with its annex bytes: the unit that
-leaves or enters the app (PDF export, JSON export, import), as opposed to the
-row that is stored.
-
-**Client** — a saved billing counterparty. An invoice may be attached to one
-(`clientId`) or not. Attaching **copies** the client's details into `billTo`;
-it does not link them. Editing a client never rewrites past invoices: an
-invoice is a record of what was sent. Deleting a client moves its invoices to
-Unregistered; it never deletes them.
-
-**Unregistered** — the Home group for invoices with no `clientId`. Not a
+**Unregistered** — the Home group for documents with no client. Not a
 client and not a placeholder record: the absence of one.
-
-**Acronym** — a client's short prefix (`Acme Industries` → `AI`). Unique across
-clients, stored normalised (trimmed, upper case). The app's suggestion is only
-a suggestion; storage refuses a second client with a taken acronym, and an
-import renames an incoming one (`AI` → `AI2`) rather than fail.
-
-**Acronym sequence** — today's numbering: `AI-001`, `AI-002`, … per acronym,
-next number = highest stored + 1, never a stored counter. **Being replaced** by
-the invoice series (see Planned) — it numbers drafts, lets a deleted number be
-reused, and splits numbering by client, which several jurisdictions do not
-accept.
-
-**Line item** — one row of the items table. `unitPrice` may be negative: that
-is a **credit line**, and it is supported.
 
 **Minor units** — every money amount is an integer in the currency's smallest
 unit: 1234 is $12.34, ¥1234 or 1.234 BHD depending on the ISO exponent. There
 are no floats in money anywhere.
 
-**Annex** — a PDF attached to an invoice. On the invoice it is a small record
-(id, title, file name, size). Annexes are lettered A, B, C… **by position**:
-the letter is derived from the annex's place in the list and never stored.
-
-**Annex bytes** — the PDF an annex stands for, stored apart from the invoice
-under (invoice id, annex id), so saving an invoice never rewrites a PDF. Bytes
-exist for an annex if and only if the stored invoice lists it.
-
-**Citation** — a line item referencing an annex, rendered as superscript `[A]`.
+**Citation** — a line referencing an annex, rendered as superscript `[A]`.
 Many-to-many. Removing an annex drops every citation of it.
 
-**Slot** / **Variant** — the five fixed regions (`header`, `parties`, `items`,
-`totals`, `footer`) and their swappable implementations (`header/A`, …). Each
-variant exists twice, as HTML for the editor and react-pdf for the export.
-Variant ids are persisted, so core owns the closed list; an unknown id coerces
-to the slot's default on import and is reported. **Being replaced** by the
-design (see Planned).
-
-**Template preset** — a named set of slot choices. Applying one copies its
-choices onto the invoice; deleting a preset never changes an invoice.
-**Built-in** presets are computed from code, have no id, and cannot be
-deleted; only presets the user saved are stored.
-
-**Schema version** — the shape version of an invoice on disk and in an export
-(currently 2). An export of another version is rejected with a message saying
-so; a database written by an older build is converted when opened.
-
-**Draft / final** — an invoice's status. Final is a soft lock today (one click
-unlocks it). **Being replaced** by issuing (see Planned).
-
-### The v3 model
-
-Not yet used by the running app (see above).
+### The model
 
 **Document** — an invoice or a credit note (`kind`), a draft or issued
 (`status`): the unit of storage that replaces **Invoice**. It holds the
@@ -115,7 +54,7 @@ client; without it the document is Unregistered. Either may be incomplete — a
 buyer being typed by hand has no name yet; what a document must contain to
 be issued is the active jurisdiction's rule, checked at issue.
 
-**Client** (v3) — a saved billing counterparty, as in v2, with no **acronym**:
+**Client** (v3) — a saved billing counterparty, as in v2, with no acronym:
 it left with the acronym sequence. Holds lists of addresses and contacts (the
 first of each is what a new document copies), tax identifiers, and a default
 currency and language. An address may have no country yet, and a contact's
@@ -221,7 +160,7 @@ checks those.
 
 ### The engine
 
-In the code (`packages/engine`, task M4); the v3 app at `#/next` uses it.
+In the code (`packages/engine`, task M4).
 
 **Engine** — the one owner of the data: it keeps the library in memory,
 applies commands, writes them to storage with their operations, and answers
@@ -240,14 +179,13 @@ the result changes.
 to one field each within 1.5 s of the last (typing a word is one step).
 Each view has its own history; no step reaches an issued document.
 
-### The v3 storage port
+### The storage port
 
-In the code (`@inevoice/storage/v3`, task M3); nothing in the app uses it
-until the engine does (M4). A v3 database is one of its own, not the v2 app's.
+In the code (`@inevoice/storage`, task M3); only the engine uses it.
 
 **Storage port** (v3) — `StoragePort`: everything the engine may know about
 where records live. Adapters: in memory, IndexedDB, and SQLite to come; one
-contract suite holds them equal. Not v2's `StorageAdapter`.
+contract suite holds them equal.
 
 **Changeset** — the writes applied together, all or nothing, in one
 transaction: puts of whole records, tombstones, and deletes (of unused

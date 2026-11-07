@@ -1,4 +1,4 @@
-import { COUNTRY_CODES, countryName, type Client } from "@inevoice/core/v3";
+import { COUNTRY_CODES, countryName, type Client } from "@inevoice/core";
 import { useState } from "react";
 import { useCommand, useQuery } from "../engine";
 import { TextInput } from "../fields";

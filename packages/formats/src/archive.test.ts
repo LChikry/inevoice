@@ -1,4 +1,4 @@
-import { assetHash, type Asset } from "@inevoice/core/v3";
+import { assetHash, type Asset } from "@inevoice/core";
 import { FIXTURE_BUSINESS, FIXTURE_CLIENTS, ls001, LS001_PAYMENTS } from "@inevoice/document";
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -96,7 +96,7 @@ describe("archives", () => {
     const parts = Array.from({ length: 50 }, () => chunk);
     const big = new Blob(parts);
     // Its name, streamed (the fixture itself must not hold 200 MB either).
-    const { blobHash } = await import("@inevoice/core/v3");
+    const { blobHash } = await import("@inevoice/core");
     const { hash } = await blobHash(big);
     const contents = await library();
     contents.assets.push({ asset: { hash, mediaType: "application/pdf", size: big.size }, bytes: async () => big });

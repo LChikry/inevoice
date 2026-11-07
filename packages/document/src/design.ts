@@ -1,4 +1,4 @@
-import { DesignIdSchema, RESERVED_KEYS, type DesignId } from "@inevoice/core/v3";
+import { DesignIdSchema, RESERVED_KEYS, type DesignId } from "@inevoice/core";
 import { z } from "zod";
 
 /**

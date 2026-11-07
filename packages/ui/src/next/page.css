@@ -1,0 +1,130 @@
+/* The bundled faces the page is set in (packages/document/fonts), so the
+   editor's input over a printed value draws the very glyphs Typst drew —
+   not a look-alike, or whatever the system has. Loaded when first used. */
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/Inter-400.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/Inter-500.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/Inter-600.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/Inter-700.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSans_400Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSans_400Regular_Italic.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSans_600SemiBold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSans_700Bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans Arabic";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSansArabic_400Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Noto Sans Arabic";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("../../../document/fonts/NotoSansArabic_700Bold.ttf") format("truetype");
+}
+
+.bench-btn {
+  font: inherit;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #cfcfca;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bench-btn:disabled {
+  color: #6b6b67;
+  cursor: default;
+}
+.bench-btn-primary {
+  background: #1f3fbf;
+  border-color: #1f3fbf;
+  color: #fff;
+}
+.bench-btn-quiet {
+  border-color: transparent;
+  background: none;
+}
+
+/* The render benchmark (P2), #/bench. */
+.bench {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  font: 13px/1.45 Inter, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  background: #e9e9e6;
+}
+.bench-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 16px;
+  background: #fff;
+  border-bottom: 1px solid #ddd;
+}
+.bench-results {
+  margin: 0;
+  padding: 6px 16px 6px 36px;
+  background: #fff;
+  font-size: 12px;
+}
+.bench-scroll {
+  flex: 1;
+  overflow: auto;
+}
+.bench-pages {
+  width: max-content;
+  margin: 24px auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}

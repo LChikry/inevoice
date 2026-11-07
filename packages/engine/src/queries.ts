@@ -6,7 +6,7 @@ import {
   type DocumentTotals,
   type IssueProblem,
   type Payment,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { z } from "zod";
 
 /**

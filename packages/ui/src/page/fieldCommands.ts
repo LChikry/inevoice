@@ -1,4 +1,4 @@
-import type { Address, Terms } from "@inevoice/core/v3";
+import type { Address, Terms } from "@inevoice/core";
 import type { FieldTarget } from "@inevoice/document";
 import type { Command } from "@inevoice/engine";
 

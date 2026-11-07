@@ -98,7 +98,7 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → V1 (switch `apps/web` to the v3
+**Next, in order:** close PV1–PV3 (above) → Q3, Q2 (switch `apps/web` to the v3
 app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
 
@@ -137,7 +137,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | PV1 | Page canvas: pages, zoom, rendering | P2, M4 | in progress (built; checks open) |
 | PV2 | Editing on the page | PV1 | in progress (built; checks open) |
 | PV3 | Structure edits: lines, annexes, clients | PV2 | in progress (built; checks open) |
-| V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | todo |
+| V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | done (spikes/typst kept: **Owner**) |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | todo |
 | SV2 | Typed custom columns and formulas | SV1 | todo |
@@ -1256,6 +1256,44 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — V1, the app on v3.** `apps/web` boots the v3 app at its
+  root (`Root.tsx`; routes under `#`; `#/next` is gone, `#/bench` stays in
+  development) on the database `"inevoice"`. The engine worker, holding the
+  engine lock, deletes `"inevoice-next"` and a v2 `"inevoice"` before it
+  opens the library — told by the asset-bytes store a v3 library has (no
+  migration, decision 18; any local test data is gone with it). Deleted:
+  `packages/templates`, react-pdf and the v2 export path of
+  `packages/pdf` (its root is now the Typst-page module; `merge.ts` stays),
+  the v2 model (`@inevoice/core`'s root is the former `/v3` entry, which is
+  gone, and dinero.js with it), the v2 storage port and Dexie adapter
+  (`@inevoice/storage`'s root is the former `/v3`), `apps/web`'s v2 views,
+  data module, PDF worker, router and styles, TanStack Query and immer from
+  the app. The dev seed is `__seedFixture()` at the root. The UI now loads
+  the bundled faces with `@font-face` (they had never been declared: the
+  page editor's input matched the printed text only where Inter was
+  installed). The interim M4 screen's dead CSS went; `next.css` is
+  `page.css`. README invariants 2–6 and 8–13, 17, 19, 20 rewritten or
+  retired; CONTEXT's v2 terms removed.
+  *Not done:* `spikes/typst` was to be deleted, but the owner has an
+  uncommitted edit in it: it is out of the workspace (no longer built or
+  type-checked) and left on disk for the owner to delete.
+  *Measured.* Gate green: 34 test files, 502 tests (the v2 suites went with
+  v2). First-screen JavaScript `index-*.js` 498.8 kB / 155.4 kB gzip
+  (budget 200 kB); Typst, pdf-lib and pdf.js load only in workers or lazily.
+  *Verified live* (the root URL, dev server): a planted v2-shaped
+  `"inevoice"` (version 40, no asset store) was deleted and a fresh library
+  opened on the first-run screen; `__seedFixture()` seeded LS-001; "New
+  invoice" from Home, then typed on the page with real keys ("Website
+  audit", 2 × 1,500.00 → MAD 3,600.00 with tax), a client linked, issued as
+  KESTREL-26-0001, its PDF downloaded (intercepted) and read back with pdf.js
+  (number, line, client and total on it).
+  Production build (`vite preview`, a fresh origin): the first-run screen,
+  a business named, "New invoice" drawn by the WASM worker, a draft PDF
+  made, the issue dialog listing what blocks it in words; no dev seed in it.
+  Found for A2: a fresh business's first line is standard-rated at 0 %,
+  which issuing then refuses — the first-run defaults should set a rate or
+  ask. *Not verified:* the bundled faces' load timing.
 
 - **2026-11-07 — M5, the `.invoice` package and the backup.** New
   `packages/formats` (the target architecture's): one zip format for both

@@ -7,7 +7,7 @@ import {
   type Line,
   type LineTax,
   type Terms,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import type { Draft } from "immer";
 import type { DocumentEdit, PathStep } from "./commands";
 

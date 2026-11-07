@@ -1,6 +1,6 @@
-import { computeTotals, type DraftDocument } from "@inevoice/core/v3";
+import { computeTotals, type DraftDocument } from "@inevoice/core";
 import { CLASSIC, ls001, LS001_PAYMENTS, recordView } from "@inevoice/document";
-import { draftFiles, sentPdf, type ExportAnnex } from "@inevoice/pdf/document";
+import { draftFiles, sentPdf, type ExportAnnex } from "@inevoice/pdf";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFRawStream, degrees } from "pdf-lib";
 import { mkdir, readdirSync, readFileSync, writeFileSync } from "node:fs";

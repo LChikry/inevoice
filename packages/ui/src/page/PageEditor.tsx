@@ -16,7 +16,7 @@ import {
   type Language,
   type LineTax,
   type Terms,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import type { FieldMap, FieldTarget } from "@inevoice/document";
 import type { FieldBox } from "@inevoice/render";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";

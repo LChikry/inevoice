@@ -5,12 +5,10 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./v3": "./src/v3.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
-    "dinero.js": "^2.0.2",
     "zod": "4.4.3"
   },
   "devDependencies": {

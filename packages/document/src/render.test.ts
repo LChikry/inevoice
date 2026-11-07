@@ -1,4 +1,4 @@
-import { computeTotals, DocumentSchema, type Document } from "@inevoice/core/v3";
+import { computeTotals, DocumentSchema, type Document } from "@inevoice/core";
 import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

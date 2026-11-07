@@ -1,4 +1,4 @@
-import type { Business, Client, DraftDocument, Line, Payment } from "@inevoice/core/v3";
+import type { Business, Client, DraftDocument, Line, Payment } from "@inevoice/core";
 
 /**
  * The worked example in v3 terms — LS-001 as v2's dev fixture builds it: 26

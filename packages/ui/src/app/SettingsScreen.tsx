@@ -13,11 +13,11 @@ import {
   fiscalYearOf,
   seriesFor,
   type Business,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { STARTER_DESIGNS } from "@inevoice/document";
 import { useCommand, useQuery } from "../engine";
 import { ParsedInput, TextArea, TextInput } from "../fields";
-import { parseDecimal } from "@inevoice/core/v3";
+import { parseDecimal } from "@inevoice/core";
 
 /**
  * The business: who invoices, how they are paid, what a new document starts

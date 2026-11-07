@@ -5,7 +5,7 @@ import {
   parseAmount,
   type CurrencyCode,
   type Document,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { recordView, STARTER_DESIGNS, starterDesign } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
 import type { ExportRequest } from "@inevoice/render";

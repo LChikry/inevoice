@@ -1,4 +1,4 @@
-import { MemoryStorage, type StoragePort } from "@inevoice/storage/v3";
+import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
 import { EngineClient } from "./client";
 import { Engine } from "./engine";

@@ -13,7 +13,7 @@ import {
   type Document,
   type IssuedRecord,
   type Payment,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { z } from "zod";
 import { readZip, writeZip, type ZipInput } from "./zip";
 

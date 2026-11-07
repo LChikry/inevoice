@@ -7,9 +7,9 @@ import {
   type Document,
   type IssuedRecord,
   type Payment,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import type { ArchiveContents, ArchiveRead } from "@inevoice/formats";
-import type { StoragePort, Write } from "@inevoice/storage/v3";
+import type { StoragePort, Write } from "@inevoice/storage";
 
 /**
  * Backups and `.invoice` packages, the engine's side (task M5): what goes

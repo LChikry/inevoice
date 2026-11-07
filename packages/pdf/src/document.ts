@@ -1,4 +1,4 @@
-import { annexLetter, label, type Language } from "@inevoice/core/v3";
+import { annexLetter, label, type Language } from "@inevoice/core";
 import { PDFDocument } from "pdf-lib";
 import { annexBundle, mergeWithAnnexes, type AnnexDocument } from "./merge";
 

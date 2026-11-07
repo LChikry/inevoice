@@ -1,5 +1,5 @@
-import { MAX_DRIFT_MS, type Business, type Document } from "@inevoice/core/v3";
-import { MemoryStorage, type StoragePort } from "@inevoice/storage/v3";
+import { MAX_DRIFT_MS, type Business, type Document } from "@inevoice/core";
+import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
 import type { Command, CommandResult } from "./commands";
 import { Engine, type IssueRenderer } from "./engine";

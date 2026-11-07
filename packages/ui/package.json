@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./next.css": "./src/next/next.css",
+    "./page.css": "./src/next/page.css",
     "./app.css": "./src/app/app.css"
   },
   "dependencies": {

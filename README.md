@@ -14,70 +14,67 @@ It is built around three things:
 
 Hence two views of the same invoice: the **Page view** and the **Sheet view**.
 
-**Status: alpha.** What runs today is a web prototype (React + IndexedDB, PDF
-export through react-pdf). [`PLAN.md`](PLAN.md) is the path from here to a
-downloadable Electron alpha on macOS, Windows and Linux plus an offline web app
-— with radical changes to the data model, the renderer and the process layout.
+**Status: alpha.** What runs today is the web app: the Page view on Typst
+(WASM, in a worker), an engine in a worker that owns the data (IndexedDB),
+issuing with stored PDFs, backups. [`PLAN.md`](PLAN.md) is the path from here
+to a downloadable Electron alpha on macOS, Windows and Linux plus an offline
+web app.
 
 | File | What it is |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | How to work in this repo — priorities, standards, workflow. Read first. |
 | [`CONTEXT.md`](CONTEXT.md) | Vocabulary and the domain rules every rewrite must keep. |
 | [`PLAN.md`](PLAN.md) | The work plan: tasks, order, status, decisions. |
-| [`spikes/typst/`](spikes/typst/) | The rendering-engine spike and its measurements. |
+| [`spikes/typst/`](spikes/typst/) | The rendering-engine spike and its measurements (no longer built: it ran on the deleted v2 model). |
 
 ## Running it
 
 ```bash
 pnpm install
 pnpm dev          # Vite dev server on :5173
-pnpm test         # vitest, node-only
+pnpm test         # vitest, in Node (one file in jsdom)
 pnpm typecheck
 pnpm build
 ```
 
-In development, `__seedFixture()` in the browser console wipes the database and
-seeds a worked example (two clients, a multi-page invoice `LS-001` with
-annexes, a credit line). At `#/next` it seeds the v3 library instead
-(`apps/web/src/next/seed.ts`): it deletes `"inevoice-next"`, reloads, and sends
-the business, both clients, LS-001 (26 lines, two annexes with real PDFs, a
-payment) and a 300-line draft through the engine's commands. Close other tabs
-first. Both are excluded from production builds.
+In development, `__seedFixture()` in the browser console wipes the library and
+seeds the worked example (`apps/web/src/dev/seed.ts`): it deletes
+`"inevoice"`, reloads, and sends the business, both clients, LS-001 (26 lines,
+two annexes with real PDFs, a payment) and a 300-line draft through the
+engine's commands. Close other tabs first. It is excluded from production
+builds. `#/bench` (development) is the render benchmark.
 
 ## Layout today
 
 ```
-packages/core        domain model, money, numbering, schemas, import policy
-  src/v3.ts          the v3 model, as `@inevoice/core/v3` — used by the v3
-                     app at #/next: record/ (business, client, document, lines,
-                     payments, totals, EN 16931 map), design/, assets/, issued/,
-                     operations/ (op log shape, hybrid logical clock),
-                     issuing/ (series, issue checks, credit notes), format/
-packages/storage     StorageAdapter port + Dexie / in-memory adapters,
-                     autosave and annex staging
-  src/v3/            the v3 port, as `@inevoice/storage/v3`, used by the
-                     engine: port.ts, rules.ts (every rule, once), memory and
-                     IndexedDB adapters
-packages/engine      the v3 engine (M4): commands, op log, undo, subscriptions,
-                     issuing; the view↔engine protocol and EngineClient
-packages/ui          the v3 app's views (React), talking only to the engine:
-                     app/ (shell, Home, clients, business), page/ (the Page
-                     view: canvas, in-place editor, line tools, annexes, issue)
-packages/render      the render module: typst.ts (WASM) host, its worker,
-                     RenderClient (latest-only, worker recycling), SVG patching
+packages/core        the data model and domain functions: record/ (business,
+                     client, document, lines, payments, totals, EN 16931 map),
+                     design/, assets/ (hashes), issued/, operations/ (op log
+                     shape, hybrid logical clock), issuing/ (series, issue
+                     checks, credit notes), format/ (money, dates, labels)
+packages/storage     the storage port: port.ts, rules.ts (every rule, once),
+                     memory and IndexedDB adapters, one contract suite
+packages/engine      the engine: commands, op log, undo, subscriptions,
+                     issuing, archives; the view↔engine protocol, EngineClient
+packages/formats     what leaves and comes back: the backup and the .invoice
+                     package (its own small zip container)
 packages/document    the design model, the record view, the Typst program,
                      starter designs, bundled OFL fonts (fonts/)
-packages/templates   slot variants: html/ (editor) and pdf/ (react-pdf)
-packages/pdf         export pipeline: react-pdf render → pdf-lib merge/stamp
-apps/web             the application
-  src/data/          the only path to stored state
-  src/pdf/           the PDF worker and the app's side of it
-  src/next/          the v3 app at #/next (dev only): engine worker, root
-spikes/typst         rendering-engine spike (not part of the app)
+packages/render      the render module: typst.ts (WASM) host, its worker,
+                     RenderClient (latest-only, worker recycling), SVG patching
+packages/pdf         PDF files from Typst pages: annexes stamped and merged,
+                     the PDF as sent, cut back into parts (pdf-lib)
+packages/ui          the views (React), talking only to the engine: app/
+                     (shell, Home, clients, business, backup), page/ (the Page
+                     view: canvas, in-place editor, line tools, annexes, issue)
+apps/web             the application: Root, the engine and render workers,
+                     names, the dev seed
+spikes/typst         rendering-engine spike (not built; see its README)
 ```
 
-Dependencies point one way: `core` knows nothing of the others; `templates`
-and `storage` depend only on `core`; `apps/web` depends on all of them.
+Dependencies point one way: `core` knows nothing of the others; `storage`,
+`document` and `formats` depend on `core`; `engine` on those; `ui` talks to
+the engine and the renderer; `apps/web` wires them.
 
 ## Invariants of the current code
 
@@ -89,66 +86,31 @@ the part they protect — when a task removes one, it removes it here too.
    worker today and in a Node utility process later. (`Blob`, `crypto` and
    `structuredClone` are tolerated — they are global in Node ≥ 19 and in
    workers.)
-2. **Only `apps/web/src/data/` touches storage.** Views never import Dexie or
-   `StorageAdapter`; domain assembly ("deleting a client moves its invoices")
-   lives above the port, in `data/commands.ts`, so every backend gets it free.
-   The port guards only the consistency of its own rows. The v3 port
-   (`StoragePort`) will be touched only by the engine (M4); it guards the
-   model's rules itself (invariant 21), and domain assembly — which records
-   a command writes — stays the engine's.
-3. **`@tanstack/react-query` is imported only under `apps/web/src/data/`.**
-   The data module's interface is domain-shaped (`useInvoice(id)` →
-   `{ invoice, loading, notFound }`), so the cache can be replaced without
-   touching a view.
-4. **`@inevoice/templates`'s root export is HTML-only**;
-   `@inevoice/templates/pdf` is a separate entry. That split is what
-   keeps react-pdf out of the main chunk. Anything shared between the two
-   registries must be **type-only** (`src/variantSpec.ts`) — a value import of
-   both halves roughly doubles the main bundle. Check `dist/assets/index-*.js`
-   after touching either registry.
-5. **Layout constants shared by both renderers live in
-   `packages/templates/src/tokens.ts` and nowhere else**, or the editor and
-   the PDF drift. Nothing checks structural drift between the two
-   implementations of a variant except looking at them.
-6. **`packages/pdf` and `apps/web/src/pdf/pdfWorker.ts` stay DOM-free.**
-   `workerShim.ts`'s `window ??= globalThis` is load-bearing and imported
-   first. The two font loaders (`templates/src/pdf/fonts.ts`,
-   `pdf/src/merge.ts`) branch on `file:` versus http(s) so export also runs in
-   Node — keep both branches the same shape; the export tests depend on them.
+2. **Only the engine touches storage.** Views reach data through
+   `EngineClient` (`useQuery`, `useCommand`); the port guards the model's
+   rules itself (invariant 21), and which records a command writes is the
+   engine's.
+3. *(Retired with v2, V1: TanStack Query.)*
+4. *(Retired with v2, V1: the templates' split entries.)*
+5. *(Retired with v2, V1: layout constants shared by two renderers.)*
+6. **`packages/pdf` stays DOM-free.** It runs in the render and engine
+   workers and in Node; `merge.ts`'s font loader branches on `file:` versus
+   http(s) so it also runs in the tests — keep both branches the same shape.
 7. **Every PDF export path survives any Unicode.** The annex banner embeds
    Inter via fontkit, **whole** (`subset: false` — pdf-lib's subsetter emitted
    glyphs without outlines), and substitutes codepoints it cannot draw.
-8. **Annex bytes are never on the invoice record.** `putInvoice` writes the row
-   and reconciles its annex bytes in one transaction; there is no method that
-   writes or deletes bytes alone. The key is (invoice id, annex id) on
-   purpose: an import duplicates a colliding invoice under a new id but keeps
-   its annex ids. Anything needing bytes carries them as a `PortableInvoice`.
-9. **An annex's letter is its position** in `Invoice.annexes`
-   (`annexLetter(index)`). Nothing stores one.
-10. **In a react-pdf variant, no block carries a bottom margin.** react-pdf
-    moves a block to the next page when it fits but its bottom margin does
-    not — for the items table that was the whole table. The gap between two
-    blocks is the leading space of the second. `pagination.test.ts` checks the
-    series 0–40 items in three layouts.
-11. **The editor's page count is the renderer's.** `usePagination` asks the PDF
-    worker; measuring the HTML sheet is only the first guess and the fallback.
-    Do not refine the measurement into a rival — it cannot know the break
-    rules.
-12. **Acronyms are unique in storage**, not just in the form: Dexie's index is
-    `&acronym`, the in-memory adapter enforces the same, `putClient` rejects
-    with `AcronymTakenError`.
+8. **An annex's bytes are never on the document.** The document names its
+   asset by hash; the bytes are stored once, apart (invariant 21).
+9. **An annex's letter is its position** in `Document.annexes`
+   (`annexLetter(index)`): citations, the annex list and the banners agree
+   because nothing stores one.
+10. *(Retired with v2, V1: react-pdf's bottom margins.)*
+11. *(Retired with v2, V1: the editor's page count is now the layout's own.)*
+12. *(Retired with v2, V1: client acronyms.)*
 
-### The v3 model (`@inevoice/core/v3`)
+### The model (`@inevoice/core`)
 
-In the code since M1; the v3 app at `#/next` (development builds only, M4)
-uses it, and the production bundle does not contain it.
-
-13. **v3 stays behind its own entry.** The root export never re-exports it,
-    and v3's own modules import nothing from v2 (only its tests do, to compare
-    with it); storage's v3 port is `@inevoice/storage/v3`. Nothing converts
-    data between the models (PLAN decision 18). The first task that imports
-    v3 into the app checks `dist/assets/index-*.js`: today it is not in the
-    bundle at all.
+13. *(Retired, V1: v3 was kept behind its own entry while v2 lived.)*
 14. **Decimals never pass through `Number`** on a money path. Quantities,
     rates and percentages are canonical decimal strings, read with `toScaled`;
     `Number(line.quantity)` compiles and brings binary floating point back.
@@ -169,13 +131,8 @@ uses it, and the production bundle does not contain it.
     rules would make records issued under the old ones unloadable. `IssuedRecord` is branded, so an object
     literal does not typecheck as one; a cast still would, and is the one way
     around the rule.
-17. **MGA and MRU minor units differ between the models.** v2 counts fifths
-    (dinero.js models them as base 5, exponent 1), v3 hundredths (ISO 4217's
-    exponent 2): a v2 amount in either is not a v3 amount, so a test or a
-    tool comparing the models multiplies it by 20. v2's arithmetic in those
-    two currencies is also wrong whenever a quantity is fractional or a
-    percentage applies (10% tax on 100 gives 40); v3's is not.
-18. **v3's code lists are append-only**: currencies, countries, units, VAT
+17. *(Retired with v2, V1: MGA and MRU are counted in hundredths, ISO 4217's.)*
+18. **The code lists are append-only**: currencies, countries, units, VAT
     categories, tax-id schemes and media types. Stored documents and issued
     records hold these codes, and an issued record is parsed back against
     today's schema — so removing or renaming a code makes them unparseable,
@@ -270,23 +227,20 @@ uses it, and the production bundle does not contain it.
 
 ### The database's name
 
-19. **The app's IndexedDB database is `"inevoice"`.** Builds before the
-    rename (task Q0) used `"invoice-maker"`; a database left under that name
-    is ignored — no build reads or moves it, because there was no data to
-    carry (PLAN decision 18). Until the first public alpha a change may also
-    start `"inevoice"` afresh, and says so.
+19. **The app's IndexedDB database is `"inevoice"`.** The engine worker,
+    holding the engine lock, deletes what earlier builds left before it
+    opens it (`apps/web/src/names.ts`): `"inevoice-next"`, and `"inevoice"`
+    itself when it is v2's — told by the asset-bytes store a library has and
+    v2's never had. Nothing is read or moved (PLAN decision 18); until the
+    first public alpha a change may start `"inevoice"` afresh, and says so.
 
-### The v3 storage port (`@inevoice/storage/v3`)
+### The storage port (`@inevoice/storage`)
 
 In the code since M3; the engine (M4) is its only user.
 
-20. **A v3 database is a database of its own, never `"inevoice"` before
-    V1.** `IndexedDbStorage(name)` has no default name on purpose: the v2
-    app holds `"inevoice"` (Dexie v4) until task V1 replaces it, and opening
-    a v2 database with the v3 schema would destroy what the v2 app runs on.
-    M4 opens `"inevoice-next"`; V1 moves the v3 app to `"inevoice"`,
-    starting afresh (PLAN decisions 18, 19).
-21. **Every rule of `apply` is in `v3/rules.ts`, once.** An adapter supplies
+20. **`IndexedDbStorage(name)` has no default name.** The app names its
+    database; each test opens a fresh one.
+21. **Every rule of `apply` is in `rules.ts`, once.** An adapter supplies
     reads of what it stores (`Stored`) and writes the plan `planChangeset`
     returns, in the same transaction; it never checks a rule itself, or two
     backends drift. The rules hold whatever writes: the engine, sync, an
@@ -311,29 +265,27 @@ verified by driving it (see `CLAUDE.md`), not by simulating it. One file runs
 in jsdom: `packages/render/src/patch.test.ts`, because the property it guards
 (a patched page equals a whole render) lives in the DOM typst.ts patches.
 
-- The storage tests run every case against every adapter;
-  `migrations.test.ts` opens a database built the way an older build declared
-  it (the v2 schema's own upgrades, v1 to v4).
-- `packages/storage/src/v3/contract.test.ts` is the v3 port's contract: every
+- `packages/storage/src/contract.test.ts` is the port's contract: every
   case runs against every adapter in its `adapters` list, through
   `StoragePort` alone — a new adapter (SQLite, DT2) is added there. Each
   data-guarding rule was checked by mutation (the M3 log lists them).
-- `packages/pdf/src/export.test.ts` renders the real document in Node, merges
-  real annexes and reads the result back with pdf.js — page order, citations,
-  banners, glyph outlines. It writes what it rendered to
-  `packages/pdf/.artifacts/` (gitignored) so you can open and look.
-- `packages/pdf/src/pagination.test.ts` is the slow one (most of the suite's
-  time): page-break defects exist only at particular lengths, so it renders a
-  series rather than one invoice.
-- The v3 totals have property tests (fast-check) in
+- `packages/render/src/export.test.ts` lays out LS-001 with the WASM Typst
+  the web ships, merges real annexes and reads the result back with pdf.js —
+  page order, citations, banners, glyph outlines. It writes what it made to
+  `packages/render/.artifacts/` (gitignored) so you can open and look.
+- `packages/document/src/render.test.ts` renders 0–40 lines in each starter
+  design: page breaks go wrong only at particular lengths.
+- `packages/formats/src/archive.test.ts` carries a 200 MB backup out and back
+  in and checks memory stays flat; it is the slow one.
+- The totals have property tests (fast-check) in
   `packages/core/src/record/totals.property.test.ts`. Every generated document
   is asserted schema-valid rather than filtered, and coverage counters fail the
   run if a case (credit lines, zero subtotal, discount above the subtotal,
-  exponents 0/2/3) never came up. One property compares v3 with v2's
-  `computeTotals` wherever v2's float arithmetic is still exact.
-- Some v3 tests are **type-level** — `@ts-expect-error` for documents that must
-  not compile, `expectTypeOf` in `v3.types.test.ts` to hold each hand-written
-  type to its schema. Vitest does not check them; `pnpm typecheck` does.
+  exponents 0/2/3) never came up.
+- Some tests are **type-level** — `@ts-expect-error` for documents that must
+  not compile, `expectTypeOf` in `packages/core/src/types.test.ts` to hold each
+  hand-written type to its schema. Vitest does not check them; `pnpm
+  typecheck` does.
 
 ## License
 

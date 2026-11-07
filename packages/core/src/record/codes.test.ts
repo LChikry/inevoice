@@ -1,5 +1,4 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { CURRENCIES } from "../currencies";
 import { COUNTRY_CODES, CountryCodeSchema } from "./country";
 import {
   CURRENCY_CODES,
@@ -11,22 +10,8 @@ import { schemesWithRole, vatRateProblem, VatCategorySchema } from "./tax";
 import { UnitCodeSchema } from "./units";
 
 describe("currencies", () => {
-  it("accept exactly the codes the v2 model accepts, so no v2 export is refused", () => {
-    expect([...CURRENCY_CODES].sort()).toEqual(CURRENCIES.map((c) => c.code).sort());
-  });
-
-  it("use ISO 4217's decimal exponents — the same as v2's except where v2 counts fifths", () => {
-    const differ = CURRENCIES.map((c) => [
-      c.code,
-      c.base,
-      c.exponent,
-      currencyExponent(c.code as CurrencyCode),
-    ]).filter(([, , v2, v3]) => v2 !== v3);
-    // dinero.js models the ariary and the ouguiya as base 5, exponent 1.
-    expect(differ).toEqual([
-      ["MGA", 5, 1, 2],
-      ["MRU", 5, 1, 2],
-    ]);
+  it("use ISO 4217's decimal exponents (the ariary and the ouguiya too, which v2 counted in fifths)", () => {
+    expect([currencyExponent("MGA"), currencyExponent("MRU")]).toEqual([2, 2]);
     expect([currencyExponent("JPY"), currencyExponent("USD"), currencyExponent("BHD")]).toEqual([
       0, 2, 3,
     ]);

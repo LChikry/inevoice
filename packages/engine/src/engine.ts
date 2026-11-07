@@ -29,9 +29,9 @@ import {
   type Operation,
   type Patch,
   type Payment,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { readArchive, writeArchive } from "@inevoice/formats";
-import { ChangesetRejected, type StoragePort, type Write } from "@inevoice/storage/v3";
+import { ChangesetRejected, type StoragePort, type Write } from "@inevoice/storage";
 import { documentContents, libraryContents, planImport, type ImportPlan } from "./archives";
 import {
   applyPatches,

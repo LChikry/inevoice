@@ -8,7 +8,7 @@ import {
   QuantitySchema,
   RESERVED_KEYS,
   TermsSchema,
-} from "@inevoice/core/v3";
+} from "@inevoice/core";
 import { z } from "zod";
 
 /**

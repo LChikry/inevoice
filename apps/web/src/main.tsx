@@ -1,22 +1,16 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { DataProvider } from "./data";
-import { UiProvider } from "./ui/Dialogs";
-import "./styles.css";
+import { Root } from "./Root";
+import "./shell.css";
 
-// Dev-only: exposes __seedFixture() for the verification walkthrough. The
-// dynamic import behind this constant is dropped from the production build.
+// Development only: __seedFixture() wipes the library and seeds the worked
+// example. The import behind this constant is dropped from production builds.
 if (import.meta.env.DEV) {
-  void import("./dev/fixture").then((m) => m.installDevFixture());
+  void import("./dev/seed").then((m) => m.installSeed());
 }
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <DataProvider>
-      <UiProvider>
-        <App />
-      </UiProvider>
-    </DataProvider>
+    <Root />
   </React.StrictMode>,
 );

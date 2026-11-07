@@ -1,4 +1,4 @@
-import { blobChunks } from "@inevoice/core/v3";
+import { blobChunks } from "@inevoice/core";
 import { deflateSync, inflateSync } from "fflate";
 
 /**

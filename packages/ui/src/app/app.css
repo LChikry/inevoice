@@ -285,6 +285,30 @@
   width: 260px;
 }
 
+/* What an import did: under the header, until dismissed. */
+.import-report {
+  flex-basis: 100%;
+  order: 10;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+}
+
+.import-report p {
+  margin: 0 0 6px;
+}
+
+.import-report ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.import-report code {
+  font-size: 12px;
+}
+
 .doc-table {
   width: 100%;
   border-collapse: collapse;
@@ -996,4 +1020,9 @@
   .pv-thumbs {
     display: none;
   }
+}
+
+.setup-alt {
+  margin-top: 28px;
+  color: var(--muted);
 }

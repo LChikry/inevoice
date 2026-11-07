@@ -432,3 +432,93 @@ describe("a subscriber that throws", () => {
     expect(errors).toHaveLength(1);
   });
 });
+
+describe("backups and .invoice packages (M5)", () => {
+  /** A library with an issued invoice (its PDF as sent), a draft with an annex, and a payment. */
+  async function library() {
+    const h = await harness();
+    const { biz, client, draft } = await setUp(h);
+    await h.ok({ type: "recordPayment", documentId: draft, amount: 1000, date: "2026-11-06", id: "pay-1" });
+    expect(await h.ok({ type: "issue", id: draft, acceptWarnings: false })).toBe("ACME-26-0001");
+    const second = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    const hash = (await h.ok({
+      type: "putAsset",
+      asset: { mediaType: "application/pdf", originalName: "survey.pdf", bytes: new TextEncoder().encode("%PDF annex") },
+    })) as string;
+    await h.ok({ type: "editDocument", id: second, edit: { op: "attachAnnex", annex: { id: "A", assetHash: hash, title: "Survey" } } });
+    return { h, biz, client, issued: draft, second, hash };
+  }
+
+  it("carries a whole library into another, issued documents and their PDF as sent included", async () => {
+    const { h, issued, second, hash } = await library();
+    const backup = (await h.ok({ type: "exportLibrary" })) as Blob;
+    const other = await harness(new MemoryStorage({ deviceId: "dev-b" }));
+    const report = (await other.ok({ type: "importArchive", file: backup })) as { added: number; unchanged: number; files: number; problems: unknown[] };
+    expect(report.problems).toEqual([]);
+    expect(report.added).toBe(1 + 1 + 2 + 1); // business, client, two documents, payment
+    expect(other.doc(issued)).toEqual(h.doc(issued));
+    expect(other.doc(second).annexes).toEqual(h.doc(second).annexes);
+    const record = await other.storage.get("issuedRecords", issued);
+    expect(new TextDecoder().decode((await other.engine.readAsset(record!.pdf))!.bytes)).toBe(`%PDF-1.7 ACME-26-0001 ${issued}`);
+    expect(new TextDecoder().decode((await other.engine.readAsset(hash))!.bytes)).toBe("%PDF annex");
+    expect(other.library().documents.map((d) => d.id).sort()).toEqual([issued, second].sort());
+    // The next number there follows the imported one.
+    const next = (await other.ok({ type: "duplicateDocument", id: issued })) as string;
+    expect(await other.ok({ type: "issue", id: next, acceptWarnings: false })).toBe("ACME-26-0002");
+
+    // Read in again: nothing new.
+    const again = (await other.ok({ type: "importArchive", file: backup })) as { added: number; unchanged: number };
+    expect(again.added).toBe(0);
+    expect(again.unchanged).toBe(5);
+  });
+
+  it("keeps a record changed here since the backup, and never touches an issued document", async () => {
+    const { h, issued, second } = await library();
+    const backup = (await h.ok({ type: "exportLibrary" })) as Blob;
+    h.clock.now += 60_000;
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["notes"], value: "newer here" } });
+    const report = (await h.ok({ type: "importArchive", file: backup })) as { added: number };
+    expect(report.added).toBe(0);
+    expect(h.doc(second).notes).toBe("newer here");
+    expect(h.doc(issued).status).toBe("issued");
+  });
+
+  it("carries one document as an .invoice package, and refuses a file that is not one", async () => {
+    const { h, second } = await library();
+    const pkg = (await h.ok({ type: "exportDocument", id: second })) as Blob;
+    const other = await harness(new MemoryStorage({ deviceId: "dev-c" }));
+    const report = (await other.ok({ type: "importArchive", file: pkg })) as { kind: string; added: number; problems: unknown[] };
+    expect(report).toMatchObject({ kind: "document", problems: [] });
+    expect(other.doc(second).annexes[0]!.title).toBe("Survey");
+    expect(other.library().documents).toHaveLength(1);
+    expect(await other.run({ type: "importArchive", file: new Blob(["not a zip"]) })).toMatchObject({ ok: false, error: { code: "refused" } });
+  });
+
+  it("replaces a record with a newer one from elsewhere, dropping the undo steps that pointed at the old one", async () => {
+    const { h, second } = await library();
+    const other = await harness(new MemoryStorage({ deviceId: "dev-d" }));
+    await other.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob });
+    await other.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["notes"], value: "edited there" } });
+    h.clock.now += 3_600_000 - 1;
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["notes"], value: "newer here" } });
+    await other.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob });
+    expect(other.doc(second).notes).toBe("newer here");
+    // The undo step for "edited there" would put back the old notes over the new record: it is gone.
+    expect(await other.run({ type: "undo" })).toMatchObject({ ok: false, error: { code: "nothingToUndo" } });
+    expect(other.doc(second).notes).toBe("newer here");
+  });
+
+  it("says so when a draft here comes back issued", async () => {
+    const { h, second } = await library();
+    const other = await harness(new MemoryStorage({ deviceId: "dev-e" }));
+    await other.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob });
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "title"], value: "Report" } });
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "tax"], value: { category: "S", rate: "20" } } });
+    expect(await h.ok({ type: "issue", id: second, acceptWarnings: false })).toBe("ACME-26-0002");
+    const report = (await other.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob })) as {
+      notices: string[];
+    };
+    expect(other.doc(second).status).toBe("issued");
+    expect(report.notices.join(" ")).toMatch(/issued elsewhere as ACME-26-0002/);
+  });
+});

@@ -126,6 +126,17 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("deletePayment"), id: IdSchema }),
   z.strictObject({ type: z.literal("putAsset"), asset: AssetInputSchema }),
+  /** The whole library as a backup file (task M5). Changes nothing. */
+  z.strictObject({ type: z.literal("exportLibrary") }),
+  /** One document as an `.invoice` package. Changes nothing. */
+  z.strictObject({ type: z.literal("exportDocument"), id: IdSchema }),
+  /**
+   * A backup or package read back in. Each record goes in on its own (last
+   * writer wins; issued documents never change); its answer reports what
+   * came in, what was already here and what was left out, and why. Not
+   * undoable: it is a merge of whole records, not an edit.
+   */
+  z.strictObject({ type: z.literal("importArchive"), file: z.instanceof(Blob) }),
   z.strictObject({ type: z.literal("undo") }),
   z.strictObject({ type: z.literal("redo") }),
 ]);

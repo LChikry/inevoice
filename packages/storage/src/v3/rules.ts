@@ -1,6 +1,6 @@
 import {
   amountBoundProblem,
-  assetHash,
+  blobHash,
   AssetSchema,
   BusinessSchema,
   ClientSchema,
@@ -112,8 +112,8 @@ export async function hashAssetWrites(changeset: unknown): Promise<Hashes> {
     const bytes =
       isObject(w) && w["op"] === "put" && w["table"] === "assets" ? w["bytes"] : undefined;
     if (!(bytes instanceof Blob)) continue;
-    const data = new Uint8Array(await bytes.arrayBuffer());
-    hashes.set(i, { hash: await assetHash(data), size: data.byteLength });
+    // Streamed past a few MB: a 200 MB backup's asset is never whole in memory.
+    hashes.set(i, await blobHash(bytes));
   }
   return hashes;
 }

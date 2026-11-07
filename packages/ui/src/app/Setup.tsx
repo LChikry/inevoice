@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useCommand } from "../engine";
+import { LibraryFiles } from "./LibraryFiles";
 
 /**
  * First run: the one thing the app cannot do without — the name invoices
  * are issued under. Everything else (address, tax ids, bank, numbering code)
- * is asked for where it is needed, or filled in under Business.
+ * is asked for where it is needed, or filled in under Business. Or a
+ * backup restored, which brings the business with it.
  */
 export function Setup() {
   const run = useCommand();
@@ -29,6 +31,9 @@ export function Setup() {
           Continue
         </button>
       </form>
+      <div className="setup-alt">
+        Moving from another device? <LibraryFiles restoreOnly />
+      </div>
     </main>
   );
 }

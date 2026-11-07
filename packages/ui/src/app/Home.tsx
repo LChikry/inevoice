@@ -2,6 +2,7 @@ import { formatDate, formatMoney, type CurrencyCode } from "@inevoice/core/v3";
 import type { DocumentSummary } from "@inevoice/engine";
 import { useMemo, useState } from "react";
 import { useCommand, useQuery } from "../engine";
+import { LibraryFiles } from "./LibraryFiles";
 
 /**
  * **Home**: every document, newest change first — drafts (no number yet),
@@ -51,6 +52,7 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
           <input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} />
           <span>Group by client</span>
         </label>
+        <LibraryFiles />
         <button type="button" className="btn btn-primary" onClick={() => void create()}>
           New invoice
         </button>

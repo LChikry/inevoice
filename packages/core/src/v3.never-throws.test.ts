@@ -17,9 +17,9 @@ import * as v3 from "./v3";
 // proxy, but reads normally).
 //
 // Not listed: the schemas (`safeParse` is their total form); `reachable`,
-// which builds a schema; and `assetHash`, which is async — given something
-// that is not bytes it rejects its promise, its error channel, and never
-// throws (checked below).
+// which builds a schema; and `assetHash`, `blobHash` and `blobChunks`,
+// which are async — given something that is not bytes or a Blob they reject,
+// their error channel, and never throw (checked below).
 
 const anything = fc.anything({
   withBigInt: true,
@@ -79,11 +79,11 @@ const functions: Record<string, (...args: never[]) => unknown> = {
 };
 
 describe("no exported pure function throws, on any plain data (R3)", () => {
-  it("covers every exported function but the two it names", () => {
+  it("covers every exported function but those it names", () => {
     const exported = Object.entries(v3)
       .filter(([, value]) => typeof value === "function" && !("_zod" in value))
       .map(([name]) => name)
-      .filter((name) => name !== "reachable" && name !== "assetHash")
+      .filter((name) => !["reachable", "assetHash", "blobHash", "blobChunks"].includes(name))
       .sort();
     expect(Object.keys(functions).sort()).toEqual(exported);
   });
@@ -119,6 +119,23 @@ describe("no exported pure function throws, on any plain data (R3)", () => {
     ];
     const call = v3.computeTotals as (...args: unknown[]) => unknown;
     for (const args of shapes) expect(() => call(...args), JSON.stringify(args)).not.toThrow();
+  });
+
+  it("blobHash and blobChunks reject, never throw, given something that is not a Blob", async () => {
+    const hash = v3.blobHash as (x: unknown) => Promise<unknown>;
+    const chunks = v3.blobChunks as (x: unknown) => AsyncGenerator<unknown>;
+    for (const x of [null, 5, "abc", {}, [1, 2]]) {
+      let promise: Promise<unknown> | undefined;
+      expect(() => {
+        promise = hash(x);
+      }).not.toThrow();
+      await expect(promise).rejects.toBeDefined();
+      let gen: AsyncGenerator<unknown> | undefined;
+      expect(() => {
+        gen = chunks(x);
+      }).not.toThrow();
+      await expect(gen!.next()).rejects.toBeDefined();
+    }
   });
 
   it("assetHash rejects, never throws, given something that is not bytes", async () => {

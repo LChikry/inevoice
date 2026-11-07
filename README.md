@@ -251,6 +251,22 @@ uses it, and the production bundle does not contain it.
     engine worker, loaded with the first export or issue, never on the page.
     The annex banner's face is `packages/document/fonts/Inter-600.ttf`,
     embedded whole (invariant 7's subsetter defect).
+36. **Blobs are read in slices, never with `blob.stream()`.**
+    `blobChunks` (core) reads `slice().arrayBuffer()` 4 MB at a time:
+    Chrome failed the stream of a large IndexedDB-backed Blob in the
+    engine's worker. Hashing past 8 MB, archive writing and reading all go
+    through it, so memory stays one slice deep.
+37. **Archives are written by `formats/src/zip.ts`, never by fflate's
+    streaming `Zip`.** Its data descriptors make a reader scan stored bytes
+    for signatures, which a PDF holds by chance. Every entry carries its
+    size and CRC in its header; files go in by reference and come out as
+    slices.
+38. **An import writes one record per changeset, after the files.** One
+    refusal (a number taken, a payment over the bound) never stops the
+    rest; an issued document goes in only with its issued record, and one
+    issued here is never replaced. Archive entries are checked one by one
+    (`@inevoice/formats`), and only a file that is not an Inevoice archive
+    is refused whole.
 
 ### The database's name
 

@@ -60,8 +60,8 @@ independent. Everything is on `main`; the gate is green (52 test files,
 744 tests; main bundle 498.83 kB / 151.53 kB gzip, unchanged by v3, which
 lives only behind the dev route).
 
-**Done:** M2, M4, P1, P2 (the 300-line budget is open — see its log; the
-renderer is no longer windowed, decision 23), P3 on the web (desktop
+**Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see its log;
+the renderer is no longer windowed, decision 23), P3 on the web (desktop
 PDF/A waits for DT1/DT2).
 
 **Built, functionally verified, not closed — PV1, PV2, PV3**
@@ -98,8 +98,7 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → M5 (`.invoice`
-package and backup, incremental SHA-256) → V1 (switch `apps/web` to the v3
+**Next, in order:** close PV1–PV3 (above) → V1 (switch `apps/web` to the v3
 app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
 
@@ -128,7 +127,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | M2 | Invoice series, issuing, credit notes | M1 | done |
 | M3 | Storage port v3, IndexedDB + memory adapters | M1 | done |
 | M4 | The engine: off the UI thread, op log, undo | M3 | done |
-| M5 | Portable package and backup | M1, M3 | todo |
+| M5 | Portable package and backup | M1, M3 | done |
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | done |
 | P2 | Render module (Typst host) from the spike | P1 | done (300-line budget open) |
@@ -394,6 +393,19 @@ it, write it here as an amendment.
     windowed first paint followed by whole renders (the switch itself
     throws). Revisit when typst.ts fixes windowed diffs, or split a long
     document's first paint (A1).
+24. **Archives are zips, written and read by our own small container over
+    Blobs; large files are hashed with `@noble/hashes`** (2026-11-07, M5).
+    A zip opens anywhere, so a user can always see what a backup holds. The
+    container (`formats/src/zip.ts`, ~250 lines) puts each file in by
+    reference and reads it back as a slice, every size and CRC in the
+    entry's header; fflate only deflates the JSON entries. Rejected after
+    review: fflate's streaming `Zip`/`Unzip`, whose data descriptors make
+    its reader scan stored bytes for signatures — a PDF holds one by chance
+    about once in 1.4 GB, and that file could not be restored. Web Crypto has no incremental digest, so a 200 MB
+    file would be one buffer: past 8 MB, `@noble/hashes`' audited SHA-256
+    reads it in slices (Web Crypto stays below, being faster). Rejected:
+    JSON with base64 (v2's: +33 % and one string, which V8 caps); a tar
+    (no index, unknown to most users); `hash-wasm` (WASM for one function).
 
 ## Open decisions — Owner
 
@@ -1244,6 +1256,73 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — M5, the `.invoice` package and the backup.** New
+  `packages/formats` (the target architecture's): one zip format for both
+  — `manifest.json`, one JSON entry per record, each asset once by hash
+  (metadata and bytes, stored as they are). The container is its own
+  (`zip.ts`, on Blobs; fflate only deflates the JSON): every entry's size
+  and CRC in its header, files placed into the archive by reference and
+  read back as slices of it, the central directory read first and the
+  entries walked when it is missing (a download cut short still gives its
+  records). fflate's streaming `Zip`/`Unzip` was the first build and review
+  proved it unsound: its data descriptors make the reader scan a stored
+  file for signatures, which a PDF or font holds by chance about once in
+  1.4 GB. Reading
+  checks every entry on its own (JSON, a `__proto__` key, its schema, its
+  id against its name, an asset's bytes against its hash and size) and
+  reports what it leaves out; only a file that is not ours, or from a newer
+  format, is refused whole. The engine (`archives.ts`): `exportLibrary`
+  (every record, tombstones included, every file they name),
+  `exportDocument` (the document, its payments, its issued record, its
+  business and client, their files), `importArchive` — files first (each
+  once), then one changeset per record so one refusal leaves the rest in:
+  last writer wins by clock stamp, an issued document here is never
+  replaced, an issued one there comes with its issued record (a draft here
+  that comes back issued is said so in the report), stamps far ahead are
+  re-stamped; each step re-checked and put in memory before its write, so
+  an edit another view makes meanwhile wins; undo steps for replaced
+  records dropped; files left named by nothing deleted. Not undoable (a
+  merge of whole records). An export's file is not kept in the engine's
+  resend cache. Core gains
+  `blobHash`, a streamed SHA-256 (`@noble/hashes`) past 8 MB, which the
+  port now uses — M3's follow-up — and `blobChunks`, which reads Blobs as
+  4 MB slices: `blob.stream()` of a 200 MB IndexedDB-backed Blob failed in
+  the engine's worker with "network error" (its `arrayBuffer()` worked, and
+  its stream worked in a fresh worker and in the page) — slices read alike
+  everywhere. UI: "Back up" and "Import…" on Home with a report of what
+  came in, what was already here and each part left out; "Restore from a
+  backup…" on the first-run screen (its report handed on to Home, which
+  replaces it); "Export .invoice" on a document; refusals shown inline with
+  a next step. Unexpected command failures are now logged by the engine
+  host with their stack.
+  *Measured.* Node: a 200 MB backup written and read back grows heap +
+  ArrayBuffers (which in Node include Blob bytes) by at most 14.8 MB.
+  Browser pane (times indicative): a library with a 200 MB annex backed up
+  through the button in 0.81 s (204 MB file); wiped and restored from the
+  first-run screen in 8.3 s (IndexedDB writes, and the file hashed twice —
+  on read and by the port); the page's heap 116 → 116 MB; the annex came
+  back byte-identical.
+  The engine worker's own heap cannot be read without cross-origin
+  isolation. Also live: restore of a small library (7 records, 13 files),
+  the same backup again ("7 records were already here"), a non-archive
+  refused with its reason, an issued invoice's `.invoice` (document, issued
+  record, payment, 13 files). Engine tests: a library carried into another
+  (issued documents and their PDF as sent; the next number there follows),
+  a re-import changing nothing, a newer local edit kept, a package carried.
+  *Review* (an agent of this session): found the descriptor scan above
+  (proved), a cut-short archive refused whole (proved), an edit made during
+  an import lost, undo steps left pointing at replaced records, export
+  files kept in the resend cache, an unbounded JSON entry, a silent failed
+  "Export .invoice", drafts replaced without a word, orphaned files — all
+  fixed, with tests for the format ones and for undo and the notice.
+  `blobHash` named a non-Blob as the empty file; it now rejects.
+  *Follow-ups.* A `readAsset` that names no hash is dropped by the engine
+  and never answered (the client waits for ever) — answer invalid reads.
+  `putAsset` takes bytes, not a Blob, so attaching a large
+  annex holds it whole on both sides (4.4 s for 200 MB) — take a Blob and
+  hash it streamed; an import hashes each file twice; no design files yet
+  (starter designs are code; DS4's designs will need `designs/<id>.json`).
 
 - **2026-11-07 — PV1–PV3, functional checks.** Driven in the browser pane
   through the page's own editors and controls, every result read back from

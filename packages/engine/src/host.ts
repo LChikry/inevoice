@@ -49,7 +49,9 @@ export function serveEngine(
       case "command":
         void engine.execute(m.client, m.id, m.command, m.resent).then(
           (result) => send({ v: PROTOCOL_VERSION, type: "result", engine: name, client: m.client, id: m.id, result }),
-          (err: unknown) =>
+          (err: unknown) => {
+            // Not a refusal: a defect or the platform failing. The view gets a message; the stack stays here.
+            console.error(`[engine] command ${m.id} failed`, err);
             send({
               v: PROTOCOL_VERSION,
               type: "result",
@@ -57,7 +59,8 @@ export function serveEngine(
               client: m.client,
               id: m.id,
               result: { ok: false, error: { code: "storage", message: err instanceof Error ? err.message : String(err) } },
-            }),
+            });
+          },
         );
         return;
       case "subscribe": {

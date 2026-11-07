@@ -30,7 +30,9 @@ import {
   type Patch,
   type Payment,
 } from "@inevoice/core/v3";
+import { readArchive, writeArchive } from "@inevoice/formats";
 import { ChangesetRejected, type StoragePort, type Write } from "@inevoice/storage/v3";
+import { documentContents, libraryContents, planImport, type ImportPlan } from "./archives";
 import {
   applyPatches,
   enablePatches,
@@ -102,6 +104,17 @@ export interface IssueAnnex {
   title: string;
   fileName: string;
   bytes: Uint8Array;
+}
+
+/** What an import did: records added or updated, records already here, files stored, and each entry left out with why. */
+export interface ImportReport {
+  kind: "backup" | "document";
+  added: number;
+  unchanged: number;
+  files: number;
+  problems: Array<{ entry: string; message: string }>;
+  /** What the user should know that is not a problem (a draft here that came back issued). */
+  notices: string[];
 }
 
 export interface EngineOptions {
@@ -310,6 +323,10 @@ export class Engine {
     if (seen) return seen;
     const result = this.run(client, commandId, command, resent);
     this.done.set(commandId, result);
+    // An export's file is not kept for a resend: a backup can be hundreds of MB.
+    void result.then((r) => {
+      if (r.ok && r.value instanceof Blob) this.done.delete(commandId);
+    });
     if (this.done.size > 2000) this.done.delete(this.done.keys().next().value!);
     return result;
   }
@@ -370,6 +387,12 @@ export class Engine {
         return this.tombstone(client, commandId, "payments", c.id, "Delete payment");
       case "putAsset":
         return this.putAsset(c.asset);
+      case "exportLibrary":
+        return this.exportArchive("backup");
+      case "exportDocument":
+        return this.exportArchive("document", c.id);
+      case "importArchive":
+        return this.importArchive(c.file);
       case "undo":
         return this.undoRedo(client, commandId, "undo");
       case "redo":
@@ -901,6 +924,104 @@ export class Engine {
       return { ok: true, value: issued.number };
     }
     return { ok: false, error: { code: "storage", message: "The number was taken three times in a row; try again" } };
+  }
+
+  // ---- archives (M5) ---------------------------------------------------------
+
+  private async exportArchive(kind: "backup" | "document", id?: string): Promise<CommandResult> {
+    // Every edit made so far is in storage first: the archive is read from there.
+    await this.idle();
+    const contents = id === undefined ? await libraryContents(this.storage) : await documentContents(this.storage, id);
+    if (!contents) throw refuse("notFound", "That document is not here");
+    const file = await writeArchive(kind, contents, { appVersion: this.appVersion, createdAt: new Date(this.now()).toISOString() });
+    return { ok: true, value: file };
+  }
+
+  private async importArchive(file: Blob): Promise<CommandResult> {
+    let read: Awaited<ReturnType<typeof readArchive>>;
+    try {
+      read = await readArchive(file);
+    } catch (err) {
+      throw refuse("refused", err instanceof Error ? err.message : String(err));
+    }
+    const problems: ImportPlan["problems"] = [];
+    const stored = new Set<string>();
+    for (const [hash, { asset, bytes }] of read.assets) {
+      if (await this.storage.hasAsset(hash)) continue; // the same bytes, already here
+      try {
+        await this.storage.putAsset(asset, bytes);
+        stored.add(hash);
+      } catch (err) {
+        problems.push({ entry: `assets/${hash}`, message: `Could not be saved: ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+    const plan = planImport(read, { get: (table, id) => this.records[table].get(id) }, (stamp) => {
+      const received = receiveHlc(this.clock, stamp.hlc, this.now());
+      if (received.ok) {
+        this.clock = received.clock;
+        return undefined;
+      }
+      return this.stamp();
+    });
+    let added = 0;
+    let unchanged = plan.unchanged;
+    const written: Array<{ table: RecordTable; id: string }> = [];
+    const named = new Set<string>();
+    for (const step of plan.steps) {
+      // Another view may have changed this record while earlier steps were
+      // written: its edit is newer than the archive, so it stays.
+      if (this.records[step.table].get(step.record.id) !== step.here) {
+        unchanged++;
+        continue;
+      }
+      // Memory first, then the write, as every commit does: no edit made
+      // meanwhile can be written under this one and then lost.
+      this.records[step.table].set(step.record.id, freeze(step.record, true) as never);
+      try {
+        await this.apply(step.writes);
+        added++;
+        written.push({ table: step.table, id: step.record.id });
+        for (const w of step.writes) {
+          if (w.op !== "put") continue;
+          if (w.table === "documents") for (const a of w.record.annexes) named.add(a.assetHash);
+          if (w.table === "issuedRecords") for (const h of [w.record.pdf, ...w.record.fonts]) named.add(h);
+        }
+      } catch (err) {
+        await this.reload([{ table: step.table, id: step.record.id }]);
+        problems.push({ entry: step.entry, message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    // Files stored for records that did not go in are named by nothing: let them go.
+    for (const hash of stored) {
+      if (named.has(hash)) continue;
+      await this.apply([{ op: "delete", table: "assets", id: hash }]).catch(() => {
+        // Named by a record after all (one already here): it stays.
+      });
+    }
+    // Undo steps recorded against the records now replaced would apply old
+    // patches to new contents: they go, as after any write read back.
+    this.dropHistory(written);
+    this.reindexPayments();
+    this.notify();
+    const report: ImportReport = {
+      kind: read.kind,
+      added,
+      unchanged,
+      files: [...stored].filter((h) => named.has(h)).length,
+      problems: [...plan.problems, ...problems],
+      notices: plan.notices,
+    };
+    return { ok: true, value: report };
+  }
+
+  /** Forgets every undo and redo step that touches one of `changes`' records. */
+  private dropHistory(changes: ReadonlyArray<{ table: RecordTable; id: string }>): void {
+    if (changes.length === 0) return;
+    for (const entries of this.history.values()) {
+      const touched = (e: UndoEntry) => e.changes.some((c) => changes.some((x) => x.table === c.table && x.id === c.id));
+      entries.undo = entries.undo.filter((e) => !touched(e));
+      entries.redo = entries.redo.filter((e) => !touched(e));
+    }
   }
 
   // ---- undo ------------------------------------------------------------------

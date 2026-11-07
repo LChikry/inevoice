@@ -171,6 +171,15 @@ Site survey", in the document's language). An issued document's downloads
 come from it, never from a new render: "Annexes appended" is the file
 itself, "Annexes as a second file" cuts it where the annexes begin.
 
+**Backup** — one file holding the whole library: every record (deleted
+ones too, so a deletion is not undone by a restore) and every file they
+name, each once. Restoring one merges it in: a record changed here since is
+kept; an issued document is never replaced.
+
+**`.invoice` package** — one document carried to another library: the
+document, its payments, its issued record and PDF as sent if issued, its
+business and client, and its annex files. Same format as a backup.
+
 **Issued record** — what issuing writes: the frozen document and its totals
 as printed (paid and balance due as they stood at issue), the design
 snapshot, the font hashes, the hash of the **PDF as sent**, the app version and the

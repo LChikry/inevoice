@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2";
 import { z } from "zod";
 import { NonBlankSchema } from "../record/scalars";
 
@@ -65,4 +66,42 @@ export const AssetSchema = z.strictObject({
 export async function assetHash(bytes: Uint8Array<ArrayBuffer>): Promise<AssetHash> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The name of a Blob's bytes, read a chunk at a time: memory stays flat
+ * however large the file (Web Crypto has no incremental digest, so it would
+ * need the whole file in memory at once). Small Blobs go through Web Crypto,
+ * which is faster; past `STREAM_FROM` bytes, a streamed SHA-256.
+ */
+export async function blobHash(blob: Blob): Promise<{ hash: AssetHash; size: number }> {
+  // Anything else would be named as an empty file.
+  if (!(blob instanceof Blob)) throw new TypeError("Not a Blob");
+  if (blob.size < STREAM_FROM) {
+    return { hash: await assetHash(new Uint8Array(await blob.arrayBuffer())), size: blob.size };
+  }
+  const h = sha256.create();
+  let size = 0;
+  for await (const chunk of blobChunks(blob)) {
+    h.update(chunk);
+    size += chunk.byteLength;
+  }
+  return { hash: Array.from(h.digest(), (b) => b.toString(16).padStart(2, "0")).join(""), size };
+}
+
+/** Below this, a Blob is hashed whole (faster); from it, streamed (flat memory). */
+export const STREAM_FROM = 8 * 1024 * 1024;
+
+/**
+ * A Blob's bytes, `size` at a time, each read with `slice().arrayBuffer()`.
+ * Not `blob.stream()`: Chrome failed a large IndexedDB-backed Blob's stream
+ * in the engine's worker with "network error" (while `arrayBuffer()` of the
+ * same Blob, and its stream in another worker, worked) — slices read the
+ * same way everywhere, and memory stays one slice deep.
+ */
+export async function* blobChunks(blob: Blob, size = 4 * 1024 * 1024): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  if (!(blob instanceof Blob)) throw new TypeError("Not a Blob");
+  for (let at = 0; at < blob.size; at += size) {
+    yield new Uint8Array(await blob.slice(at, Math.min(blob.size, at + size)).arrayBuffer());
+  }
 }

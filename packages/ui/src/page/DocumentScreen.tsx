@@ -12,6 +12,7 @@ import type { ExportRequest } from "@inevoice/render";
 import { useCallback, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
+import { saveFile } from "../save";
 import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
@@ -175,6 +176,7 @@ function DocToolbar({
   const engine = useEngine();
   const renderer = useRenderClient();
   const [exporting, setExporting] = useState(false);
+  const [packing, setPacking] = useState(false);
   const percent = Math.round(zoom.scale * 100);
 
   // With annexes: appended to the document's pages, or as a file of their own.
@@ -202,14 +204,7 @@ function DocToolbar({
         baseName = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}`;
       }
       const files = await renderer.files({ source, annexes, language: doc.language, mode, baseName });
-      for (const f of files) {
-        const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: "application/pdf" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = f.fileName;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      }
+      for (const f of files) saveFile(new Blob([f.bytes as BlobPart], { type: "application/pdf" }), f.fileName);
     } catch (err) {
       onNotice(`The PDF could not be made: ${err instanceof Error ? err.message : String(err)}. Try again; if it fails again, remove the annex it names and attach it anew.`);
     } finally {
@@ -299,6 +294,23 @@ function DocToolbar({
         onClick={() => void run({ type: "duplicateDocument", id: doc.id, newId: crypto.randomUUID() }).then((r) => r.ok && onNavigate(`doc/${String(r.value)}`))}
       >
         Duplicate
+      </button>
+      <button
+        type="button"
+        className="btn btn-quiet"
+        disabled={packing}
+        title="Save this document, its payments and its files as one .invoice file, to carry it to another library"
+        onClick={() => {
+          setPacking(true);
+          void run({ type: "exportDocument", id: doc.id })
+            .then((r) => {
+              if (r.ok) saveFile(r.value as Blob, `${doc.status === "issued" ? doc.number : `draft-${doc.issueDate}`}.invoice`);
+              else onNotice(`The .invoice file could not be made: ${r.error.message}. Try again; the document is unchanged.`);
+            })
+            .finally(() => setPacking(false));
+        }}
+      >
+        {packing ? "Exporting…" : "Export .invoice"}
       </button>
     </header>
   );

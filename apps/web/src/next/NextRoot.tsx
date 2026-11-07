@@ -41,7 +41,7 @@ export function NextRoot() {
     setConnected(client.connected);
     // Development: a `__seedFixture()` that wiped the library and reloaded.
     if (import.meta.env.DEV) {
-      void import("./seed").then((m) => (m.seedPending() ? m.finishSeed() : undefined)).catch((err: unknown) => console.error(err));
+      void import("./seed").then((m) => m.resumeSeed()).catch((err: unknown) => console.error(err));
     }
     const offNotice = client.onNotice((n) => {
       if (n.level === "error") setFailure(n.message);

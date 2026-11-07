@@ -120,11 +120,45 @@ function describe(id: string): string {
     thankYou: "Thank-you line",
     footerText: "Footer text",
     email: "Email",
+    phone: "Phone",
     country: "Country",
     city: "Postal code and city",
+    holder: "Account holder",
+    bankName: "Bank",
+    iban: "IBAN",
+    bic: "BIC / SWIFT",
+    rib: "RIB",
+    accountNumber: "Account number",
+    routingCode: "Routing code",
   };
+  const n = Number(last);
+  const what = !Number.isInteger(n)
+    ? (names[last] ?? last)
+    : parts[parts.length - 2] === "lines"
+      ? `Address line ${n + 1}`
+      : parts[parts.length - 2] === "taxIds"
+        ? `Tax ID ${n + 1}`
+        : `${parts[parts.length - 2] ?? ""} ${n + 1}`;
   const who = parts[0] === "buyer" ? "Client " : parts[0] === "seller" ? "Your " : "";
-  return `${who}${names[last] ?? last}`.trim();
+  return `${who}${who ? what.charAt(0).toLowerCase() + what.slice(1) : what}`.trim();
+}
+
+/** What a field holds, read out after its name. */
+function spoken(target: FieldTarget | undefined, empty: boolean, currency: CurrencyCode, language: Language): string {
+  if (empty || !target) return "empty";
+  const v = target.value;
+  if (target.type === "tax") return `${formatDecimal((v as LineTax).rate)}%`;
+  if (target.type === "terms") {
+    const t = v as Terms | null;
+    return !t ? "empty" : t.kind === "preset" ? termsLabel(language, t.preset) : t.text;
+  }
+  if (target.type === "cityLine") {
+    const a = v as Address;
+    return [a.postalCode, a.city].filter(Boolean).join(" ") || "empty";
+  }
+  if (target.type === "country") return typeof v === "string" ? countryName(v, language) || v : "empty";
+  const shown = codec(target, currency).show(target.value);
+  return shown ? shown.replace(/\s+/g, " ").slice(0, 80) : "set";
 }
 
 export function PageEditor({ documentId, layout, fieldMap, currency, language, editable, focusRequest, onLineFocus }: PageEditorProps) {
@@ -303,7 +337,7 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
             className={`pv-field${f.empty ? " pv-field-empty" : ""}`}
             role="button"
             tabIndex={editable ? 0 : -1}
-            aria-label={`${describe(f.id)}: ${f.empty ? "empty" : ""}`}
+            aria-label={`${describe(f.id)}: ${spoken(fieldMap[f.id], f.empty, currency, language)}`}
             aria-disabled={!editable || undefined}
             style={{ left: r.left - 2, top: r.top - 1, width: r.width + 4, height: r.height + 2 }}
             onClick={() => open(f.id, occurrence)}
@@ -516,7 +550,7 @@ function FieldInput({
           type="date"
           className="pv-input pv-input-control"
           style={{ ...style, width: Math.max(rect.width, 150) }}
-          aria-label={box.id}
+          aria-label={describe(box.id)}
           autoFocus
           defaultValue={typeof target.value === "string" ? target.value : ""}
           onChange={(e) => {
@@ -697,7 +731,7 @@ function TextInputOver({
     style,
     value: text,
     spellCheck: target.type === "text" || target.type === "multiline",
-    "aria-label": box.id,
+    "aria-label": describe(box.id),
     "aria-invalid": read(text) === undefined || undefined,
     onChange: (e: { target: { value: string } }) => {
       setText(e.target.value);

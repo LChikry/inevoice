@@ -24,6 +24,12 @@ import { ENGINE_CHANNEL, ENGINE_HOLDER, NEXT_DATABASE } from "./names";
  * flag below and sends the commands to the fresh engine.
  */
 
+/**
+ * The seed's progress across the reload: "wiped" (send the commands), then
+ * "sending:<n>" while they go. A page that loads mid-send was reloaded under
+ * the seed (a development server reloads when it re-optimises its
+ * dependencies): it wipes and starts again, three times at most.
+ */
 const FLAG = "inevoice-next-seed";
 export const SEEDED_300 = "doc-300-lines";
 
@@ -42,26 +48,41 @@ export async function seedNext(): Promise<void> {
     req.onerror = () => reject(req.error ?? new Error("Could not delete the database"));
     req.onblocked = () => reject(new Error("Another Inevoice tab holds the library: close it, then run __seedFixture() again"));
   });
-  sessionStorage.setItem(FLAG, "1");
+  if (!sessionStorage.getItem(FLAG)?.startsWith("sending")) sessionStorage.setItem(FLAG, "wiped");
+  else sessionStorage.setItem(FLAG, sessionStorage.getItem(FLAG)!.replace(/^sending/, "wiped"));
   location.hash = `#/next/doc/${FIXTURE_IDS.ls001}`;
   location.reload();
 }
 
-/** After the reload: whether a seed is waiting to be sent. */
-export function seedPending(): boolean {
+/** After a reload: finishes a seed that was started, or starts again one that was cut short. */
+let resumed = false;
+export async function resumeSeed(): Promise<void> {
+  // Once per page: a development build runs the effect that calls this twice.
+  if (resumed) return;
+  resumed = true;
+  let flag: string | null;
   try {
-    return sessionStorage.getItem(FLAG) === "1";
+    flag = sessionStorage.getItem(FLAG);
   } catch {
-    return false;
+    return;
   }
+  if (!flag) return;
+  const tries = Number(/:(\d+)$/.exec(flag)?.[1] ?? 0);
+  if (flag.startsWith("wiped")) return finishSeed(tries);
+  // Cut short while sending: wipe again, unless that keeps happening.
+  if (tries >= 3) {
+    sessionStorage.removeItem(FLAG);
+    throw new Error("[seed] the page reloaded under the seed three times; run __seedFixture() again");
+  }
+  return seedNext();
 }
 
 /**
  * Sends the seed's commands. A client of its own, closed at the end, so
  * the seeding is not in the view's undo history.
  */
-export async function finishSeed(): Promise<void> {
-  sessionStorage.removeItem(FLAG);
+async function finishSeed(tries: number): Promise<void> {
+  sessionStorage.setItem(FLAG, `sending:${tries + 1}`);
   const client = new EngineClient(broadcastTransport(ENGINE_CHANNEL));
   await new Promise<void>((resolve) => {
     if (client.connected) resolve();
@@ -118,7 +139,11 @@ export async function finishSeed(): Promise<void> {
     await run({ type: "createDraft", businessId: b.id, id: SEEDED_300, clientId: FIXTURE_IDS.acme });
     const long: Line[] = fixtureLines(300).map((l) => ({ ...l, citations: [] }));
     await setDocument(run, SEEDED_300, { lines: long });
+    sessionStorage.removeItem(FLAG);
     console.info("[dev] seeded: LS-001 and a 300-line draft");
+  } catch (err) {
+    sessionStorage.removeItem(FLAG);
+    throw err;
   } finally {
     client.close();
   }

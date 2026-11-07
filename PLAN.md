@@ -51,51 +51,46 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-06)
+## Hand-off — where the work stands (2026-11-07)
 
-Read this first if you are picking the plan up. One agent ran M2 → PV3 in a
-single session at the owner's request ("implement the whole plan; commit,
-review and verify live as you go"); its reviews were its own, not
-independent. Everything is on `main`; the gate is green (49 test files,
-726 tests; main bundle 498.83 kB / 151.53 kB gzip, unchanged by v3, which
+Read this first if you are picking the plan up. Agents have run M2 → P3 at
+the owner's request ("implement the plan; commit, review and verify live
+as you go"); reviews were by review agents of the same session, not
+independent. Everything is on `main`; the gate is green (52 test files,
+744 tests; main bundle 498.83 kB / 151.53 kB gzip, unchanged by v3, which
 lives only behind the dev route).
 
-**Done:** M4 (engine), P1 (design → Typst), P2 (render module; the 300-line
-budget is open — see its log). **Core of M2 done**; its running-app check
-is part of PV3's.
+**Done:** M2, M4, P1, P2 (the 300-line budget is open — see its log; the
+renderer is no longer windowed, decision 23), P3 on the web (desktop
+PDF/A waits for DT1/DT2).
 
-**Built, not closed — PV1, PV2, PV3** (`packages/ui/src/page/`,
-`packages/ui/src/app/`, at `#/next` in `pnpm dev`). Seen working live: Home
-lists documents; a draft opens as real pages with affordances for empty
-fields; typing a long title on the page wraps it and reflows the rows;
-Tab moves through fields in reading order; totals and the side panel follow
-each keystroke; Cmd+Z reverts; "+ Add line" adds a line and opens its title.
-Open before each can be closed:
-1. *PV1:* scroll at 60 fps with LS-001 and 300 lines (performance
-   profile); zoom keeps the point under the cursor (unit-tested, not seen);
-   screenshots at three zoom levels; the page tiles. *Done 2026-11-07:*
-   `__seedFixture()` at `#/next` seeds LS-001 and a 300-line draft through
-   the engine's commands.
-2. *PV2:* every field type on LS-001 (date picker, terms, unit, country,
-   postal code + city, tax popover, money and quantity parsing); Arabic IME
-   input; edit → pixels numbers in the log. *Solved 2026-11-07* (log): the
-   undo that "did nothing" was a stale page (typst.ts's windowed diffs,
-   decision 23), and the late new line's lost keys now land in an editor
-   opened at once.
-   Edit mode's affordances (notes, footer text, empty address lines) can
-   push the footer to an extra page that print does not have — decide
-   whether affordances should take no space.
-3. *PV3:* drag and keyboard reordering, duplicate, delete, citations from
-   the line menu, annexes (attach a real PDF, retitle, reorder, thumbnail),
-   linking a client, **issuing** (the engine worker loads Typst on the first
-   issue and stores the PDF and the fonts — not yet run live), a credit
-   note (`ACME-26CN-0001`), payments. This also closes **M2**'s running-app
-   check: issue two invoices → `…-0001`, `…-0002`; delete refused; a credit
-   note numbered in its own series.
-4. The `impeccable` critique of the new UI (CLAUDE.md) has not been run.
-5. The live checks of P2 that the background pane prevented: worker
-   recycling in a real browser; the bench (`#/next/bench`, or
-   `await __bench(300, 40)` in the console) with the pane visible.
+**Built, functionally verified, not closed — PV1, PV2, PV3**
+(`packages/ui/src/page/`, `packages/ui/src/app/`, at `#/next` in
+`pnpm dev`; `__seedFixture()` there seeds LS-001 and a 300-line draft).
+Verified live on 2026-11-07 (see the log): every field type on the page;
+undo of each structure edit (keyboard move, drag, duplicate, delete, a
+citation from the line menu, annex attach / retitle / reorder / remove,
+client link, payments); zoom at a point; screenshots at 50 %, 100 %,
+200 %; issuing, a second invoice and a credit note; a simulated Arabic IME
+session. What is left before they close:
+1. **Performance in a visible pane** (this session's pane was hidden
+   throughout, so no timing was taken): PV1's 60 fps scroll with LS-001
+   and 300 lines (now one SVG of every page — decision 23's first-paint
+   cost, 63 ms at 300 lines, is over the 50 ms task budget); PV2's
+   edit → pixels numbers; P2's worker recycling and `#/next/bench`.
+2. **A real IME** (Japanese, Arabic): only composition events were
+   simulated.
+3. **Decide (owner/design):** edit-mode affordances (notes, footer text,
+   empty address lines) take space, so the Page view can paginate
+   differently from the PDF. Recommendation: they take none — the Page
+   view is the PDF (pillar 1) — and empty optional blocks are added from
+   the side panel or a "+" in the margin, as lines are.
+4. **The unit is not on the page:** neither starter design prints a unit
+   column, so a line's unit can't be edited anywhere yet. DS2 (columns)
+   should offer it, or the quantity cell should print it.
+5. The `impeccable` critique of the new UI (CLAUDE.md) has not been run.
+6. Arabic text prints lighter than the Latin around it (Noto Sans Arabic
+   has 400 and 700 only, titles ask for 500/600) — DS1's font choices.
 
 **Browser-pane caution.** When the Claude window is not on screen the pane
 runs as a background page: no animation frames, throttled timers. Timing
@@ -103,8 +98,7 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → P3 (Typst PDF + annex merge
-with `packages/pdf/src/merge.ts`; desktop PDF/A later) → M5 (`.invoice`
+**Next, in order:** close PV1–PV3 (above) → M5 (`.invoice`
 package and backup, incremental SHA-256) → V1 (switch `apps/web` to the v3
 app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
@@ -1250,6 +1244,30 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — PV1–PV3, functional checks.** Driven in the browser pane
+  through the page's own editors and controls, every result read back from
+  the engine. *PV2:* a title with Polish letters; quantity "2.5"; money
+  "1,234.50" → 123450 minor units; the tax popover (10 %, S); the issue
+  date with Net 15 moving the due date; terms; the client's country and
+  postal code + city; multi-line notes. A simulated Arabic composition
+  (composition events; the pane cannot drive a real IME) sent nothing until
+  it ended, then one command, and printed in Noto Sans Arabic. *PV3:*
+  Alt+↓, Ctrl/Cmd+Shift+D, Ctrl/Cmd+Shift+Backspace, drag (line 3 dropped
+  above line 1), "Cite annex B" from the line menu (focus moves into the
+  menu), an annex attached from a real PDF (titled from its file name),
+  retitled, moved, thumbnails for all three, removed; a client linked; a
+  payment recorded — each undone with Cmd+Z. *PV1:* Ctrl+wheel zoom in
+  keeps the point under the cursor (0.3 px drift); zooming out keeps it
+  vertically, and the page re-centres once narrower than the view;
+  screenshots at 50, 100 and 200 %. Fixed on the way: field boxes and
+  open editors were labelled by raw ids ("Client 0", "bankName",
+  "lines.8c93….title"); a screen reader now hears what a field is and what
+  it holds ("Client postal code and city: 75001 Paris", "Unit price:
+  1,234.50"). The dev seed now survives the development server reloading
+  the page under it (it did, twice): a seed cut short wipes and starts
+  again. Found, left open (hand-off): no starter design prints the unit;
+  affordances can paginate the Page view apart from the PDF; Arabic weight.
 
 - **2026-11-07 — P3, PDF export on Typst (web).** `@inevoice/pdf/document`:
   `sentPdf` (the document's pages, then each annex, its first page stamped

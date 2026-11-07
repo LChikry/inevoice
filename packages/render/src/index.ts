@@ -11,4 +11,4 @@ export {
   type WorkerLike,
 } from "./client";
 export { BUNDLED_FONT_URLS } from "./fonts";
-export type { FieldBox, PageSize, Rect, RenderTimings } from "./protocol";
+export type { FieldBox, PageSize, RenderTimings } from "./protocol";

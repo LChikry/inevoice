@@ -1,5 +1,5 @@
 import type { Design, FieldMap, PageData } from "@inevoice/document";
-import { applySvg, pageOffsets, type FieldBox, type PageSize, type Rect } from "@inevoice/render";
+import { applySvg, pageOffsets, type FieldBox, type PageSize } from "@inevoice/render";
 import "@inevoice/render/base.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRenderClient } from "../render";
@@ -20,8 +20,10 @@ import {
  * the render module — what is drawn is what the PDF prints. Zoom (fit width,
  * fit page, 50–200 %, Ctrl/Cmd + wheel or pinch, Ctrl/Cmd + = − 0) keeps the
  * point under the cursor where it is; a strip of page tiles jumps to a page;
- * zoom and scroll position are kept per document. Only the pages on screen
- * (and a screen around them) are drawn.
+ * zoom and scroll position are kept per document. Every page is drawn —
+ * typst.ts 0.7's windowed rendering left the page out of step with its
+ * diffs, and without it an edit's diff still carries only what changed —
+ * so scrolling never asks for a render.
  *
  * Above the pages lies a layer of field boxes, one per editable value, where
  * the page reported it; the editor (PV2) is given the box to lay its input
@@ -61,12 +63,6 @@ export interface ZoomControls {
   goToPage: (page: number) => void;
 }
 
-/** The region drawn: the screen and a screen above and below it, pt. */
-function windowOf(scrollTop: number, viewH: number, k: number): Rect {
-  const top = Math.max(0, (scrollTop - viewH) / k);
-  return { lo: { x: 0, y: top }, hi: { x: 1e5, y: top + (3 * viewH) / k } };
-}
-
 export function PageCanvas({ documentId, design, data, overlay, onWarnings, toolbar }: PageCanvasProps) {
   const client = useRenderClient();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -101,16 +97,7 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
   }, []);
 
   const request = useCallback(
-    (full = false) => {
-      const el = scrollRef.current;
-      client.render({
-        docKey: documentId,
-        design,
-        data,
-        window: el ? windowOf(el.scrollTop, el.clientHeight || 800, kRef.current) : null,
-        ...(full ? { full: true } : {}),
-      });
-    },
+    (full = false) => client.render({ docKey: documentId, design, data, ...(full ? { full: true } : {}) }),
     [client, documentId, design, data],
   );
 
@@ -123,9 +110,24 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
   // What the renderer sends is shown here.
   useEffect(() => {
     const off = client.onRendered((r) => {
+      // The render client is the app's one: a result of another document
+      // (just left) is not this page's to show.
+      if (r.docKey !== documentId) return;
       const stage = stageRef.current;
-      if (!stage) return;
-      const svg = applySvg(stage, r.svg, r.diff);
+      if (!stage) {
+        client.resync();
+        return;
+      }
+      let svg: SVGSVGElement | null;
+      try {
+        svg = applySvg(stage, r.svg, r.diff);
+      } catch (err) {
+        // The page no longer holds what the diff was made against: draw it
+        // whole. Said in the console, since the page heals itself.
+        console.warn("[page] a render could not be patched in; drawing the page whole", err);
+        client.resync();
+        return;
+      }
       if (!svg) return;
       setRendered({ fields: r.fields, pages: r.pages, offsets: pageOffsets(svg) });
       setError(undefined);
@@ -136,7 +138,7 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       off();
       offErr();
     };
-  }, [client, onWarnings]);
+  }, [client, documentId, onWarnings]);
 
   // The SVG is drawn in pt; its CSS size sets the zoom.
   useLayoutEffect(() => {
@@ -171,7 +173,6 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       if (middle >= o) p = i + 1;
     });
     setCurrentPage(p);
-    request();
     persist();
   };
 
@@ -191,11 +192,10 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
         requestAnimationFrame(() => {
           el.scrollLeft = pos.left + leftTo;
           el.scrollTop = pos.top + GUTTER;
-          request();
         });
       }
     },
-    [page0.width, page0.height, viewport, request],
+    [page0.width, page0.height, viewport],
   );
 
   // Ctrl/Cmd + wheel (and a trackpad's pinch, which arrives as one) zooms at the cursor.

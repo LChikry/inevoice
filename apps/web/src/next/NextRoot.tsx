@@ -4,7 +4,7 @@ import "@inevoice/ui/next.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
 import { StorageError } from "../ui/StorageError";
-import { ENGINE_CHANNEL } from "./names";
+import { ENGINE_CHANNEL, ENGINE_HOLDER } from "./names";
 
 /**
  * The v3 app beside the v2 one (PLAN decision 19), at `#/next` in
@@ -14,7 +14,7 @@ import { ENGINE_CHANNEL } from "./names";
  */
 // Kept on the window, not in the module: a hot reload of this module in
 // development must not start a second worker and client beside the first.
-const KEY = "__inevoiceNextEngine";
+const KEY = ENGINE_HOLDER;
 type Started = { client: EngineClient; worker: Worker };
 
 function start(): Started {
@@ -39,6 +39,10 @@ export function NextRoot() {
     const offConn = client.onConnection(setConnected);
     // The engine may have answered between the first render and this effect.
     setConnected(client.connected);
+    // Development: a `__seedFixture()` that wiped the library and reloaded.
+    if (import.meta.env.DEV) {
+      void import("./seed").then((m) => (m.seedPending() ? m.finishSeed() : undefined)).catch((err: unknown) => console.error(err));
+    }
     const offNotice = client.onNotice((n) => {
       if (n.level === "error") setFailure(n.message);
       else console.info("[engine]", n.message);

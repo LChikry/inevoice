@@ -44,10 +44,44 @@ export interface PageEditorProps {
   currency: CurrencyCode;
   language: Language;
   editable: boolean;
-  /** A field the caller wants opened (a line just added): its id. */
-  focusRequest?: { id: string; nonce: number };
+  /** A field the caller wants opened (a line being added). */
+  focusRequest?: FocusRequest;
   /** Told which line the focused field belongs to, for the line tools. */
   onLineFocus?: (lineId: string | undefined) => void;
+}
+
+/** A field to open, told by a new `nonce`. */
+export type FocusRequest =
+  /**
+   * Open the title of a line the engine has not made yet: at once, placed
+   * by `newLine`, moving to its own box when the page has laid it out.
+   */
+  | { kind: "newLine"; id: string; nonce: number; newLine: NewLine }
+  /** Close that field (its line was refused). */
+  | { kind: "close"; id: string; nonce: number };
+
+/**
+ * The open field: its id, which of its boxes (a field may print twice);
+ * for a line not laid out yet, the line, and a Tab or arrow pressed before
+ * it was (`then`, done once it is); `typed`, what it opens with.
+ */
+interface Active {
+  id: string;
+  occurrence: number;
+  newLine?: NewLine;
+  then?: Exclude<Done, "blur">;
+  typed?: string;
+}
+
+/**
+ * A line being added: the line it follows, its title's value, and — when
+ * the table has no line to place it by — where its title will start (px on
+ * the paper, the "Add line" button's place).
+ */
+export interface NewLine {
+  after: string | undefined;
+  value: string;
+  at?: { left: number; top: number };
 }
 
 interface Rect {
@@ -95,8 +129,7 @@ function describe(id: string): string {
 
 export function PageEditor({ documentId, layout, fieldMap, currency, language, editable, focusRequest, onLineFocus }: PageEditorProps) {
   const fields = layout.fields.filter((f) => fieldMap[f.id] !== undefined);
-  /** The open field: its id and which of its boxes (a field may print twice). */
-  const [active, setActive] = useState<{ id: string; occurrence: number } | undefined>();
+  const [active, setActive] = useState<Active | undefined>();
   const boxRefs = useRef(new Map<string, HTMLDivElement>());
 
   const keyOf = (id: string, occurrence: number) => `${id}#${occurrence}`;
@@ -109,16 +142,77 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
     });
   })();
 
-  const open = (id: string, occurrence = 0) => {
+  /** Text typed while a move waits for the page (see `then`), for the field it opens. */
+  const typedAhead = useRef("");
+  const layerRef = useRef<HTMLDivElement>(null);
+  const waiting = useRef(false);
+  waiting.current = active?.then !== undefined;
+  // While a move waits, what is typed is held, not inserted into the field
+  // being left. At `beforeinput`, where every insertion passes — keys,
+  // IME commits, dictation, pasted text — not at keydown, which some never fire.
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    const hold = (e: InputEvent) => {
+      // A composition's text cannot be held (its events cannot be
+      // cancelled): it goes into the field being left, once, where it is
+      // seen and saved — never also into the next field.
+      if (!waiting.current || !e.inputType.startsWith("insert") || e.inputType === "insertCompositionText" || !e.data) return;
+      e.preventDefault();
+      typedAhead.current += e.data;
+    };
+    el.addEventListener("beforeinput", hold, true);
+    return () => el.removeEventListener("beforeinput", hold, true);
+  }, []);
+
+  // `typed` opens one input once: a remount of the same field must not send it again.
+  useEffect(() => {
+    if (active?.typed) setActive((cur) => (cur?.typed ? withoutKey(cur, "typed") : cur));
+  }, [active?.typed]);
+
+  // A wait that does not end (the page could not be drawn) gives up after
+  // two seconds: the field stays where it is, and what was held is typed
+  // into it — never swallowed.
+  useEffect(() => {
+    if (!active?.then) return;
+    const timer = setTimeout(() => {
+      const held = typedAhead.current;
+      typedAhead.current = "";
+      setActive((cur) => (cur ? withoutKey(cur, "then") : cur));
+      // execCommand is the one way to insert as typing does (undoable, with input events).
+      if (held) document.execCommand("insertText", false, held);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [active?.then]);
+
+  const open = (id: string, occurrence = 0, typed?: string) => {
     if (!editable) return;
-    setActive({ id, occurrence });
-    onLineFocus?.(fieldMap[id]?.lineId);
+    setActive({ id, occurrence, ...(typed ? { typed } : {}) });
   };
 
-  const move = (from: { id: string; occurrence: number }, step: 1 | -1) => {
+  // A request is taken during render, not in an effect: the input then
+  // mounts, and takes focus, in the same commit as the click or the key
+  // that asked for it — before the next keystroke arrives. (Waiting for the
+  // engine's answer and the page's layout lost what was typed meanwhile.)
+  const [handled, setHandled] = useState(() => focusRequest?.nonce);
+  if (focusRequest && focusRequest.nonce !== handled) {
+    setHandled(focusRequest.nonce);
+    if (focusRequest.kind === "close") {
+      if (active?.id === focusRequest.id) setActive(undefined);
+    } else if (editable) {
+      setActive({ id: focusRequest.id, occurrence: 0, newLine: focusRequest.newLine });
+    }
+  }
+
+  // The line tools follow the line being edited.
+  useEffect(() => {
+    if (active) onLineFocus?.(fieldMap[active.id]?.lineId ?? lineOf(active.id));
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const move = (from: { id: string; occurrence: number }, step: 1 | -1, typed?: string) => {
     const i = indexed.findIndex((x) => x.f.id === from.id && x.occurrence === from.occurrence);
     const next = indexed[i + step];
-    if (next) open(next.f.id, next.occurrence);
+    if (next) open(next.f.id, next.occurrence, typed);
     else {
       setActive(undefined);
       boxRefs.current.get(keyOf(from.id, from.occurrence))?.focus();
@@ -126,7 +220,7 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
   };
 
   /** ↑ ↓ in the items table: the same column on the line above or below. */
-  const moveLine = (from: { id: string }, step: 1 | -1): boolean => {
+  const moveLine = (from: { id: string }, step: 1 | -1, typed?: string): boolean => {
     const target = fieldMap[from.id];
     if (!target?.lineId) return false;
     const column = from.id.split(".").slice(2).join(".");
@@ -135,19 +229,49 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
     if (!next) return false;
     const id = `lines.${next}.${column}`;
     if (!fieldMap[id]) return false;
-    open(id);
+    open(id, 0, typed);
     return true;
   };
 
-  useEffect(() => {
-    if (focusRequest && fieldMap[focusRequest.id]) open(focusRequest.id);
-  }, [focusRequest?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What the open field asked for when it finished. */
+  const finish = (was: Active, how: Done) => {
+    // A field the page has not laid out yet has neither a next field nor a
+    // box to return focus to: a move, Enter or Esc waits for the layout,
+    // and what is typed meanwhile is kept for the field the move opens.
+    if (was.newLine && !laidOut && how !== "blur") {
+      typedAhead.current = "";
+      setActive({ ...was, then: how });
+      return;
+    }
+    const typed = typedAhead.current || undefined;
+    typedAhead.current = "";
+    if (how === "next") move(was, 1, typed);
+    else if (how === "prev") move(was, -1, typed);
+    else if (how === "down") {
+      if (!moveLine(was, 1, typed)) close(was, true);
+    } else if (how === "up") {
+      if (!moveLine(was, -1, typed)) close(was, true);
+    } else close(was, how === "commit" || how === "revert");
+  };
 
-  // The open field went away (its line deleted, an undo): close it.
-  const activeBox = active && indexed.find((x) => x.f.id === active.id && x.occurrence === active.occurrence);
+  const laidOut = active && indexed.find((x) => x.f.id === active.id && x.occurrence === active.occurrence)?.f;
+  // A new line's title, until the page lays it out: where it will print.
+  const activeBox = laidOut ?? (active?.newLine ? newLineBox(active.id, active.newLine, layout) : undefined);
+  const activeTarget: FieldTarget | undefined =
+    active && (fieldMap[active.id] ?? (active.newLine ? newLineTarget(active.id, active.newLine.value) : undefined));
+
   useEffect(() => {
-    if (active && !activeBox && !fieldMap[active.id]) setActive(undefined);
-  }, [active, activeBox, fieldMap]);
+    if (!active) return;
+    // Laid out: from now on it is a field like any other — and a move that
+    // waited for it goes ahead.
+    if (active.newLine && laidOut) {
+      const plain = { id: active.id, occurrence: active.occurrence };
+      if (active.then) finish(plain, active.then);
+      else setActive(plain);
+    }
+    // The open field went away (its line deleted, an undo): close it.
+    else if (!active.newLine && !laidOut && !fieldMap[active.id]) setActive(undefined);
+  }, [active, laidOut, fieldMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Closes `was` if it is still the open field. A blur can arrive after Tab
@@ -155,11 +279,18 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
    */
   const close = (was: { id: string; occurrence: number }, refocus: boolean) => {
     setActive((cur) => (cur && cur.id === was.id && cur.occurrence === was.occurrence ? undefined : cur));
-    if (refocus) requestAnimationFrame(() => boxRefs.current.get(keyOf(was.id, was.occurrence))?.focus());
+    // Back to the field's box — unless focus has moved on meanwhile (a line
+    // added with Ctrl/Cmd+Enter opened its own field).
+    if (refocus) {
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (!at || at === document.body) boxRefs.current.get(keyOf(was.id, was.occurrence))?.focus();
+      });
+    }
   };
 
   return (
-    <div className="pv-fields">
+    <div className="pv-fields" ref={layerRef}>
       {indexed.map(({ f, occurrence, key }) => {
         const r = boxRect(f, layout);
         return (
@@ -181,40 +312,95 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
                 e.preventDefault();
                 open(f.id, occurrence);
               } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
-                // Typing on a focused field starts editing it.
-                open(f.id, occurrence);
+                // Typing on a focused field starts editing it, with that key
+                // (a text field takes it as its new value; a list, to pick by).
+                const type = fieldMap[f.id]?.type;
+                if (type !== undefined && TYPED_INTO.has(type)) {
+                  e.preventDefault();
+                  open(f.id, occurrence, e.key);
+                } else open(f.id, occurrence);
               }
             }}
           />
         );
       })}
-      {active && activeBox ? (
+      {active && activeBox && activeTarget ? (
         <FieldInput
           key={keyOf(active.id, active.occurrence)}
           documentId={documentId}
-          box={activeBox.f}
-          rect={boxRect(activeBox.f, layout)}
+          box={activeBox}
+          rect={boxRect(activeBox, layout)}
           k={layout.k}
-          target={fieldMap[active.id]!}
+          target={activeTarget}
           currency={currency}
           language={language}
-          onDone={(how) => {
-            const was = active;
-            if (how === "next") move(was, 1);
-            else if (how === "prev") move(was, -1);
-            else if (how === "down") {
-              if (!moveLine(was, 1)) close(was, true);
-            } else if (how === "up") {
-              if (!moveLine(was, -1)) close(was, true);
-            } else close(was, how === "commit" || how === "revert");
-          }}
+          {...(active.typed ? { typed: active.typed } : {})}
+          onDone={(how) => finish(active, how)}
         />
       ) : null}
     </div>
   );
 }
 
+/** The field types whose editor is a text input (`TextInputOver`). */
+const TYPED_INTO = new Set<FieldTarget["type"]>(["text", "multiline", "money", "quantity", "percent", "custom"]);
+
 type Done = "commit" | "revert" | "next" | "prev" | "up" | "down" | "blur";
+
+function withoutKey<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
+  const { [key]: _gone, ...rest } = value;
+  return rest;
+}
+
+/** The line id in a field id `lines.<id>.<column>`. */
+function lineOf(fieldId: string): string | undefined {
+  return /^lines\.([^.]+)\./.exec(fieldId)?.[1];
+}
+
+/**
+ * Where a line's title will print before the page has laid the line out:
+ * the title box of line `after` (else the last line), moved down one row;
+ * in a table with no line, at `at` in the body text's style. Close enough
+ * for the few frames until the real box replaces it.
+ */
+function newLineBox(id: string, line: NewLine, layout: Layout): FieldBox | undefined {
+  const titles = layout.fields.filter((f) => /^lines\.[^.]+\.title$/.test(f.id));
+  const anchor = (line.after && titles.find((f) => f.id === `lines.${line.after}.title`)) || titles[titles.length - 1];
+  if (!anchor) {
+    if (!line.at) return undefined;
+    const y = line.at.top / layout.k;
+    const page = Math.max(1, layout.offsets.filter((o) => o <= y).length);
+    return {
+      id,
+      page,
+      x: line.at.left / layout.k,
+      y: y - (layout.offsets[page - 1] ?? 0),
+      w: 240,
+      textW: 0,
+      h: 13,
+      size: 10,
+      weight: 400,
+      font: "Inter",
+      color: "#111111",
+      caps: false,
+      align: "left",
+      empty: true,
+    };
+  }
+  const bottomOf = (title: FieldBox) =>
+    Math.max(...layout.fields.filter((f) => f.page === title.page && lineOf(f.id) === lineOf(title.id)).map((f) => f.y + f.h));
+  // The space between one row's last text and the next row's title.
+  const i = titles.indexOf(anchor);
+  const [prev, next] = titles[i + 1] ? [anchor, titles[i + 1]] : [titles[i - 1], anchor];
+  const gap = prev && next && next.page === prev.page ? Math.max(0, next.y - bottomOf(prev)) : anchor.size;
+  return { ...anchor, id, y: bottomOf(anchor) + gap, textW: 0, empty: true };
+}
+
+/** What a new line's title edits, before the engine's view of the line arrives. */
+function newLineTarget(id: string, value: string): FieldTarget | undefined {
+  const lineId = lineOf(id);
+  return lineId ? { path: ["lines", { id: lineId }, "title"], type: "text", value, lineId } : undefined;
+}
 
 /** How a value of each field type is shown in its input and read back. */
 function codec(target: FieldTarget, currency: CurrencyCode): { show: (v: unknown) => string; read: (t: string) => unknown | undefined } {
@@ -254,6 +440,7 @@ function FieldInput({
   target,
   currency,
   language,
+  typed,
   onDone,
 }: {
   documentId: string;
@@ -263,13 +450,24 @@ function FieldInput({
   target: FieldTarget;
   currency: CurrencyCode;
   language: Language;
+  /** Text typed before the input opened: it replaces the value. */
+  typed?: string;
   onDone: (how: Done) => void;
 }) {
   const run = useCommand();
   const original = useRef(target.value);
-  const send = (value: unknown) => void run(fieldCommand(documentId, target, value));
+  // The last value sent: Esc must put the original back even before the
+  // engine's echo has arrived (a new line's title, typed at once).
+  const sent = useRef<{ value: unknown } | undefined>(undefined);
+  const send = (value: unknown) => {
+    sent.current = { value };
+    void run(fieldCommand(documentId, target, value));
+  };
   const revert = () => {
-    if (JSON.stringify(target.value) !== JSON.stringify(original.current)) send(original.current);
+    const now = JSON.stringify(sent.current ? sent.current.value : target.value);
+    if (now !== JSON.stringify(original.current) || JSON.stringify(target.value) !== JSON.stringify(original.current)) {
+      send(original.current);
+    }
     onDone("revert");
   };
 
@@ -408,6 +606,7 @@ function FieldInput({
           target={target}
           box={box}
           currency={currency}
+          {...(typed ? { typed } : {})}
           onChange={send}
           onKeyDown={keys}
           onDone={onDone}
@@ -422,6 +621,7 @@ function TextInputOver({
   target,
   box,
   currency,
+  typed,
   onChange,
   onKeyDown,
   onDone,
@@ -430,13 +630,14 @@ function TextInputOver({
   target: FieldTarget;
   box: FieldBox;
   currency: CurrencyCode;
+  typed?: string;
   onChange: (v: unknown) => void;
   onKeyDown: (e: KeyboardEvent, multiline: boolean) => void;
   onDone: (how: Done) => void;
 }) {
   const { show, read } = codec(target, currency);
   const multiline = target.type === "multiline";
-  const [text, setText] = useState(() => show(target.value));
+  const [text, setText] = useState(() => typed ?? show(target.value));
   // Values sent and not yet seen back, oldest first: typing faster than the
   // engine answers queues several, and each echo clears those up to it.
   const pending = useRef<string[]>([]);
@@ -457,12 +658,19 @@ function TextInputOver({
     setText(show(target.value));
   }, [target.value]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const typedUsed = useRef(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.focus();
-    el.select();
-  }, []);
+    if (typed && !typedUsed.current) {
+      // Opened by typing: what was typed is the new value, caret after it.
+      // Sent once, though a development build runs this effect twice.
+      typedUsed.current = true;
+      el.setSelectionRange(typed.length, typed.length);
+      commit(typed);
+    } else if (!typed) el.select();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A textarea grows with what it holds, as the page's text does.
   useLayoutEffect(() => {

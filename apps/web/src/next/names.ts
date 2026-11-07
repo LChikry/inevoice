@@ -6,3 +6,6 @@
 export const NEXT_DATABASE = "inevoice-next";
 export const ENGINE_LOCK = "inevoice-engine-next";
 export const ENGINE_CHANNEL = "inevoice-engine-next";
+
+/** Where this tab keeps its engine worker and client, on the window (a hot reload must not start a second). */
+export const ENGINE_HOLDER = "__inevoiceNextEngine";

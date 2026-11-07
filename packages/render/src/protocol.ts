@@ -33,13 +33,6 @@ export interface PageSize {
   height: number;
 }
 
-/** A region of the document, pt, pages stacked top to bottom. */
-const RectSchema = z.strictObject({
-  lo: z.strictObject({ x: z.number(), y: z.number() }),
-  hi: z.strictObject({ x: z.number(), y: z.number() }),
-});
-export type Rect = z.infer<typeof RectSchema>;
-
 export const ToRenderSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("init"), fonts: z.array(z.string()) }),
   z.strictObject({
@@ -49,8 +42,6 @@ export const ToRenderSchema = z.discriminatedUnion("type", [
     docKey: z.string(),
     design: z.string(),
     data: z.string(),
-    /** Only what is in this region is drawn; null: every page. */
-    window: RectSchema.nullable(),
     /** The page lost what it held: send a whole SVG, not a diff. */
     full: z.boolean(),
   }),

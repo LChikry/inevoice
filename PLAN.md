@@ -73,20 +73,15 @@ each keystroke; Cmd+Z reverts; "+ Add line" adds a line and opens its title.
 Open before each can be closed:
 1. *PV1:* scroll at 60 fps with LS-001 and 300 lines (performance
    profile); zoom keeps the point under the cursor (unit-tested, not seen);
-   screenshots at three zoom levels; the page tiles. Seed a v3 LS-001: there
-   is no `__seedFixture()` for v3 yet — `packages/document/src/fixtures.ts`
-   has the records (`FIXTURE_BUSINESS`, `FIXTURE_CLIENTS`, `ls001()`,
-   `LS001_PAYMENTS`); write a dev seed that sends them through the engine
-   (or `storage.apply`) at `#/next`.
+   screenshots at three zoom levels; the page tiles. *Done 2026-11-07:*
+   `__seedFixture()` at `#/next` seeds LS-001 and a 300-line draft through
+   the engine's commands.
 2. *PV2:* every field type on LS-001 (date picker, terms, unit, country,
    postal code + city, tax popover, money and quantity parsing); Arabic IME
-   input; edit → pixels numbers in the log. **Seen and unexplained:** after
-   editing the quantity and pressing Enter, the first Cmd+Z seemed to do
-   nothing and the second undid both edits — find out (stale render, or an
-   extra no-op undo step). **Seen:** in the pane (which ran as a background
-   page that session) a new line appeared over a second late and the keys
-   typed before its editor opened were lost — check in a visible pane; if
-   it reproduces, open the editor optimistically or buffer keys.
+   input; edit → pixels numbers in the log. *Solved 2026-11-07* (log): the
+   undo that "did nothing" was a stale page (typst.ts's windowed diffs,
+   decision 23), and the late new line's lost keys now land in an editor
+   opened at once.
    Edit mode's affordances (notes, footer text, empty address lines) can
    push the footer to an extra page that print does not have — decide
    whether affordances should take no space.
@@ -146,7 +141,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
-| PV1 | Page canvas: pages, zoom, windowed rendering | P2, M4 | in progress (built; checks open) |
+| PV1 | Page canvas: pages, zoom, rendering | P2, M4 | in progress (built; checks open) |
 | PV2 | Editing on the page | PV1 | in progress (built; checks open) |
 | PV3 | Structure edits: lines, annexes, clients | PV2 | in progress (built; checks open) |
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | todo |
@@ -387,6 +382,24 @@ it, write it here as an amendment.
     Rejected: a `SharedWorker` (simplest, but absent from Chrome on
     Android, and Electron uses a utility process anyway); relaying through
     the leader tab's main thread (a busy page would stall every tab).
+23. **The page view draws every page; the renderer is never windowed**
+    (2026-11-07, PV2). typst.ts 0.7's windowed `renderSvgDiff` is unsound
+    with `patchRoot`: pages outside the window come out as stand-ins that
+    all share one `data-tid`, `patchRoot` reorders them wrongly, the page
+    drifts from what the renderer's session thinks it holds (stale pixels
+    — the "first Cmd+Z did nothing" of the PV2 hand-off), and once the
+    window moves every patch throws "no available resource for reuse".
+    Without a window the patched page equals a whole render through every
+    edit tried (`patch.test.ts`). Measured in the browser: an edit's SVG
+    (0.1–0.2 ms) and DOM patch (~0.9 ms) cost the same with or without a
+    window at 26 and 300 lines; compile dominates either way. The price is
+    the first paint of a long document — the main thread applies the whole
+    SVG: 300 lines (12 pages), 63 ms and 33k nodes against 14 ms and 7k.
+    Scrolling no longer asks for a render at all. Rejected: windowing with
+    a resync on failure (it drifts silently before it throws); a
+    windowed first paint followed by whole renders (the switch itself
+    throws). Revisit when typst.ts fixes windowed diffs, or split a long
+    document's first paint (A1).
 
 ## Open decisions — Owner
 
@@ -824,8 +837,9 @@ interface.
   `pdf(view, { standard? }) → bytes`. Web host: typst.ts WASM in a worker.
   Desktop host: the native compiler in the utility process.
 - `renderSvgDiff` from the first render, `patchRoot` in the page, typst.ts's
-  base stylesheet loaded by the page; viewport-windowed rendering so off-screen
-  pages cost nothing.
+  base stylesheet loaded by the page; ~~viewport-windowed rendering so
+  off-screen pages cost nothing~~ — built, then removed: typst.ts 0.7's
+  windowed diffs are unsound (decision 23).
 - Fonts: bundled OFL families with broad fallback (Noto Sans, Noto Sans Arabic;
   CJK on demand); missing glyphs surface as a warning the UI shows, never
   silent tofu. No CDN at runtime.
@@ -860,12 +874,13 @@ rest of v2, in one change, once the v3 app replaces it.
 
 ## Phase 3 — Page view
 
-### PV1 — Page canvas: pages, zoom, windowed rendering
+### PV1 — Page canvas: pages, zoom, rendering
 
 **Do.** The Page view shell in `packages/ui`: real pages from the render module,
 zoom (fit width, fit page, 50–200%, pinch/Ctrl+wheel), page thumbnails strip,
 scroll position and zoom kept across re-renders and sessions, A4 and Letter.
-Only visible pages render.
+~~Only visible pages render.~~ Every page renders (decision 23); scrolling
+never asks for a render.
 **Done when.** LS-001 and a 300-line invoice scroll at 60 fps (performance
 profile); zoom keeps the point under the cursor fixed; screenshots at three
 zoom levels.
@@ -1235,6 +1250,60 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — PV2, the two open problems of the hand-off.**
+  *The undo that did nothing.* Reproduced live on LS-001: after a quantity
+  edit the page still showed the old row while the engine held the new
+  value; the next Cmd+Z then *showed* the edit. The engine was right; the
+  page was a render behind. Cause: typst.ts 0.7's windowed
+  `renderSvgDiff` with `patchRoot` (pages outside the window are stand-ins
+  sharing one `data-tid`; `patchRoot` misorders them; the page drifts from
+  the session). Once the window moved, `patchRoot` threw "no available
+  resource for reuse" inside the render client's listener, before
+  `settle()`: `inFlight` stayed true and no render was ever shown again.
+  Proved in the browser with a probe (a diff-patched page against a fresh
+  whole render after each step: windowed — diverged at the first edit,
+  threw after a scroll; unwindowed — equal throughout). Fixed: every page
+  rendered, never a window (decision 23), so scrolling sends no render;
+  the render client calls each listener in isolation and always settles;
+  `resync()` re-renders whole for a page that could not apply a result;
+  results carry their `docKey` and a page ignores another document's;
+  `applySvg` puts page groups back in document order (`patchRoot`
+  misordered them when pages were added — found by the new test, without
+  windows). `patch.test.ts` (jsdom; happy-dom's parser drops everything
+  after Typst's `<style>`) holds a patched page equal to a whole render
+  through scripted edits, undo to the start and 40 seeded random edits.
+  Live after the fix: 10 cycles of scroll, edit, title wrap and undo, no
+  error, no resync, pages in order; edit → one render, undo → one render.
+  *The late new line.* Reproduced: "+ Add line" then typing at once — the
+  editor opened empty, all 13 characters lost (it waited for the command's
+  durable answer and then the page's layout). Fixed: the line tools tell
+  the editor before sending `addLine`; the editor takes the request during
+  render, so the input mounts and takes focus in the same commit as the
+  click or Ctrl/Cmd+Enter, at a provisional box (the anchor line's title
+  box one row down, or under the table — the program now reports
+  `items.end` in edit mode, which also fixes "+ Add line" sitting at the
+  top of the page on a draft with no line). Text typed goes out as
+  commands the engine applies after `addLine`. A Tab, arrow, Enter or Esc
+  pressed before the line is laid out waits for it; text typed meanwhile is
+  held at `beforeinput` (keys, paste, dictation; an IME composition, which
+  cannot be held, stays in the field being left) and given to the field
+  the move opens; a wait that does not end in 2 s gives up and types the
+  held text where it is. Typing on a focused field's box now starts the
+  edit with that key (it was dropped). Live, with renders delayed 500 ms:
+  "Slower", Tab, "12" → title "Slower", quantity 12; Cmd+Z three times →
+  quantity, title, line. A closing field no longer pulls focus back from
+  an editor that just opened.
+  *Review.* Two review agents (standards, spec), not independent of the
+  session. Fixed from them: Esc before the engine's echo did not revert;
+  `typed` re-sent on a remount and twice under StrictMode; IME text
+  duplicated into the held buffer; Enter/Esc before layout dropped focus
+  to the body; no editor on a draft with no line. Left: a refused
+  `addLine` reports one error per key typed into its title; text held for
+  a move that lands on a list or date field is dropped.
+  *Not verified.* Timing in a visible pane (this session's pane was hidden
+  throughout); the first-paint cost of decision 23 on the main thread is
+  measured (63 ms at 300 lines) but over the 50 ms task budget — A1.
 
 - **2026-11-06 — PV1–PV3, first round (not closed).** The Page view and
   the v3 app shell, built and partly verified live; what is open is in the

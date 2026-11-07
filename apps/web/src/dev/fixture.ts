@@ -157,6 +157,11 @@ declare global {
 
 export function installDevFixture(): void {
   globalThis.__seedFixture = async () => {
+    // The v3 app (#/next) has its own library and its own seed.
+    if (location.hash.startsWith("#/next")) {
+      const { seedNext } = await import("../next/seed");
+      return seedNext();
+    }
     await seedFixture();
     location.reload();
   };

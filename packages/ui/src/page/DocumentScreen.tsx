@@ -15,7 +15,7 @@ import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
 import { PageCanvas, type ZoomControls } from "./PageCanvas";
-import { PageEditor } from "./PageEditor";
+import { PageEditor, type FocusRequest } from "./PageEditor";
 import { ZOOM_STEPS } from "./zoom";
 
 /**
@@ -50,7 +50,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
   );
   const [warnings, setWarnings] = useState<string[]>([]);
   const [focusedLine, setFocusedLine] = useState<string | undefined>();
-  const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | undefined>();
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>();
   const [issuing, setIssuing] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   const onWarnings = useCallback((w: string[]) => setWarnings((old) => (old.join() === w.join() ? old : w)), []);
@@ -100,7 +100,17 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
                 view={view}
                 layout={layout}
                 focusedLine={focusedLine}
-                onAdded={(lineId) => setFocusRequest({ id: `lines.${lineId}.title`, nonce: Date.now() })}
+                onAdding={(line) =>
+                  setFocusRequest((old) => ({
+                    kind: "newLine",
+                    id: `lines.${line.id}.title`,
+                    nonce: (old?.nonce ?? 0) + 1,
+                    newLine: { after: line.after, value: line.title, ...(line.at ? { at: line.at } : {}) },
+                  }))
+                }
+                onAddFailed={(lineId) =>
+                  setFocusRequest((old) => ({ kind: "close", id: `lines.${lineId}.title`, nonce: (old?.nonce ?? 0) + 1 }))
+                }
               />
             ) : null}
           </>

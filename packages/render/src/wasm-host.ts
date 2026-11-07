@@ -7,7 +7,7 @@ import {
 } from "@myriaddreamin/typst.ts";
 import { CompileFormatEnum } from "@myriaddreamin/typst.ts/compiler";
 import { Coverage, stringsIn } from "./coverage";
-import { FieldBoxSchema, type FieldBox, type PageSize, type Rect, type RenderTimings } from "./protocol";
+import { FieldBoxSchema, type FieldBox, type PageSize, type RenderTimings } from "./protocol";
 
 /**
  * Typst's compiler (layout) and renderer (SVG) as typst.ts runs them —
@@ -19,7 +19,18 @@ import { FieldBoxSchema, type FieldBox, type PageSize, type Rect, type RenderTim
  * - every render goes through `renderSvgDiff`, the first one too: the
  *   session tracks what it has sent (glyph definitions among it) only across
  *   diff renders, and the page patches its SVG in place;
- * - a `window` limits drawing to what the page shows;
+ * - every render draws every page. typst.ts 0.7 can draw only a window of
+ *   the document, but its windowed diffs are unsound: pages outside the
+ *   window come out as empty stand-ins that all share one `data-tid`, and
+ *   `patchRoot` then reorders them wrongly, so the page's SVG drifts from
+ *   what the session believes it holds — stale pixels, wrong page offsets,
+ *   and once the window moves, "no available resource for reuse" on every
+ *   later patch. Measured in the browser: without a window an edit's SVG
+ *   (0.1–0.2 ms) and DOM patch (~0.9 ms) cost the same at 26 and 300
+ *   lines, since a diff only carries what changed; windowing saved only the
+ *   first paint of a long document — the page's DOM apply of the first
+ *   whole SVG, on the main thread: 300 lines, 14 ms against 63 ms.
+ *   `patch.test.ts` checks that a patched page equals a whole render;
  * - fonts are the bundled ones, never a CDN;
  * - another document drops the compiler's caches.
  *
@@ -118,7 +129,6 @@ export class WasmRenderer {
     docKey: string;
     design: string;
     data: string;
-    window: Rect | null;
     full: boolean;
   }): Promise<RenderOutput> {
     if (request.docKey !== this.docKey) {
@@ -154,7 +164,7 @@ export class WasmRenderer {
     const load = performance.now() - t;
 
     t = performance.now();
-    const svg = this.renderer.renderSvgDiff({ renderSession: this.session, ...(request.window ? { window: request.window } : {}) });
+    const svg = this.renderer.renderSvgDiff({ renderSession: this.session });
     const svgMs = performance.now() - t;
 
     t = performance.now();

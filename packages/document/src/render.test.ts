@@ -102,8 +102,11 @@ describe("the starter designs", () => {
     expect(affordances).toContain("footerText");
     expect(print.boxes.some((b) => b.empty)).toBe(false);
     expect(print.boxes.map((b) => b.id)).not.toContain("notes");
-    // Every field the page reports, the editor can map back to the document.
-    for (const b of edit.boxes) expect(edit.fields[b.id], b.id).toBeDefined();
+    // Every field the page reports, the editor can map back to the document;
+    // `items.end` is the one marker that is no field (where "Add line" goes).
+    for (const b of edit.boxes) if (b.id !== "items.end") expect(edit.fields[b.id], b.id).toBeDefined();
+    expect(edit.boxes.filter((b) => b.id === "items.end")).toHaveLength(1);
+    expect(print.boxes.map((b) => b.id)).not.toContain("items.end");
   });
 
   it("lays out a credit note with its reference and no balance", () => {

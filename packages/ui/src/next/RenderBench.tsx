@@ -1,6 +1,6 @@
 import { computeTotals, type DraftDocument } from "@inevoice/core/v3";
 import { CLASSIC, ls001, LS001_PAYMENTS, recordView } from "@inevoice/document";
-import { applySvg, type Rect, type Rendered } from "@inevoice/render";
+import { applySvg, type Rendered } from "@inevoice/render";
 import "@inevoice/render/base.css";
 import { useEffect, useRef, useState } from "react";
 import { useRenderClient } from "../render";
@@ -45,18 +45,10 @@ export function RenderBench() {
   const last = useRef<Sample | undefined>(undefined);
   const unpainted = useRef(false);
 
-  const windowRect = (): Rect | null => {
-    const el = scrollRef.current;
-    if (!el) return null;
-    // A screen above and below what is visible, so a scroll lands on drawn pages.
-    const top = Math.max(0, el.scrollTop / SCALE - el.clientHeight / SCALE);
-    return { lo: { x: 0, y: top }, hi: { x: 1e4, y: top + (3 * el.clientHeight) / SCALE } };
-  };
-
   const request = (editedAt = performance.now(), full = false) => {
     const totals = computeTotals(doc.current, LS001_PAYMENTS);
     const { data } = recordView(doc.current, totals, { mode: "edit" });
-    client.render({ docKey: `bench-${lines}`, design: CLASSIC, data, window: windowRect(), full }, editedAt);
+    client.render({ docKey: `bench-${lines}`, design: CLASSIC, data, full }, editedAt);
   };
 
   useEffect(() => {
@@ -211,7 +203,7 @@ export function RenderBench() {
           <li key={i}>{r}</li>
         ))}
       </ol>
-      <div className="bench-scroll" ref={scrollRef} onScroll={() => request()}>
+      <div className="bench-scroll" ref={scrollRef}>
         <div className="bench-pages" ref={pagesRef} />
       </div>
     </div>

@@ -49,14 +49,21 @@ export function LineTools({
   view,
   layout,
   focusedLine,
-  onAdded,
+  onAdding,
+  onAddFailed,
 }: {
   documentId: string;
   view: DocumentView;
   layout: Layout;
   focusedLine: string | undefined;
-  /** A line was added: open its title. */
-  onAdded: (lineId: string) => void;
+  /**
+   * A line is being added (told before the command is even sent): open its
+   * title now, below `after`, holding `title` — so what is typed straight
+   * after the click or the shortcut lands in it.
+   */
+  onAdding: (line: { id: string; after: string | undefined; title: string; at?: { left: number; top: number } }) => void;
+  /** The engine refused that line: close its editor. */
+  onAddFailed: (lineId: string) => void;
 }) {
   const run = useCommand();
   const lines = view.document.lines;
@@ -65,21 +72,27 @@ export function LineTools({
   const [drag, setDrag] = useState<{ lineId: string; to: number } | undefined>();
   const edit = (e: Parameters<typeof run>[0]) => void run(e);
   const newId = () => crypto.randomUUID();
+  const addButton = useRef<HTMLButtonElement>(null);
 
   const add = (after?: string) => {
     const id = newId();
+    // No line to place it by: where the "Add line" button is.
+    const button = addButton.current;
+    const at = rows.length === 0 && button ? { left: button.offsetLeft, top: button.offsetTop } : undefined;
+    onAdding({ id, after: after ?? lines[lines.length - 1]?.id, title: "", ...(at ? { at } : {}) });
     void run({
       type: "editDocument",
       id: documentId,
       edit: { op: "addLine", id, ...(after ? { after } : {}) },
-    }).then((r) => r.ok && onAdded(id));
+    }).then((r) => r.ok || onAddFailed(id));
   };
   const moveTo = (lineId: string, to: number) =>
     edit({ type: "editDocument", id: documentId, edit: { op: "moveLine", lineId, to: Math.max(0, to) } });
   const remove = (lineId: string) => edit({ type: "editDocument", id: documentId, edit: { op: "removeLine", lineId } });
   const duplicate = (lineId: string) => {
     const id = newId();
-    void run({ type: "editDocument", id: documentId, edit: { op: "duplicateLine", lineId, id } }).then((r) => r.ok && onAdded(id));
+    onAdding({ id, after: lineId, title: lines.find((l) => l.id === lineId)?.title ?? "" });
+    void run({ type: "editDocument", id: documentId, edit: { op: "duplicateLine", lineId, id } }).then((r) => r.ok || onAddFailed(id));
   };
 
   // The keyboard, for the line whose field has focus.
@@ -122,6 +135,10 @@ export function LineTools({
   };
 
   const last = rows[rows.length - 1];
+  // Where the table ends (the program reports it): "Add line" goes there when
+  // there is no line to place it under.
+  const end = layout.fields.find((f) => f.id === "items.end");
+  const addTop = last ? last.bottom + 8 : end ? ((layout.offsets[end.page - 1] ?? 0) + end.y) * layout.k + 8 : 0;
   // Under the table, at its left edge (the first line's title).
   const firstTitle = layout.fields.find((f) => /^lines\.[^.]+\.title$/.test(f.id));
   const titleLeft = firstTitle ? firstTitle.x * layout.k : 48 * layout.k;
@@ -205,8 +222,9 @@ export function LineTools({
       ) : null}
       <button
         type="button"
+        ref={addButton}
         className="pv-add-line"
-        style={{ top: last ? last.bottom + 8 : undefined, left: titleLeft }}
+        style={{ top: addTop, left: titleLeft }}
         onClick={() => add(last?.lineId)}
       >
         + Add line

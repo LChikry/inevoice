@@ -2,7 +2,7 @@
 import type { Design, PageData } from "@inevoice/document";
 import { patchRoot } from "@myriaddreamin/typst.ts/dist/esm/render/svg/patch.mjs";
 import { BUNDLED_FONT_URLS } from "./fonts";
-import type { FieldBox, FromRender, PageSize, Rect, RenderTimings, ToRender } from "./protocol";
+import type { FieldBox, FromRender, PageSize, RenderTimings, ToRender } from "./protocol";
 
 /**
  * The page's side of the render worker.
@@ -17,9 +17,17 @@ import type { FieldBox, FromRender, PageSize, Rect, RenderTimings, ToRender } fr
  * once rendering has been idle for `idleMs`, and past `hardLimitMB` at
  * once. The new worker renders the last request whole; the page keeps what
  * it shows until that replaces it.
+ *
+ * **Never stuck, never out of step.** A diff only applies to the SVG the
+ * worker last sent. A listener that throws is reported on its own task and
+ * the next request still goes out; a page that could not apply a result
+ * (it was not mounted, or the patch failed) calls `resync()`, and the next
+ * render is a whole SVG.
  */
 export interface Rendered {
   seq: number;
+  /** The document this render is of (its request's `docKey`). */
+  docKey: string;
   svg: string;
   diff: boolean;
   fields: FieldBox[];
@@ -34,7 +42,6 @@ export interface RenderRequest {
   docKey: string;
   design: Design;
   data: PageData;
-  window: Rect | null;
   /** The page lost its SVG (remounted): send a whole one. */
   full?: boolean;
 }
@@ -71,7 +78,7 @@ export class RenderClient {
   private readonly listeners = new Set<(r: Rendered) => void>();
   private readonly errorListeners = new Set<(message: string) => void>();
   private readonly pdfs = new Map<number, { resolve: (b: Uint8Array) => void; reject: (e: Error) => void }>();
-  private readonly sentAt = new Map<number, number>();
+  private readonly sentAt = new Map<number, { editedAt: number; docKey: string }>();
   private pdfSeq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Workers started, the first included. */
@@ -107,6 +114,17 @@ export class RenderClient {
       clearTimeout(this.idleTimer);
       this.idleTimer = undefined;
     }
+    if (!this.inFlight) this.flush();
+  }
+
+  /**
+   * The page no longer holds what the worker last sent (a result it could
+   * not apply): the next render is a whole SVG — now, if none is waiting.
+   */
+  resync(): void {
+    const base = this.next?.request ?? this.last;
+    if (!base) return;
+    this.next = { request: { ...base, full: true }, editedAt: this.next?.editedAt ?? performance.now() };
     if (!this.inFlight) this.flush();
   }
 
@@ -185,7 +203,7 @@ export class RenderClient {
     this.next = undefined;
     this.inFlight = true;
     const seq = ++this.seq;
-    this.sentAt.set(seq, job.editedAt);
+    this.sentAt.set(seq, { editedAt: job.editedAt, docKey: job.request.docKey });
     this.last = { ...job.request, full: false };
     const { request } = job;
     const message: ToRender = {
@@ -194,7 +212,6 @@ export class RenderClient {
       docKey: request.docKey,
       design: JSON.stringify(request.design),
       data: JSON.stringify(request.data),
-      window: request.window,
       full: request.full ?? false,
     };
     void this.workerReady.then(
@@ -204,10 +221,20 @@ export class RenderClient {
   }
 
   private rendered(m: Extract<FromRender, { type: "rendered" }>): void {
-    const editedAt = this.sentAt.get(m.seq) ?? performance.now();
+    const sent = this.sentAt.get(m.seq);
     this.sentAt.delete(m.seq);
-    const r: Rendered = { ...m, editedAt };
-    for (const l of this.listeners) l(r);
+    const r: Rendered = { ...m, editedAt: sent?.editedAt ?? performance.now(), docKey: sent?.docKey ?? "" };
+    for (const l of this.listeners) {
+      // One listener's failure must neither stop the others nor leave a
+      // render "in flight" for ever (every later request would wait on it).
+      try {
+        l(r);
+      } catch (err) {
+        setTimeout(() => {
+          throw err;
+        }, 0);
+      }
+    }
     if (m.timings.wasmMB > this.hard) {
       this.recycle();
       return;
@@ -235,6 +262,12 @@ export class RenderClient {
  * Shows a render in `container`: a whole SVG replaces what is there; a diff
  * is parsed off-document and patched in, so every element it only refers to
  * stays where it is — the step that makes an edit cheap.
+ *
+ * typst.ts's `patchRoot` draws every page right but, when pages are added,
+ * can leave the page groups out of document order (`patch.test.ts` found
+ * it: 2 pages growing back to 3 put page 3 first). Pages are placed by
+ * their transforms, so the pixels are right, but anything reading pages in
+ * DOM order is not — so they are put back in order here.
  */
 export function applySvg(container: HTMLElement, svg: string, diff: boolean): SVGSVGElement | null {
   const current = container.querySelector("svg");
@@ -243,10 +276,28 @@ export function applySvg(container: HTMLElement, svg: string, diff: boolean): SV
     holder.innerHTML = svg;
     const next = holder.firstElementChild;
     if (next) patchRoot(current, next as SVGElement);
+    orderPages(current);
   } else {
     container.innerHTML = svg;
   }
   return container.querySelector("svg");
+}
+
+/** The SVG's page groups, in DOM order. (Children by hand: no `:scope` needed.) */
+function pageGroups(svg: Element): SVGGElement[] {
+  return [...svg.children].filter((c): c is SVGGElement => c.tagName.toLowerCase() === "g" && c.classList.contains("typst-page"));
+}
+
+function pageTop(g: Element): number {
+  const m = /translate\(\s*[-\d.]+[ ,]+([-\d.]+)\s*\)/.exec(g.getAttribute("transform") ?? "");
+  return m ? Number(m[1]) : 0;
+}
+
+function orderPages(svg: Element): void {
+  const pages = pageGroups(svg);
+  const sorted = [...pages].sort((a, b) => pageTop(a) - pageTop(b));
+  if (sorted.every((g, i) => g === pages[i])) return;
+  for (const g of sorted) svg.appendChild(g);
 }
 
 /**
@@ -255,10 +306,7 @@ export function applySvg(container: HTMLElement, svg: string, diff: boolean): SV
  * offset as 0.)
  */
 export function pageOffsets(svg: SVGSVGElement): number[] {
-  return [...svg.querySelectorAll<SVGGElement>(":scope > g.typst-page")].map((g) => {
-    const m = /translate\(\s*[-\d.]+[ ,]+([-\d.]+)\s*\)/.exec(g.getAttribute("transform") ?? "");
-    return m ? Number(m[1]) : 0;
-  });
+  return pageGroups(svg).map(pageTop);
 }
 
-export type { FieldBox, PageSize, Rect, RenderTimings };
+export type { FieldBox, PageSize, RenderTimings };

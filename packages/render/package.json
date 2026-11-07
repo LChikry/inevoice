@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
-    "@types/node": "^26.1.2"
+    "@types/node": "^26.1.2",
+    "jsdom": "31.0.0"
   }
 }

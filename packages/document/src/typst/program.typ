@@ -215,6 +215,17 @@
   }
 })
 
+// Where the items table ends, reported like a field's box but marking no
+// field (id `items.end`, nothing printed; edit mode only): the editor places
+// "Add line" there, which a table with no line has no row to place by.
+#let items-end = if editing { layout(avail => context {
+  let p = here().position()
+  [#metadata((
+    id: "items.end", page: p.page, x: p.x.pt(), y: p.y.pt(), w: avail.width.pt(), textW: 0pt.pt(), h: 0pt.pt(),
+    size: size-of("body").pt(), weight: 400, font: "Inter", color: "#000000", caps: false, align: repr(left), empty: false,
+  ))<field>]
+}) }
+
 #let items-block(b, lines, colinfo, show-tax) = {
   let keys = b.columns.filter(k => k in colinfo and (k != "tax" or show-tax))
   let style = b.style
@@ -234,6 +245,7 @@
     table.header(..keys.map(k => micro(colinfo.at(k).label))),
     ..lines.map(line => item-cells(line, keys, b.descriptions, colinfo)).flatten(),
   )
+  items-end
 }
 
 // Rows of label and amount; the amount to pay set large under a rule, what

@@ -38,7 +38,11 @@ pnpm build
 
 In development, `__seedFixture()` in the browser console wipes the database and
 seeds a worked example (two clients, a multi-page invoice `LS-001` with
-annexes, a credit line). It is excluded from production builds.
+annexes, a credit line). At `#/next` it seeds the v3 library instead
+(`apps/web/src/next/seed.ts`): it deletes `"inevoice-next"`, reloads, and sends
+the business, both clients, LS-001 (26 lines, two annexes with real PDFs, a
+payment) and a 300-line draft through the engine's commands. Close other tabs
+first. Both are excluded from production builds.
 
 ## Layout today
 
@@ -230,6 +234,16 @@ uses it, and the production bundle does not contain it.
 33. **Per-row and per-field Typst functions capture only small values.** A
     closure is memoised with its captures; one capturing `data` hashes the
     whole document per call and misses the cache on every edit.
+34. **A page holds exactly what the worker last sent it, or asks again.**
+    Renders draw every page — never a window: typst.ts 0.7's windowed diffs
+    leave the page out of step with the session (stale pixels, then "no
+    available resource for reuse" on every patch). `applySvg` puts page
+    groups back in document order after a patch (`patchRoot` can misorder
+    them; `pageOffsets` reads DOM order). The render client is the app's
+    one: a page ignores results whose `docKey` is not its document's, and a
+    page that could not apply a result (not mounted, patch threw) calls
+    `resync()`, so the next render is whole. `patch.test.ts` holds a patched
+    page equal to a whole render.
 
 ### The database's name
 
@@ -269,8 +283,10 @@ In the code since M3; the engine (M4) is its only user.
 ## Testing
 
 `pnpm test` runs vitest over `packages/*/src/**/*.test.ts` and
-`apps/*/src/**/*.test.ts` — node-only, no jsdom, no component tests. The
-browser is verified by driving it (see `CLAUDE.md`), not by simulating it.
+`apps/*/src/**/*.test.ts` — in Node, no component tests. The browser is
+verified by driving it (see `CLAUDE.md`), not by simulating it. One file runs
+in jsdom: `packages/render/src/patch.test.ts`, because the property it guards
+(a patched page equals a whole render) lives in the DOM typst.ts patches.
 
 - The storage tests run every case against every adapter;
   `migrations.test.ts` opens a database built the way an older build declared

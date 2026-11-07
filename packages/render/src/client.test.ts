@@ -39,7 +39,7 @@ class FakeWorker implements WorkerLike {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const req = (title: string) => ({ docKey: "d", design: CLASSIC, data: { title } as never, window: null });
+const req = (title: string) => ({ docKey: "d", design: CLASSIC, data: { title } as never });
 
 describe("RenderClient", () => {
   it("renders only the newest request once the one in flight returns", async () => {
@@ -90,5 +90,57 @@ describe("RenderClient", () => {
     expect(workers).toHaveLength(2);
     await tick();
     expect(workers[1]!.renders()).toEqual([expect.objectContaining({ full: true })]);
+  });
+
+  it("keeps rendering when a listener throws, and tags each result with its document", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });
+    await client.ready;
+    const seen: string[] = [];
+    client.onRendered(() => {
+      throw new Error("a page that could not show it");
+    });
+    client.onRendered((r) => seen.push(r.docKey));
+    const thrown: unknown[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    // The listener's error is rethrown on its own task; catch it there.
+    globalThis.setTimeout = ((f: () => void) => realSetTimeout(() => {
+      try {
+        f();
+      } catch (err) {
+        thrown.push(err);
+      }
+    }, 0)) as typeof setTimeout;
+    try {
+      client.render(req("a"));
+      await tick();
+      client.render(req("b"));
+      const w = workers[0]!;
+      w.answer(w.renders()[0]!.seq);
+      await tick();
+      expect(w.renders().map((r) => JSON.parse(r.data).title)).toEqual(["a", "b"]);
+      w.answer(w.renders()[1]!.seq);
+      await tick();
+      expect(seen).toEqual(["d", "d"]);
+      expect(thrown).toHaveLength(2);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+  });
+
+  it("renders the last request whole after resync()", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });
+    await client.ready;
+    client.render(req("a"));
+    await tick();
+    const w = workers[0]!;
+    w.answer(w.renders()[0]!.seq);
+    await tick();
+    client.resync();
+    await tick();
+    expect(w.renders()).toHaveLength(2);
+    expect(w.renders()[1]).toEqual(expect.objectContaining({ full: true }));
+    expect(JSON.parse(w.renders()[1]!.data).title).toBe("a");
   });
 });

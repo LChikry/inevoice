@@ -37,7 +37,8 @@ const issueRenderer: IssueRenderer = {
       fonts: fonts.map((f) => ({
         bytes: new Uint8Array(f.bytes),
         mediaType: "font/ttf" as const,
-        originalName: decodeURIComponent(f.url.split("/").pop()!.split("?")[0]!).replace(/-[A-Za-z0-9_]{8}\.ttf$/, ".ttf"),
+        // Its source file's name — not the served URL's, which a build hashes.
+        originalName: f.name,
       })),
     };
   },
@@ -47,16 +48,19 @@ const issueRenderer: IssueRenderer = {
  * The databases earlier builds left, deleted before the library opens
  * (PLAN decision 18: nothing is carried over before the first public alpha).
  * Only the engine lock's holder runs this, so no other tab's engine has
- * them open; a v2 tab still open would block the delete — the open that
- * follows then fails, and the app says the library could not be opened.
+ * them open; a v2 tab still open blocks the delete, and the start fails
+ * with that said — the app shows it ("could not open your data"). Task A4
+ * removes this: from then on, a library is real data.
  */
+const V2_STORE = "invoices";
 async function clearOldDatabases(): Promise<void> {
   const remove = (name: string) =>
     new Promise<void>((done, fail) => {
       const req = indexedDB.deleteDatabase(name);
       req.onsuccess = () => done();
       req.onerror = () => fail(req.error ?? new Error(`Could not delete ${name}`));
-      req.onblocked = () => done();
+      // An older version of the app is open in another tab and holds it.
+      req.onblocked = () => fail(new Error("Inevoice is open in another tab with an older version. Close that tab, then reload this one."));
     });
   for (const name of OLD_DATABASES) await remove(name);
   const db = await new Promise<IDBDatabase>((done, fail) => {
@@ -64,8 +68,9 @@ async function clearOldDatabases(): Promise<void> {
     req.onsuccess = () => done(req.result);
     req.onerror = () => fail(req.error ?? new Error(`Could not open ${DATABASE}`));
   });
-  // A v3 library has the asset-bytes store; v2's never had one.
-  const v2 = !db.objectStoreNames.contains(BYTES_STORE);
+  // v2's database had an "invoices" store and no asset bytes; a library
+  // never has the first. Both tests, so nothing else is ever taken for v2.
+  const v2 = db.objectStoreNames.contains(V2_STORE) && !db.objectStoreNames.contains(BYTES_STORE);
   db.close();
   if (v2) await remove(DATABASE);
 }

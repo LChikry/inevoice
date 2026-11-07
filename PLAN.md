@@ -53,20 +53,20 @@ the gate before every commit; tasks that need GitHub say so and wait.
 
 ## Hand-off — where the work stands (2026-11-07)
 
-Read this first if you are picking the plan up. Agents have run M2 → P3 at
+Read this first if you are picking the plan up. Agents have run M2 → Q2 at
 the owner's request ("implement the plan; commit, review and verify live
 as you go"); reviews were by review agents of the same session, not
-independent. Everything is on `main`; the gate is green (52 test files,
-744 tests; main bundle 498.83 kB / 151.53 kB gzip, unchanged by v3, which
-lives only behind the dev route).
+independent. Everything is on `main`; the gate is green (see the newest
+log entry for the counts and the bundle). The app is the v3 app, at the
+root URL (V1).
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see its log;
 the renderer is no longer windowed, decision 23), P3 on the web (desktop
-PDF/A waits for DT1/DT2).
+PDF/A waits for DT1/DT2), V1, Q3, Q2.
 
 **Built, functionally verified, not closed — PV1, PV2, PV3**
-(`packages/ui/src/page/`, `packages/ui/src/app/`, at `#/next` in
-`pnpm dev`; `__seedFixture()` there seeds LS-001 and a 300-line draft).
+(`packages/ui/src/page/`, `packages/ui/src/app/`; in `pnpm dev`,
+`__seedFixture()` seeds LS-001 and a 300-line draft).
 Verified live on 2026-11-07 (see the log): every field type on the page;
 undo of each structure edit (keyboard move, drag, duplicate, delete, a
 citation from the line menu, annex attach / retitle / reorder / remove,
@@ -77,7 +77,7 @@ session. What is left before they close:
    throughout, so no timing was taken): PV1's 60 fps scroll with LS-001
    and 300 lines (now one SVG of every page — decision 23's first-paint
    cost, 63 ms at 300 lines, is over the 50 ms task budget); PV2's
-   edit → pixels numbers; P2's worker recycling and `#/next/bench`.
+   edit → pixels numbers; P2's worker recycling and `#/bench`.
 2. **A real IME** (Japanese, Arabic): only composition events were
    simulated.
 3. **Decide (owner/design):** edit-mode affordances (notes, footer text,
@@ -170,9 +170,9 @@ then committed; `idle()` before a hand-over); the record view's field map
 | C4 | US pack | C1 | todo |
 
 Critical path: M1 → M3 → M4 → PV1 → PV2 → PV3 → V1 → A2 → A4, with P1 → P2
-joining at PV1 and DT1 → DT4 → DT5 joining at A4. Until V1 the v2 app runs as
-it is and the v3 app grows beside it (decision 19); Q2 and Q3 can start any
-time. R0, DT7 and DT9 wait on the owner.
+joining at PV1 and DT1 → DT4 → DT5 joining at A4. (Until V1 the v2 app ran
+and the v3 app grew beside it, decision 19.) R0, DT7 and DT9 wait on the
+owner.
 
 ## Target architecture
 
@@ -1200,6 +1200,10 @@ readers: VoiceOver and NVDA), and a published keyboard map.
 
 ### A4 — Publish the alpha
 
+*From V1:* remove `clearOldDatabases` (`apps/web/src/workers/engine.worker.ts`)
+before publishing — from A4 a library is a tester's data.
+
+
 **Owner** decides the date, where the downloads live (GitHub Releases needs
 R0; `inevoice.com` works without it) and whether the web app ships too.
 **Agent:** release checklist — version, changelog, known issues, `LICENSE`,
@@ -1256,6 +1260,27 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — V1, Q3, Q2: review.** A review agent read the three
+  commits. Fixed: a tab's "Reload" reloaded every other tab without
+  waiting (vite-plugin-pwa reloads on `controlling` unless `onNeedReload`
+  is given — other tabs now say "updated in another tab"); `settled()`
+  could hang the banner (10 s, then it says the last change is not saved
+  yet) and edits could slip in between it and the reload (the page is
+  covered); no boundary at the root, around a document screen or the issue
+  dialog — a throw there blanked the app (now each has one, the document's
+  and the page's with "Back to documents", the root's with "Reload the
+  app"); the issue dialog dropped a refused numbering code (it says so
+  now); issued records named fonts by their hashed URL when the hash held
+  a "-" (names now come from the source list); a v2 tab blocking the
+  deletion left "Loading…" for ever (it now fails with "close the other
+  tab"), and v2 is told by its own `invoices` store, not by a missing one;
+  Copy details' fallback never ran without a clipboard; de-duplication
+  mixed a region's report with a notice; focus is moved to a fallback that
+  replaced it; the fallback no longer claims nothing was lost.
+  `catchUnhandled` runs before the first render. Docs made true (hand-off,
+  README invariants 39–40 and a path). Left: the v2 clean-up runs on every
+  start until A4 removes it (noted in its code).
 
 - **2026-11-07 — Q2, the offline web app.** `vite-plugin-pwa` 2.0 (Workbox):
   a service worker precaches everything the app runs on — 43 entries,

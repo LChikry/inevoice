@@ -68,7 +68,9 @@ export function AppShell({ base }: { base: string }) {
       <main className="app-main">
         {/* Keyed by route: leaving a region that failed starts it afresh. */}
         {route.name === "doc" ? (
-          <DocumentScreen key={route.id} documentId={route.id} onNavigate={navigate} />
+          <ErrorBoundary key={route.id} region="this document" id="document" wayOut={{ label: "Back to documents", go: () => navigate("home") }}>
+            <DocumentScreen documentId={route.id} onNavigate={navigate} />
+          </ErrorBoundary>
         ) : route.name === "clients" ? (
           <ErrorBoundary key="clients" region="the clients" id="clients">
             <ClientsScreen />

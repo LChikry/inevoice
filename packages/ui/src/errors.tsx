@@ -1,4 +1,4 @@
-import { Component, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
+import { Component, createRef, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 
 /**
  * **The error sink** (task Q3): every error the app does not handle where
@@ -52,7 +52,8 @@ export function createErrorSink(options: { now?: () => number; log?: (context: s
     report(error, context, options = {}) {
       const message = messageOf(error);
       const t = now();
-      const same = items.find((r) => r.context === context && r.message === message && t - r.at < DEDUP_MS);
+      const inline = options.inline ?? false;
+      const same = items.find((r) => r.context === context && r.message === message && r.inline === inline && t - r.at < DEDUP_MS);
       if (same) {
         const next = { ...same, count: same.count + 1, at: t };
         items = items.map((r) => (r.id === same.id ? next : r));
@@ -68,7 +69,7 @@ export function createErrorSink(options: { now?: () => number; log?: (context: s
         details: `${context} — ${new Date(t).toISOString()}\n${stack}`,
         count: 1,
         at: t,
-        inline: options.inline ?? false,
+        inline,
       };
       items = [r, ...items].slice(0, KEPT);
       emit();
@@ -156,6 +157,8 @@ interface BoundaryProps {
   region: string;
   /** Its short id, for `__throwIn` and the report's context. */
   id: string;
+  /** A way out besides "Try again", where the region holds the only one (a screen's Back). */
+  wayOut?: { label: string; go: () => void };
   children: ReactNode;
 }
 
@@ -173,6 +176,15 @@ interface BoundaryState {
 
 export class ErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   override state: BoundaryState = {};
+  private readonly fallback = createRef<HTMLDivElement>();
+
+  override componentDidUpdate(_: BoundaryProps, before: BoundaryState): void {
+    // Focus was in the region that failed and went with it: put it on what replaced it.
+    if (before.error === undefined && this.state.error !== undefined) {
+      const at = document.activeElement;
+      if (!at || at === document.body) this.fallback.current?.focus();
+    }
+  }
 
   static getDerivedStateFromError(error: unknown): BoundaryState {
     return { error };
@@ -190,15 +202,21 @@ export class ErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     if (error !== undefined || failed) {
       const message = failed?.message ?? (error instanceof Error ? error.message : String(error));
       return (
-        <div className="region-failed" role="alert">
+        <div className="region-failed" role="alert" tabIndex={-1} ref={this.fallback}>
           <p>
-            <strong>{capitalize(this.props.region)} could not be shown.</strong> Your data is safe: nothing was changed.
+            <strong>{capitalize(this.props.region)} could not be shown.</strong> What you had saved is safe; an edit
+            in progress there may need typing again.
           </p>
           <p className="region-failed-why">{message}</p>
           <div className="region-failed-actions">
             <button type="button" className="btn" onClick={() => this.setState({ error: undefined, failed: undefined })}>
               Try again
             </button>
+            {this.props.wayOut ? (
+              <button type="button" className="btn btn-quiet" onClick={this.props.wayOut.go}>
+                {this.props.wayOut.label}
+              </button>
+            ) : null}
             <CopyDetails details={failed?.details ?? message} />
           </div>
         </div>
@@ -218,18 +236,22 @@ function capitalize(s: string): string {
 }
 
 export function CopyDetails({ details }: { details: string }) {
+  const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       className="btn btn-quiet"
       onClick={() => {
-        void navigator.clipboard?.writeText(details).catch(() => {
-          // No clipboard (an insecure page): select the text for the user instead.
-          window.prompt("Copy these details:", details);
-        });
+        // No clipboard (an insecure page) or no permission: show the text to copy by hand.
+        const byHand = () => window.prompt("Copy these details:", details);
+        if (!navigator.clipboard) {
+          byHand();
+          return;
+        }
+        navigator.clipboard.writeText(details).then(() => setCopied(true), byHand);
       }}
     >
-      Copy details
+      {copied ? "Copied" : "Copy details"}
     </button>
   );
 }

@@ -67,7 +67,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
 
   return (
     <div className="doc-screen">
-      <ErrorBoundary region="the page" id="page">
+      <ErrorBoundary region="the page" id="page" wayOut={{ label: "Back to documents", go: () => onNavigate("home") }}>
       <PageCanvas
         documentId={documentId}
         design={design}
@@ -150,6 +150,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         </ErrorBoundary>
       </aside>
       {issuing && doc.status === "draft" ? (
+        <ErrorBoundary region="the issue dialog" id="issue">
         <IssueDialog
           documentId={documentId}
           kind={doc.kind}
@@ -158,6 +159,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
           onClose={() => setIssuing(false)}
           onIssued={(n) => setNotice(`Issued as ${n}. Its PDF is stored; it can no longer be changed.`)}
         />
+        </ErrorBoundary>
       ) : null}
     </div>
   );

@@ -1,5 +1,5 @@
 import { broadcastTransport, EngineClient } from "@inevoice/engine";
-import { AppShell, armThrow, catchUnhandled, EngineProvider, RenderBench, RenderProvider, reportError } from "@inevoice/ui";
+import { AppShell, armThrow, EngineProvider, RenderBench, RenderProvider, reportError } from "@inevoice/ui";
 import "@inevoice/ui/page.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
@@ -54,12 +54,9 @@ export function Root() {
         setFailure(n.message);
       } else console.info("[engine]", n.message);
     });
-    // What nothing else caught goes to the error sink, which shows it.
-    const offUnhandled = catchUnhandled();
     return () => {
       offConn();
       offNotice();
-      offUnhandled();
     };
   }, [client]);
 

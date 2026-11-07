@@ -82,3 +82,12 @@ body {
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%), 0 0 0 1px #e2e2de;
   font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif;
 }
+
+/* While an update reloads the page: nothing more can be typed into it. */
+.update-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  background: rgb(243 243 240 / 60%);
+  cursor: progress;
+}

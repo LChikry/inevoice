@@ -151,7 +151,7 @@ the part they protect — when a task removes one, it removes it here too.
     *resent* command awaits a storage read first. An `await` added before
     `dispatch` reorders typing.
 25. **One engine per origin** (PLAN decision 22): every tab's worker waits
-    for the Web Lock named in `apps/web/src/next/names.ts`; only the holder
+    for the Web Lock named in `apps/web/src/names.ts`; only the holder
     serves, over the `BroadcastChannel` of the same name. An engine that
     stops serving awaits `idle()` before it releases the lock, or the next
     one loads the library without its last write. Every message crossing is
@@ -231,11 +231,14 @@ the part they protect — when a task removes one, it removes it here too.
     (`ownsErrors`) — then it must. Nothing is caught and dropped: a `catch`
     either recovers, tells the user, or reports.
 
-40. **The service worker precaches every file the app runs on, and never
-    reloads the page itself.** A new file the app fetches at run time (a
+40. **The service worker precaches every file the app runs on, and no tab
+    is reloaded under its user.** A new file the app fetches at run time (a
     font, a WASM, a worker) must match `workbox.globPatterns` in
     `apps/web/vite.config.ts`, or the app breaks offline. An update waits
-    for the user's "Reload", which waits for `EngineClient.settled()`.
+    for a tab's "Reload", which waits for that tab's commands
+    (`EngineClient.settled()`, at most 10 s) and covers the page; other
+    tabs are told the app was updated and offered the same (the library
+    would reload them: `onNeedReload` stops it).
 
 ### The database's name
 

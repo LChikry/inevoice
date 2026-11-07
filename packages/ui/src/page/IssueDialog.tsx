@@ -95,6 +95,8 @@ export function IssueDialog({
                     type: "editBusiness",
                     id: businessId,
                     edit: { op: "set", path: ["numbering", "code"], value: next || undefined },
+                  }).then((r) => {
+                    if (!r.ok) setState({ busy: false, error: `The numbering code could not be saved: ${r.error.message}` });
                   });
                 }}
               />

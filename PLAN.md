@@ -117,7 +117,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | **Phase 0 — make today's app safe** | | | |
 | Q0 | Rename the app to Inevoice | — | done |
 | Q1 | Persistent storage and backup nudge (web) | V1 | later (before A4) |
-| Q2 | Offline web app (service worker, installable) | — | todo |
+| Q2 | Offline web app (service worker, installable) | — | done |
 | Q3 | Error boundaries and a single error sink | — | done |
 | Q4 | Fields commit while typing | — | dropped |
 | Q5 | Two tabs cannot overwrite each other | — | dropped |
@@ -1256,6 +1256,28 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — Q2, the offline web app.** `vite-plugin-pwa` 2.0 (Workbox):
+  a service worker precaches everything the app runs on — 43 entries,
+  37.7 MB, of which Typst's compiler WASM is 28 MB (11 MB compressed) — the
+  shell, both workers, the renderer WASM, the ten bundled fonts, pdf.js;
+  navigation falls back to the shell. Manifest (standalone, theme colour,
+  192/512/maskable icons drawn for it), theme colour and touch icon in the
+  page. Updates wait: a banner offers "Reload", which first waits for every
+  command sent to be answered (`EngineClient.settled()`, new), then
+  activates the new version; nothing reloads on its own. "Inevoice now works
+  offline on this device" once precached.
+  *Verified live* (production build, `vite preview`): after one visit the
+  worker was active with both WASM files, the fonts and all workers cached;
+  the server stopped (fetches failing), a reload opened Home, the invoice
+  opened and drew its page, took an edit, and exported a PDF (29 kB). A
+  rebuilt version served: the banner offered it, "Reload" switched to it,
+  the offline edit still there. The manifest is linked and complete.
+  *Not verified:* the browser's install prompt (the pane offers none to
+  click); issuing offline (it needs the same WASM and fonts, all cached).
+  *Note:* a first visit downloads the whole precache in the background;
+  on a slow line that is the 11 MB WASM — A1 may want it fetched after the
+  first screen is idle (it already is: the worker installs after load).
 
 - **2026-11-07 — Q3, error boundaries and one error sink.**
   `packages/ui/src/errors.tsx`: `reportError(error, context)` — one sink

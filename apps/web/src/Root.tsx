@@ -4,6 +4,7 @@ import "@inevoice/ui/page.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
 import { ENGINE_CHANNEL, ENGINE_HOLDER } from "./names";
+import { UpdateBanner } from "./UpdateBanner";
 import { StorageError } from "./ui/StorageError";
 
 /**
@@ -77,6 +78,7 @@ export function Root() {
     <EngineProvider client={client}>
       <RenderProvider createWorker={createRenderWorker}>
         <AppShell base="#" />
+        {import.meta.env.PROD ? <UpdateBanner client={client} /> : null}
       </RenderProvider>
     </EngineProvider>
   );

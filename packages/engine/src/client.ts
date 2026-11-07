@@ -21,6 +21,7 @@ export class EngineClient {
   private readonly reads = new Map<string, (asset: AssetBytes | null) => void>();
   private readonly noticeListeners = new Set<(n: { level: "info" | "error"; message: string }) => void>();
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
+  private readonly whenSettled: Array<() => void> = [];
   private readonly unlisten: () => void;
   private readonly onInvalid: (message: unknown, reason: string) => void;
 
@@ -77,6 +78,15 @@ export class EngineClient {
     });
   }
 
+  /**
+   * Resolves once every command sent so far has been answered — each answer
+   * means its change is durable — so a reload (an update) loses nothing.
+   */
+  settled(): Promise<void> {
+    if (this.pending.size === 0) return Promise.resolve();
+    return new Promise((resolve) => this.whenSettled.push(resolve));
+  }
+
   close(): void {
     this.post({ v: PROTOCOL_VERSION, type: "bye", client: this.name });
     this.unlisten();
@@ -120,6 +130,7 @@ export class EngineClient {
         if (!p) return;
         this.pending.delete(m.id);
         p.resolve(m.result as CommandResult);
+        if (this.pending.size === 0) for (const resolve of this.whenSettled.splice(0)) resolve();
         return;
       }
       case "data": {

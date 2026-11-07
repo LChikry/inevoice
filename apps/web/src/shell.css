@@ -66,3 +66,19 @@ body {
   font: inherit;
   cursor: pointer;
 }
+
+/* The offline app's update offer (Q2): bottom left, out of the page's way. */
+.update-banner {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%), 0 0 0 1px #e2e2de;
+  font: 13px/1.45 Inter, -apple-system, "Segoe UI", sans-serif;
+}

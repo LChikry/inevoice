@@ -231,6 +231,12 @@ the part they protect — when a task removes one, it removes it here too.
     (`ownsErrors`) — then it must. Nothing is caught and dropped: a `catch`
     either recovers, tells the user, or reports.
 
+40. **The service worker precaches every file the app runs on, and never
+    reloads the page itself.** A new file the app fetches at run time (a
+    font, a WASM, a worker) must match `workbox.globPatterns` in
+    `apps/web/vite.config.ts`, or the app breaks offline. An update waits
+    for the user's "Reload", which waits for `EngineClient.settled()`.
+
 ### The database's name
 
 19. **The app's IndexedDB database is `"inevoice"`.** The engine worker,

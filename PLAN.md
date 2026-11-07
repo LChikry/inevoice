@@ -98,7 +98,7 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → Q3, Q2 (switch `apps/web` to the v3
+**Next, in order:** close PV1–PV3 (above) → Q2 (switch `apps/web` to the v3
 app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
 
@@ -118,7 +118,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | Q0 | Rename the app to Inevoice | — | done |
 | Q1 | Persistent storage and backup nudge (web) | V1 | later (before A4) |
 | Q2 | Offline web app (service worker, installable) | — | todo |
-| Q3 | Error boundaries and a single error sink | — | todo |
+| Q3 | Error boundaries and a single error sink | — | done |
 | Q4 | Fields commit while typing | — | dropped |
 | Q5 | Two tabs cannot overwrite each other | — | dropped |
 | R0 | GitHub repository and CI gate | **Owner** | later (owner) |
@@ -1256,6 +1256,34 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — Q3, error boundaries and one error sink.**
+  `packages/ui/src/errors.tsx`: `reportError(error, context)` — one sink
+  (`createErrorSink`, tested: the same error from the same place within
+  10 s is counted, not logged or shown again; the newest 20 kept; never
+  throws on whatever was thrown) — and `ErrorBoundary` per region: the page,
+  the toolbar, the document's details, the annexes, the payments, the
+  documents list, the clients, the business settings, the first-run screen.
+  A region that fails says so in its place ("Your data is safe: nothing was
+  changed"), with "Try again" and "Copy details" (stack, component stack,
+  time); the rest keeps working. Refused commands go to the sink (callers
+  that word their own refusal — the issue dialog, backup and import — say
+  so with `useCommand({ ownsErrors: true })`), and so do uncaught errors,
+  unhandled rejections and the library failing to open; the sink's
+  notices show bottom right with "Copy details" and "Dismiss". React's
+  root hooks: a caught error is left to its boundary, a recovered one is
+  logged without a notice, an uncaught one is a notice. Development:
+  `__throwIn("page")` (each region's id) arms that region to throw.
+  *Verified live:* each of the nine regions thrown in turn — its fallback
+  shown, the page still editable with a side region down, navigation still
+  working with a screen down, "Try again" restoring a region; an uncaught
+  timer error and an unhandled rejection shown as notices; a region's own
+  failure not repeated as a notice. Found on the way: React retries a
+  failed render once, so a throw-once tripwire was never seen (it now
+  throws until caught); React's "recovered" report reached the window as an
+  error and became a confusing notice (root hooks now).
+  *Not verified:* a refused command's notice through the UI (the path is
+  the same sink; none of today's controls can provoke a refusal on demand).
 
 - **2026-11-07 — V1, the app on v3.** `apps/web` boots the v3 app at its
   root (`Root.tsx`; routes under `#`; `#/next` is gone, `#/bench` stays in

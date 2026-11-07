@@ -3,6 +3,7 @@
 export { EngineProvider, ErrorReportContext, useCommand, useEngine, useQuery, useUndoShortcuts } from "./engine";
 export { ParsedInput, TextArea, TextInput } from "./fields";
 export { RenderProvider, useRenderClient } from "./render";
+export { armThrow, catchUnhandled, ErrorBoundary, ErrorNotices, reportError } from "./errors";
 export { RenderBench } from "./next/RenderBench";
 export { AppShell, parseRoute, type Route } from "./app/AppShell";
 export { DocumentScreen } from "./page/DocumentScreen";

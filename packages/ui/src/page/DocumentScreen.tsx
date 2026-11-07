@@ -13,6 +13,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
 import { saveFile } from "../save";
+import { ErrorBoundary } from "../errors";
 import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
@@ -66,6 +67,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
 
   return (
     <div className="doc-screen">
+      <ErrorBoundary region="the page" id="page">
       <PageCanvas
         documentId={documentId}
         design={design}
@@ -73,6 +75,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         fieldMap={fields}
         onWarnings={onWarnings}
         toolbar={(zoom) => (
+          <ErrorBoundary region="the toolbar" id="toolbar">
           <DocToolbar
             title={title}
             doc={doc}
@@ -83,6 +86,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
             onNavigate={onNavigate}
             onNotice={setNotice}
           />
+          </ErrorBoundary>
         )}
         overlay={(layout) => (
           <>
@@ -118,6 +122,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
           </>
         )}
       />
+      </ErrorBoundary>
       <aside className="doc-side" aria-label="Document details">
         {notice ? (
           <p className="side-notice" role="status">
@@ -134,9 +139,15 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
             </ul>
           </section>
         ) : null}
-        <DetailsPanel doc={doc} editable={editable} />
-        <AnnexPanel documentId={documentId} annexes={doc.annexes} editable={editable} />
-        <PaymentsPanel view={view} />
+        <ErrorBoundary region="the document's details" id="details">
+          <DetailsPanel doc={doc} editable={editable} />
+        </ErrorBoundary>
+        <ErrorBoundary region="the annexes" id="annexes">
+          <AnnexPanel documentId={documentId} annexes={doc.annexes} editable={editable} />
+        </ErrorBoundary>
+        <ErrorBoundary region="the payments" id="payments">
+          <PaymentsPanel view={view} />
+        </ErrorBoundary>
       </aside>
       {issuing && doc.status === "draft" ? (
         <IssueDialog

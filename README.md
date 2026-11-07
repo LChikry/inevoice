@@ -225,6 +225,12 @@ the part they protect — when a task removes one, it removes it here too.
     (`@inevoice/formats`), and only a file that is not an Inevoice archive
     is refused whole.
 
+39. **Every error reaches `reportError`, and the user.** Regions render
+    inside an `ErrorBoundary`; a new screen or panel gets one. A command
+    refusal is reported by `useCommand` unless its caller words it itself
+    (`ownsErrors`) — then it must. Nothing is caught and dropped: a `catch`
+    either recovers, tells the user, or reports.
+
 ### The database's name
 
 19. **The app's IndexedDB database is `"inevoice"`.** The engine worker,

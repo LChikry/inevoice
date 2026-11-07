@@ -6,6 +6,7 @@ import { Home } from "./Home";
 import { SettingsScreen } from "./SettingsScreen";
 import { useQuery } from "../engine";
 import { Setup } from "./Setup";
+import { ErrorBoundary, ErrorNotices } from "../errors";
 
 /**
  * The v3 app: Home (every document), a document in the Page view, clients,
@@ -38,7 +39,14 @@ export function AppShell({ base }: { base: string }) {
   };
 
   if (!library) return <p className="screen-note">Opening your library…</p>;
-  if (library.businesses.length === 0) return <Setup />;
+  if (library.businesses.length === 0) {
+    return (
+      <ErrorBoundary region="the first-run screen" id="setup">
+        <ErrorNotices />
+        <Setup />
+      </ErrorBoundary>
+    );
+  }
 
   return (
     <div className="app">
@@ -56,15 +64,23 @@ export function AppShell({ base }: { base: string }) {
           </a>
         </nav>
       ) : null}
+      <ErrorNotices />
       <main className="app-main">
+        {/* Keyed by route: leaving a region that failed starts it afresh. */}
         {route.name === "doc" ? (
-          <DocumentScreen documentId={route.id} onNavigate={navigate} />
+          <DocumentScreen key={route.id} documentId={route.id} onNavigate={navigate} />
         ) : route.name === "clients" ? (
-          <ClientsScreen />
+          <ErrorBoundary key="clients" region="the clients" id="clients">
+            <ClientsScreen />
+          </ErrorBoundary>
         ) : route.name === "settings" ? (
-          <SettingsScreen />
+          <ErrorBoundary key="settings" region="your business's settings" id="settings">
+            <SettingsScreen />
+          </ErrorBoundary>
         ) : (
-          <Home onOpen={(id) => navigate(`doc/${id}`)} />
+          <ErrorBoundary key="home" region="the documents list" id="documents">
+            <Home onOpen={(id) => navigate(`doc/${id}`)} />
+          </ErrorBoundary>
         )}
       </main>
     </div>

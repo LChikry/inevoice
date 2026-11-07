@@ -24,7 +24,7 @@ export function IssueDialog({
   onIssued: (number: string) => void;
 }) {
   const preview = useQuery({ type: "issuePreview", id: documentId });
-  const run = useCommand();
+  const run = useCommand({ ownsErrors: true });
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const [code, setCode] = useState(numberingCode ?? "");

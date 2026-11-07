@@ -23,7 +23,7 @@ function handOn(r: ImportReport): void {
 }
 
 export function LibraryFiles({ restoreOnly = false }: { restoreOnly?: boolean }) {
-  const run = useCommand();
+  const run = useCommand({ ownsErrors: true });
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"backup" | "import" | undefined>();
   const [report, setReport] = useState<ImportReport | undefined>(() => {

@@ -1,5 +1,5 @@
 import { broadcastTransport, EngineClient } from "@inevoice/engine";
-import { AppShell, EngineProvider, RenderBench, RenderProvider } from "@inevoice/ui";
+import { AppShell, armThrow, catchUnhandled, EngineProvider, RenderBench, RenderProvider, reportError } from "@inevoice/ui";
 import "@inevoice/ui/page.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
@@ -30,6 +30,11 @@ function start(): Started {
   return holder[KEY];
 }
 
+// Development only: `__throwIn("page")` makes a region throw, to see its fallback.
+if (import.meta.env.DEV) {
+  (globalThis as unknown as { __throwIn?: (region: string) => void }).__throwIn = armThrow;
+}
+
 export function Root() {
   const { client } = start();
   const [connected, setConnected] = useState(client.connected);
@@ -43,12 +48,17 @@ export function Root() {
       void import("./dev/seed").then((m) => m.resumeSeed()).catch((err: unknown) => console.error(err));
     }
     const offNotice = client.onNotice((n) => {
-      if (n.level === "error") setFailure(n.message);
-      else console.info("[engine]", n.message);
+      if (n.level === "error") {
+        reportError(new Error(n.message), "library", { inline: true });
+        setFailure(n.message);
+      } else console.info("[engine]", n.message);
     });
+    // What nothing else caught goes to the error sink, which shows it.
+    const offUnhandled = catchUnhandled();
     return () => {
       offConn();
       offNotice();
+      offUnhandled();
     };
   }, [client]);
 

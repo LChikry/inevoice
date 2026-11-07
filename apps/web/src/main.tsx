@@ -1,5 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { reportError } from "@inevoice/ui";
 import { Root } from "./Root";
 import "./shell.css";
 
@@ -9,7 +10,16 @@ if (import.meta.env.DEV) {
   void import("./dev/seed").then((m) => m.installSeed());
 }
 
-createRoot(document.getElementById("root")!).render(
+// React's own reports go to the error sink with what they are: an error a
+// region's boundary caught is shown by that region, not again as a notice
+// (nor is React's note that it recovered by rendering again); one no
+// boundary caught is a notice.
+createRoot(document.getElementById("root")!, {
+  // The boundary that caught it has reported it already (ErrorBoundary).
+  onCaughtError: () => {},
+  onRecoverableError: (error) => void reportError(error, "render (recovered)", { inline: true }),
+  onUncaughtError: (error) => void reportError(error, "render"),
+}).render(
   <React.StrictMode>
     <Root />
   </React.StrictMode>,

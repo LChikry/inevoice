@@ -5,6 +5,7 @@ import type {
   Query,
   QueryResult,
 } from "@inevoice/engine";
+import { reportError } from "./errors";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 /**
@@ -91,27 +92,29 @@ export function useQuery<Q extends Query>(query: Q): QueryResult<Q> | undefined 
 
 /**
  * The function that sends a command. A command the engine refuses is
- * reported to `onError` (the app's error sink shows it); it is never
- * swallowed.
+ * reported to the app's error sink, which shows it — never swallowed —
+ * unless the caller says it tells the user itself (`{ ownsErrors: true }`:
+ * a dialog or a panel with a message of its own in place).
  */
-export function useCommand(): (command: Command) => Promise<CommandResult> {
+export function useCommand(options: { ownsErrors?: boolean } = {}): (command: Command) => Promise<CommandResult> {
   const client = useEngine();
   const report = useContext(ErrorReportContext);
+  const quiet = options.ownsErrors === true;
   return useCallback(
     async (command: Command) => {
       const result = await client.execute(command);
-      if (!result.ok && result.error.code !== "nothingToUndo" && result.error.code !== "issueBlocked") {
+      if (!quiet && !result.ok && result.error.code !== "nothingToUndo" && result.error.code !== "issueBlocked") {
         report(result.error.message, command.type);
       }
       return result;
     },
-    [client, report],
+    [client, report, quiet],
   );
 }
 
-/** Where a refused command is told to the user. */
+/** Where a refused command is told to the user: the error sink, unless a test provides another. */
 export const ErrorReportContext = createContext<(message: string, context: string) => void>((message, context) =>
-  console.error(`[${context}] ${message}`),
+  void reportError(new Error(message), `command ${context}`),
 );
 
 /**

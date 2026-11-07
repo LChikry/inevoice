@@ -52,8 +52,19 @@ async function handle(msg: ToRender): Promise<void> {
     const out = await host.render(msg);
     post({ type: "rendered", seq: msg.seq, ...out });
   } else {
-    const bytes = await host.pdf(msg.design, msg.data);
-    post({ type: "pdf", id: msg.id, bytes }, [bytes.buffer]);
+    // pdf-lib loads with the first export, never with the renderer.
+    const pdf = await import("@inevoice/pdf/document");
+    const files =
+      msg.source.kind === "draft"
+        ? await pdf.draftFiles(await host.pdf(msg.source.design, msg.source.data), msg.language, msg.annexes, msg.mode, msg.baseName)
+        : await pdf.issuedFiles(
+            msg.source.sent,
+            (await Promise.all(msg.annexes.map((a) => pdf.pageCount(a.bytes)))).reduce((n, c) => n + c, 0),
+            msg.language,
+            msg.mode,
+            msg.baseName,
+          );
+    post({ type: "files", id: msg.id, files }, files.map((f) => f.bytes.buffer as ArrayBuffer).filter((b, i, all) => all.indexOf(b) === i));
   }
 }
 
@@ -61,7 +72,14 @@ let queue: Promise<void> = Promise.resolve();
 scope.onmessage = (e: MessageEvent<unknown>) => {
   const parsed = ToRenderSchema.safeParse(e.data);
   if (!parsed.success) {
-    post({ type: "error", message: `Not a render request: ${parsed.error.message}` });
+    // Still answer the request it claims to be, so its caller is not left waiting.
+    const raw = e.data as { id?: unknown; seq?: unknown } | null;
+    post({
+      type: "error",
+      message: `Not a render request: ${parsed.error.message}`,
+      ...(typeof raw?.id === "number" ? { id: raw.id } : {}),
+      ...(typeof raw?.seq === "number" ? { seq: raw.seq } : {}),
+    });
     return;
   }
   const msg = parsed.data;
@@ -71,7 +89,7 @@ scope.onmessage = (e: MessageEvent<unknown>) => {
         type: "error",
         message: err instanceof Error ? err.message : String(err),
         ...(msg.type === "render" ? { seq: msg.seq } : {}),
-        ...(msg.type === "pdf" ? { id: msg.id } : {}),
+        ...(msg.type === "files" ? { id: msg.id } : {}),
       }),
     ),
   );

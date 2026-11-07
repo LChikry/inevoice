@@ -5,6 +5,8 @@ export {
   applySvg,
   pageOffsets,
   RenderClient,
+  type ExportFile,
+  type ExportRequest,
   type RenderClientOptions,
   type Rendered,
   type RenderRequest,

@@ -38,6 +38,20 @@ export interface Rendered {
   editedAt: number;
 }
 
+export interface ExportFile {
+  fileName: string;
+  bytes: Uint8Array;
+}
+
+export interface ExportRequest {
+  source: { kind: "draft"; design: Design; data: PageData } | { kind: "issued"; sent: Uint8Array<ArrayBuffer> };
+  annexes: Array<{ title: string; fileName: string; bytes: Uint8Array<ArrayBuffer> }>;
+  language: "en" | "fr";
+  mode: "merged" | "separate";
+  /** The file name before ".pdf". */
+  baseName: string;
+}
+
 export interface RenderRequest {
   docKey: string;
   design: Design;
@@ -77,7 +91,7 @@ export class RenderClient {
   private last: RenderRequest | undefined;
   private readonly listeners = new Set<(r: Rendered) => void>();
   private readonly errorListeners = new Set<(message: string) => void>();
-  private readonly pdfs = new Map<number, { resolve: (b: Uint8Array) => void; reject: (e: Error) => void }>();
+  private readonly pdfs = new Map<number, { resolve: (files: ExportFile[]) => void; reject: (e: Error) => void }>();
   private readonly sentAt = new Map<number, { editedAt: number; docKey: string }>();
   private pdfSeq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -128,13 +142,27 @@ export class RenderClient {
     if (!this.inFlight) this.flush();
   }
 
-  /** The PDF of a design and record view (print mode), from the same layout as the page. */
-  pdf(design: Design, data: PageData): Promise<Uint8Array> {
+  /**
+   * A document's PDF files to save, made in the worker: a draft laid out
+   * now from `design` and its print-mode `data`, from the same layout as the
+   * page; an issued document from the PDF stored when it was sent. Annexes
+   * are appended, each stamped ("merged"), or given as a second file
+   * ("separate").
+   */
+  files(request: ExportRequest): Promise<ExportFile[]> {
     const id = ++this.pdfSeq;
+    const source =
+      request.source.kind === "draft"
+        ? { kind: "draft" as const, design: JSON.stringify(request.source.design), data: JSON.stringify(request.source.data) }
+        : request.source;
     return new Promise((resolve, reject) => {
       this.pdfs.set(id, { resolve, reject });
-      void this.workerReady.then(() =>
-        this.post({ type: "pdf", id, design: JSON.stringify(design), data: JSON.stringify(data) }),
+      void this.workerReady.then(
+        () => this.post({ type: "files", id, ...request, source }),
+        (err: unknown) => {
+          this.pdfs.delete(id);
+          reject(err instanceof Error ? err : new Error(String(err)));
+        },
       );
     });
   }
@@ -161,8 +189,8 @@ export class RenderClient {
       const m = e.data;
       if (m.type === "ready") resolveReady(m.timings);
       else if (m.type === "rendered") this.rendered(m);
-      else if (m.type === "pdf") {
-        this.pdfs.get(m.id)?.resolve(m.bytes);
+      else if (m.type === "files") {
+        this.pdfs.get(m.id)?.resolve(m.files);
         this.pdfs.delete(m.id);
       } else if (m.id !== undefined) {
         this.pdfs.get(m.id)?.reject(new Error(m.message));
@@ -174,9 +202,12 @@ export class RenderClient {
       }
     };
     worker.onerror = (e: ErrorEvent) => {
-      const message = `The page renderer stopped: ${e.message}`;
+      const message = `The page renderer stopped: ${e.message ?? "it could not start"}`;
       for (const l of this.errorListeners) l(message);
       rejectReady(new Error(message));
+      // Exports waiting on it would wait for ever.
+      for (const p of this.pdfs.values()) p.reject(new Error(message));
+      this.pdfs.clear();
     };
     worker.postMessage({ type: "init", fonts: [...this.fonts] } satisfies ToRender);
   }

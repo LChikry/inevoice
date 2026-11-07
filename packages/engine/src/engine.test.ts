@@ -7,9 +7,13 @@ import type { DocumentView, History, IssuePreview, Library } from "./queries";
 
 const T0 = Date.parse("2026-11-06T09:00:00.000Z");
 
+/** The annexes each issue handed the renderer, in order. */
+const renderedAnnexes: Array<Array<{ title: string; fileName: string; text: string }>> = [];
+
 /** A fake PDF renderer: deterministic bytes per document number. */
 const renderer: IssueRenderer = {
-  async render(document) {
+  async render(document, _totals, annexes) {
+    renderedAnnexes.push(annexes.map((a) => ({ title: a.title, fileName: a.fileName, text: new TextDecoder().decode(a.bytes) })));
     const pdf = new TextEncoder().encode(`%PDF-1.7 ${document.number} ${document.id}`) as Uint8Array<ArrayBuffer>;
     return { pdf, design: { designId: document.designId, design: { v: 1 } }, fonts: [] };
   },
@@ -275,6 +279,29 @@ describe("issuing", () => {
     while ((await h.run({ type: "undo" })).ok);
     expect(h.doc(draft).status).toBe("issued");
     expect(h.doc(draft).lines[0]!.title).toBe("Site survey");
+  });
+
+  it("hands the renderer the document's annex files, in order, to send with it", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const put = async (text: string, originalName?: string) =>
+      (await h.ok({
+        type: "putAsset",
+        asset: { mediaType: "application/pdf", ...(originalName ? { originalName } : {}), bytes: new TextEncoder().encode(text) },
+      })) as string;
+    const survey = await put("%PDF survey", "survey.pdf");
+    const sheet = await put("%PDF sheet");
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "attachAnnex", annex: { id: "A", assetHash: sheet, title: "Timesheet" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "attachAnnex", annex: { id: "B", assetHash: survey, title: "Survey" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "moveAnnex", annexId: "B", to: 0 } });
+    renderedAnnexes.length = 0;
+    await h.ok({ type: "issue", id: draft, acceptWarnings: false });
+    expect(renderedAnnexes).toEqual([
+      [
+        { title: "Survey", fileName: "survey.pdf", text: "%PDF survey" },
+        { title: "Timesheet", fileName: "Timesheet.pdf", text: "%PDF sheet" },
+      ],
+    ]);
   });
 
   it("says what stops a draft, and asks for its warnings to be accepted", async () => {

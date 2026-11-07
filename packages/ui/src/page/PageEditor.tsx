@@ -481,7 +481,10 @@ function FieldInput({
     top: rect.top,
     width,
     minHeight: rect.height,
-    font: `${box.weight} ${box.size * k}px ${fontFamily}`,
+    // Longhands only: a `font` shorthand beside `lineHeight` makes React warn and may reset it.
+    fontFamily,
+    fontSize: box.size * k,
+    fontWeight: box.weight,
     lineHeight: 1.36,
     color: box.empty ? undefined : box.color,
     textAlign: right ? "right" : box.align.includes("center") ? "center" : "left",
@@ -862,7 +865,12 @@ function CityInput({
   const [postal, setPostal] = useState(value.postalCode ?? "");
   const [city, setCity] = useState(value.city ?? "");
   const root = useRef<HTMLDivElement>(null);
-  const inputStyle: CSSProperties = { font: style.font, lineHeight: style.lineHeight };
+  const inputStyle: CSSProperties = {
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    lineHeight: style.lineHeight,
+  };
   return (
     <div
       ref={root}

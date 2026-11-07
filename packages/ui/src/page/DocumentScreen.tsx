@@ -8,6 +8,7 @@ import {
 } from "@inevoice/core/v3";
 import { recordView, STARTER_DESIGNS, starterDesign } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
+import type { ExportRequest } from "@inevoice/render";
 import { useCallback, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
@@ -139,6 +140,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
       {issuing && doc.status === "draft" ? (
         <IssueDialog
           documentId={documentId}
+          kind={doc.kind}
           businessId={doc.businessId}
           numberingCode={undefined}
           onClose={() => setIssuing(false)}
@@ -175,30 +177,41 @@ function DocToolbar({
   const [exporting, setExporting] = useState(false);
   const percent = Math.round(zoom.scale * 100);
 
+  // With annexes: appended to the document's pages, or as a file of their own.
+  const [mode, setMode] = useState<"merged" | "separate">("merged");
   const exportPdf = async () => {
     setExporting(true);
     try {
-      let bytes: Uint8Array;
-      let name: string;
-      if (doc.status === "issued" && view.issuedPdf) {
-        // The PDF that was issued — the very file that was sent.
-        const stored = await engine.readAsset(view.issuedPdf);
-        if (!stored) throw new Error("The issued PDF is not in this library");
-        bytes = stored.bytes;
-        name = `${doc.number}.pdf`;
+      const annexes = await Promise.all(
+        doc.annexes.map(async (a) => {
+          const stored = await engine.readAsset(a.assetHash);
+          if (!stored) throw new Error(`the file of the annex “${a.title}” is not in this library`);
+          return { title: a.title, fileName: stored.originalName ?? `${a.title || "annex"}.pdf`, bytes: new Uint8Array(stored.bytes) };
+        }),
+      );
+      let source: ExportRequest["source"];
+      let baseName: string;
+      if (doc.status === "issued") {
+        // The PDF that was issued — the very pages that were sent.
+        const stored = view.issuedPdf ? await engine.readAsset(view.issuedPdf) : null;
+        if (!stored) throw new Error("the issued PDF is not in this library");
+        source = { kind: "issued", sent: new Uint8Array(stored.bytes) };
+        baseName = doc.number;
       } else {
-        const { data } = recordView(doc, view.totals, { mode: "print" });
-        bytes = await renderer.pdf(starterDesign(doc.designId), data);
-        name = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}.pdf`;
+        source = { kind: "draft", design: starterDesign(doc.designId), data: recordView(doc, view.totals, { mode: "print" }).data };
+        baseName = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}`;
       }
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const files = await renderer.files({ source, annexes, language: doc.language, mode, baseName });
+      for (const f of files) {
+        const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: "application/pdf" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = f.fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      }
     } catch (err) {
-      onNotice(`The PDF could not be made: ${err instanceof Error ? err.message : String(err)}`);
+      onNotice(`The PDF could not be made: ${err instanceof Error ? err.message : String(err)}. Try again; if it fails again, remove the annex it names and attach it anew.`);
     } finally {
       setExporting(false);
     }
@@ -245,8 +258,14 @@ function DocToolbar({
         ) : null}
       </div>
       <div className="toolbar-spacer" />
+      {doc.annexes.length > 0 ? (
+        <select aria-label="Annexes in the PDF" value={mode} onChange={(e) => setMode(e.target.value as "merged" | "separate")}>
+          <option value="merged">Annexes appended</option>
+          <option value="separate">Annexes as a second file</option>
+        </select>
+      ) : null}
       <button type="button" className="btn" disabled={exporting} onClick={() => void exportPdf()}>
-        {exporting ? "Making PDF…" : doc.status === "issued" ? "Download PDF" : "Preview PDF"}
+        {exporting ? "Making PDF…" : "Download PDF"}
       </button>
       {doc.status === "draft" ? (
         <>

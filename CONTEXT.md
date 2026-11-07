@@ -165,9 +165,15 @@ The only record ever removed outright, and only once no record names it
 id, so changing the design restyles every draft that uses it. Issuing freezes
 a snapshot of it, which is opaque to core until the design model exists (P1).
 
+**PDF as sent** — the one file issuing stores: the document's pages, then
+each annex's, its first page stamped with the annex's banner ("Annex A —
+Site survey", in the document's language). An issued document's downloads
+come from it, never from a new render: "Annexes appended" is the file
+itself, "Annexes as a second file" cuts it where the annexes begin.
+
 **Issued record** — what issuing writes: the frozen document and its totals
 as printed (paid and balance due as they stood at issue), the design
-snapshot, the font hashes, the PDF's asset hash, the app version and the
+snapshot, the font hashes, the hash of the **PDF as sent**, the app version and the
 issue time. When it is made, its totals must be the document's under the
 rules of the day; after that they are only checked against themselves (sums,
 total, balance), never recomputed — so a later change to the totals rules

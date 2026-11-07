@@ -131,14 +131,14 @@ then committed; `idle()` before a hand-over); the record view's field map
 | R0 | GitHub repository and CI gate | **Owner** | later (owner) |
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | done |
-| M2 | Invoice series, issuing, credit notes | M1 | in progress (UI at PV3) |
+| M2 | Invoice series, issuing, credit notes | M1 | done |
 | M3 | Storage port v3, IndexedDB + memory adapters | M1 | done |
 | M4 | The engine: off the UI thread, op log, undo | M3 | done |
 | M5 | Portable package and backup | M1, M3 | todo |
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | done |
 | P2 | Render module (Typst host) from the spike | P1 | done (300-line budget open) |
-| P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | todo |
+| P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | done on the web (desktop PDF/A with DT2; upstream issue: **Owner**) |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
 | PV1 | Page canvas: pages, zoom, rendering | P2, M4 | in progress (built; checks open) |
@@ -1250,6 +1250,36 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — P3, PDF export on Typst (web).** `@inevoice/pdf/document`:
+  `sentPdf` (the document's pages, then each annex, its first page stamped
+  "Annex A — …" in the document's language, through `merge.ts` unchanged),
+  `draftFiles` and `issuedFiles` for "merged" and "separate", and
+  `splitSentPdf`, which cuts a stored PDF where its annexes begin. Issuing
+  stores the **PDF as sent** (CONTEXT): the engine reads the document's
+  annex files from storage and hands them to its renderer, which merges in
+  the engine worker. Exports run in the render worker (a `files` message,
+  validated, replacing `pdf`); pdf-lib loads with the first export. The
+  toolbar's "Download PDF" serves both drafts and issued documents, with
+  "Annexes appended / as a second file" when there are annexes. The banner
+  font moved from `packages/templates` (V1 deletes it) to
+  `packages/document/fonts` — the same file. `export.test.ts` (render):
+  LS-001 through the WASM Typst the web ships, read back with pdf.js —
+  page order, a banner on each annex's first page only, citations, the
+  annex list and the banners lettered alike and re-lettered together on a
+  move, French wording, the banner's glyph outlines present.
+  *Verified live* (browser pane, the toolbar's own button, downloads
+  intercepted in the page and read back with pdf.js): a draft LS-001 merged
+  (3 + 3 pages, "Annex A — Łódź site survey", "Annex B — Timesheet Q1") and
+  separate (two files); issued it as KESTREL-26-0001 in 1.0 s (Typst loaded
+  in the engine worker on that first issue) — its download is the stored
+  file, 2 + 3 pages, and "separate" cuts it 2 | 3; no Delete for it.
+  **Closes M2's running-app check:** a duplicate issued as KESTREL-26-0002,
+  its credit note as KESTREL-26CN-0001. Found and fixed: the issue dialog
+  asked "Issue this invoice?" for a credit note.
+  *Not done.* Desktop PDF/A-3b and veraPDF need the native compiler in the
+  utility process (DT1/DT2). The upstream typst.ts issue for a web
+  `pdfStandard` option is the owner's to open (it posts publicly).
 
 - **2026-11-07 — PV2, the two open problems of the hand-off.**
   *The undo that did nothing.* Reproduced live on LS-001: after a quantity

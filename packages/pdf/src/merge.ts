@@ -25,7 +25,7 @@ const BANNER_SIZE = 10;
  * Latin-1: "Łódź" was enough to take a whole export down.
  */
 const BANNER_FONT_URL = new URL(
-  "../../templates/assets/fonts/Inter-600.ttf",
+  "../../document/fonts/Inter-600.ttf",
   import.meta.url,
 );
 

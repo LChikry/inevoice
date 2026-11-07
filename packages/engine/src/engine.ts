@@ -81,14 +81,27 @@ enablePatches();
 
 /** What issuing needs rendered: the PDF of the issued document, and what it was set with. */
 export interface IssueRenderer {
+  /**
+   * The PDF a document is sent as — its pages, then its annexes, each
+   * stamped — with the design and fonts it was set in. `annexes` are the
+   * document's, in order, read from storage.
+   */
   render(
     document: IssuedDocument,
     totals: DocumentTotals,
+    annexes: IssueAnnex[],
   ): Promise<{
     pdf: Uint8Array<ArrayBuffer>;
     design: DesignSnapshot;
     fonts: Array<{ bytes: Uint8Array<ArrayBuffer>; mediaType: MediaType; originalName?: string }>;
   }>;
+}
+
+/** An annex's file, as issuing hands it to the renderer. */
+export interface IssueAnnex {
+  title: string;
+  fileName: string;
+  bytes: Uint8Array;
 }
 
 export interface EngineOptions {
@@ -767,6 +780,21 @@ export class Engine {
     return plan.ok ? { ok: true, number: plan.document.number, warnings: plan.warnings } : plan;
   }
 
+  /** A document's annex files, in order. One that is not stored refuses the issue by name. */
+  private async annexFiles(doc: Document): Promise<IssueAnnex[]> {
+    return Promise.all(
+      doc.annexes.map(async (a) => {
+        const stored = await this.storage.getAsset(a.assetHash);
+        if (!stored) throw refuse("refused", `The file of the annex “${a.title || a.assetHash.slice(0, 8)}” is not in this library`);
+        return {
+          title: a.title,
+          fileName: stored.asset.originalName ?? `${a.title || "annex"}.pdf`,
+          bytes: new Uint8Array(await stored.bytes.arrayBuffer()),
+        };
+      }),
+    );
+  }
+
   private currentStamp(): ClockStamp {
     return { hlc: this.clock, deviceId: this.deviceId };
   }
@@ -794,7 +822,7 @@ export class Engine {
       const issued = plan.document;
       const payments = this.paymentsByDoc.get(id) ?? [];
       const totals = computeTotals(issued, payments);
-      const rendered = await this.issueRenderer.render(issued, totals);
+      const rendered = await this.issueRenderer.render(issued, totals, await this.annexFiles(issued));
       // Edited while it rendered: what was rendered is not what would be issued.
       if (this.records.documents.get(id) !== doc) continue;
 

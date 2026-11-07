@@ -10,12 +10,14 @@ import { TextInput } from "../fields";
  */
 export function IssueDialog({
   documentId,
+  kind,
   businessId,
   numberingCode,
   onClose,
   onIssued,
 }: {
   documentId: string;
+  kind: "invoice" | "creditNote";
   businessId: string;
   numberingCode: string | undefined;
   onClose: () => void;
@@ -49,7 +51,7 @@ export function IssueDialog({
 
   return (
     <dialog ref={ref} className="dialog" aria-labelledby="issue-title" onClose={onClose} onCancel={onClose}>
-      <h2 id="issue-title">Issue this invoice?</h2>
+      <h2 id="issue-title">{kind === "creditNote" ? "Issue this credit note?" : "Issue this invoice?"}</h2>
       {preview === undefined ? (
         <p>Checking…</p>
       ) : preview === null ? (
@@ -58,7 +60,8 @@ export function IssueDialog({
         <>
           <p className="dialog-lead">
             It will be numbered <strong className="issue-number">{preview.number}</strong>, its PDF stored, and it can no
-            longer be changed or deleted — only corrected by a credit note.
+            longer be changed or deleted
+            {kind === "creditNote" ? "." : " — only corrected by a credit note."}
           </p>
           {warnings.length > 0 ? (
             <div className="dialog-warn" role="status">

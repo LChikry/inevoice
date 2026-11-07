@@ -45,11 +45,19 @@ export const ToRenderSchema = z.discriminatedUnion("type", [
     /** The page lost what it held: send a whole SVG, not a diff. */
     full: z.boolean(),
   }),
+  /** A document's PDF files to save (task P3). */
   z.strictObject({
-    type: z.literal("pdf"),
+    type: z.literal("files"),
     id: z.int(),
-    design: z.string(),
-    data: z.string(),
+    /** A draft is laid out now (print mode); an issued document's stored PDF is used as it was sent. */
+    source: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("draft"), design: z.string(), data: z.string() }),
+      z.strictObject({ kind: z.literal("issued"), sent: z.instanceof(Uint8Array) }),
+    ]),
+    annexes: z.array(z.strictObject({ title: z.string(), fileName: z.string().min(1), bytes: z.instanceof(Uint8Array) })),
+    language: z.enum(["en", "fr"]),
+    mode: z.enum(["merged", "separate"]),
+    baseName: z.string().min(1),
   }),
 ]);
 export type ToRender = z.infer<typeof ToRenderSchema>;
@@ -79,5 +87,5 @@ export type FromRender =
       warnings: string[];
       timings: RenderTimings;
     }
-  | { type: "pdf"; id: number; bytes: Uint8Array }
+  | { type: "files"; id: number; files: Array<{ fileName: string; bytes: Uint8Array }> }
   | { type: "error"; seq?: number; id?: number; message: string };

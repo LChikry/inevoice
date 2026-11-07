@@ -18,20 +18,21 @@ const name = `w${crypto.getRandomValues(new Uint32Array(2)).join("")}`.slice(0, 
  */
 let renderer: ReturnType<typeof startRenderer> | undefined;
 function startRenderer() {
-  return Promise.all([import("@inevoice/render/host"), import("@inevoice/document")]).then(async ([render, doc]) => ({
-    ...(await render.startBundledRenderer()),
-    doc,
-  }));
+  return Promise.all([import("@inevoice/render/host"), import("@inevoice/document"), import("@inevoice/pdf/document")]).then(
+    async ([render, doc, pdf]) => ({ ...(await render.startBundledRenderer()), doc, pdf }),
+  );
 }
 const issueRenderer: IssueRenderer = {
-  async render(document, totals) {
+  async render(document, totals, annexes) {
     renderer ??= startRenderer();
-    const { host, fonts, doc } = await renderer;
+    const { host, fonts, doc, pdf: files } = await renderer;
     const design = doc.starterDesign(document.designId);
     const { data } = doc.recordView(document, totals, { mode: "print" });
-    const pdf = await host.pdf(JSON.stringify(design), JSON.stringify(data));
+    const pages = await host.pdf(JSON.stringify(design), JSON.stringify(data));
+    // Stored as sent: the document's pages, then its annexes, stamped.
+    const sent = await files.sentPdf(new Uint8Array(pages), document.language, annexes);
     return {
-      pdf: new Uint8Array(pdf),
+      pdf: new Uint8Array(sent),
       design: { designId: document.designId, design: JSON.parse(JSON.stringify(design)) },
       fonts: fonts.map((f) => ({
         bytes: new Uint8Array(f.bytes),

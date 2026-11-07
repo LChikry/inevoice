@@ -244,6 +244,13 @@ uses it, and the production bundle does not contain it.
     page that could not apply a result (not mounted, patch threw) calls
     `resync()`, so the next render is whole. `patch.test.ts` holds a patched
     page equal to a whole render.
+35. **An issued document's PDF is never made again.** Issuing stores the PDF
+    as sent — its pages, then its annexes stamped — and every download of
+    it is that file or a cut of it (`issuedFiles`). Only drafts are laid out
+    for export. pdf-lib (merging, stamping, cutting) runs in the render or
+    engine worker, loaded with the first export or issue, never on the page.
+    The annex banner's face is `packages/document/fonts/Inter-600.ttf`,
+    embedded whole (invariant 7's subsetter defect).
 
 ### The database's name
 

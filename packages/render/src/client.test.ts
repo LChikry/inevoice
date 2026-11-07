@@ -143,4 +143,20 @@ describe("RenderClient", () => {
     expect(w.renders()[1]).toEqual(expect.objectContaining({ full: true }));
     expect(JSON.parse(w.renders()[1]!.data).title).toBe("a");
   });
+
+  it("fails an export, rather than leaving it waiting, when the worker stops", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });
+    await client.ready;
+    const files = client.files({
+      source: { kind: "issued", sent: new Uint8Array([1]) },
+      annexes: [],
+      language: "en",
+      mode: "merged",
+      baseName: "x",
+    });
+    await tick();
+    workers[0]!.onerror?.({ message: "boom" } as ErrorEvent);
+    await expect(files).rejects.toThrow(/stopped: boom/);
+  });
 });

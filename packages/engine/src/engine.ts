@@ -1277,6 +1277,7 @@ export class Engine {
 const EDIT_LABELS: Record<DocumentEdit["op"], string> = {
   set: "Edit",
   addLine: "Add line",
+  editLines: "Edit cells",
   removeLine: "Delete line",
   duplicateLine: "Duplicate line",
   moveLine: "Move line",

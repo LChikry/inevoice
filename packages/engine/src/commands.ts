@@ -62,6 +62,20 @@ export const DocumentEditSchema = z.discriminatedUnion("op", [
     after: IdSchema.optional(),
     line: NewLineSchema.optional(),
   }),
+  /**
+   * Many cells of the items table at once — a paste, a fill down, a range
+   * cleared — as one change and one undo step. New lines are added first
+   * (in order, each after `after` or at the end), so cells may name them.
+   * A cell's `path` is within its line (`["title"]`, `["tax", "rate"]`,
+   * `["custom", <column id>]`); an absent `value` removes the key.
+   */
+  z.strictObject({
+    op: z.literal("editLines"),
+    add: z.array(z.strictObject({ id: IdSchema, after: IdSchema.optional() })).max(10_000).default([]),
+    cells: z
+      .array(z.strictObject({ lineId: IdSchema, path: z.array(PathStepSchema).min(1), value: z.json().optional() }))
+      .max(100_000),
+  }),
   z.strictObject({ op: z.literal("removeLine"), lineId: IdSchema }),
   z.strictObject({ op: z.literal("duplicateLine"), lineId: IdSchema, id: IdSchema.optional() }),
   z.strictObject({ op: z.literal("moveLine"), lineId: IdSchema, to: z.int().min(0) }),

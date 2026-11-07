@@ -21,6 +21,7 @@ import type { FieldMap, FieldTarget } from "@inevoice/document";
 import type { FieldBox } from "@inevoice/render";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useCommand } from "../engine";
+import { codec } from "./codec";
 import { fieldCommand, withCityLine } from "./fieldCommands";
 import type { Layout } from "./PageCanvas";
 
@@ -436,35 +437,6 @@ function newLineTarget(id: string, value: string): FieldTarget | undefined {
   return lineId ? { path: ["lines", { id: lineId }, "title"], type: "text", value, lineId } : undefined;
 }
 
-/** How a value of each field type is shown in its input and read back. */
-function codec(target: FieldTarget, currency: CurrencyCode): { show: (v: unknown) => string; read: (t: string) => unknown | undefined } {
-  switch (target.type) {
-    case "money":
-      return { show: (v) => (typeof v === "number" ? formatAmount(v, currency) : ""), read: (t) => (t.trim() === "" ? 0 : parseAmount(t, currency)) };
-    case "quantity":
-      return { show: (v) => (typeof v === "string" ? formatDecimal(v) : ""), read: (t) => parseDecimal(t) };
-    case "percent":
-      return { show: (v) => (typeof v === "string" ? formatDecimal(v) : ""), read: (t) => parseDecimal(t.replace("%", ""), { maxScale: 4 }) };
-    case "custom":
-      if (target.columnType === "money") return codec({ ...target, type: "money" }, currency);
-      if (target.columnType === "number" || target.columnType === "percent") {
-        return { show: (v) => (typeof v === "string" ? formatDecimal(v) : ""), read: (t) => (t.trim() === "" ? null : parseDecimal(t.replace("%", ""), { signed: true })) };
-      }
-      if (target.columnType === "duration") {
-        return {
-          show: (v) => (typeof v === "number" ? `${Math.floor(v / 3600)}:${String(Math.floor((v % 3600) / 60)).padStart(2, "0")}` : ""),
-          read: (t) => {
-            if (t.trim() === "") return null;
-            const m = /^(\d+)(?::(\d{1,2}))?$/.exec(t.trim());
-            return m ? Number(m[1]) * 3600 + Number(m[2] ?? 0) * 60 : undefined;
-          },
-        };
-      }
-      return { show: (v) => (typeof v === "string" ? v : ""), read: (t) => (t === "" ? null : t) };
-    default:
-      return { show: (v) => (typeof v === "string" ? v : ""), read: (t) => t };
-  }
-}
 
 function FieldInput({
   documentId,

@@ -303,7 +303,8 @@ edited in place, with the design fully visible.
 **Sheet view** — the accounting view: invoices and their lines as a grid, for
 fast keyboard entry, paste from a spreadsheet, typed custom columns and
 formulas. Both views edit the same record; an edit in one is undoable from the
-other.
+other. In the code since SV1 for a document's lines, opened beside the page
+("Sheet"); the register of every document is SV3's.
 
 **Jurisdiction pack** — one country's (or standard's) rules: required fields,
 numbering constraints, tax rules, and the structured formats it exchanges

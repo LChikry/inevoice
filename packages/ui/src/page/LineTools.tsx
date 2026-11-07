@@ -102,6 +102,8 @@ export function LineTools({
     const onKey = (e: KeyboardEvent) => {
       const lineId = focused.current;
       if (!lineId) return;
+      // Keys pressed in the Sheet view are the sheet's, whatever line the page last had.
+      if ((e.target as Element | null)?.closest?.(".sheet")) return;
       const i = lines.findIndex((l) => l.id === lineId);
       if (i < 0) return;
       const mod = e.metaKey || e.ctrlKey;

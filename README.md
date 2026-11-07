@@ -240,6 +240,16 @@ the part they protect — when a task removes one, it removes it here too.
     tabs are told the app was updated and offered the same (the library
     would reload them: `onNeedReload` stops it).
 
+41. **Many cells are one command.** A paste, a fill down or a range
+    cleared in the Sheet view is one `editLines` — one change, one undo
+    step, all or nothing. A new grid action that touches several cells uses
+    it, never a loop of `set`s.
+42. **Pages far from the screen are hidden with `visibility`, nothing
+    else.** `PageCanvas.cullPages` sets an attribute a patch resets, so it
+    is re-applied after every render; never remove or reorder page groups
+    to window them (decision 23). typst.ts's text-selection layer (the
+    `foreignObject`s in `.pv-stage`) is not drawn.
+
 ### The database's name
 
 19. **The app's IndexedDB database is `"inevoice"`.** The engine worker,

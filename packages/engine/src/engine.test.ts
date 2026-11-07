@@ -184,6 +184,52 @@ describe("commands", () => {
   });
 });
 
+describe("many cells at once (editLines)", () => {
+  it("sets cells across lines and adds lines, as one change that one undo reverts", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const first = h.doc(draft).lines[0]!.id;
+    await h.ok({
+      type: "editDocument",
+      id: draft,
+      edit: {
+        op: "editLines",
+        add: [{ id: "new-1" }, { id: "new-2", after: "new-1" }],
+        cells: [
+          { lineId: first, path: ["quantity"], value: "3" },
+          { lineId: "new-1", path: ["title"], value: "Pasted one" },
+          { lineId: "new-1", path: ["unitPrice"], value: 1200 },
+          { lineId: "new-2", path: ["title"], value: "Pasted two" },
+          { lineId: "new-2", path: ["tax", "rate"], value: "10" },
+          { lineId: first, path: ["description"] },
+        ],
+      },
+    });
+    const lines = h.doc(draft).lines;
+    expect(lines.map((l) => l.title)).toEqual(["Site survey", "Pasted one", "Pasted two"]);
+    expect(lines[0]!.quantity).toBe("3");
+    expect(lines[2]!.tax.rate).toBe("10");
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).lines.map((l) => l.title)).toEqual(["Site survey"]);
+    expect(h.doc(draft).lines[0]!.quantity).toBe("1");
+  });
+
+  it("refuses the whole change when one cell names a line that is not there, or a value the model refuses", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const first = h.doc(draft).lines[0]!.id;
+    const before = h.doc(draft);
+    for (const cells of [
+      [{ lineId: first, path: ["title"], value: "Changed" }, { lineId: "nope", path: ["title"], value: "x" }],
+      [{ lineId: first, path: ["title"], value: "Changed" }, { lineId: first, path: ["quantity"], value: "1,5" }],
+    ]) {
+      const r = await h.run({ type: "editDocument", id: draft, edit: { op: "editLines", add: [], cells } });
+      expect(r.ok).toBe(false);
+      expect(h.doc(draft)).toBe(before);
+    }
+  });
+});
+
 describe("undo and redo", () => {
   it("undoes and redoes an edit, a line deletion and a client link", async () => {
     const h = await harness();

@@ -9,15 +9,17 @@ import {
 import { recordView, STARTER_DESIGNS, starterDesign } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
 import type { ExportRequest } from "@inevoice/render";
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
 import { saveFile } from "../save";
 import { ErrorBoundary } from "../errors";
+// The Sheet view loads when first opened: it is not on the first screen.
+const LineSheet = lazy(() => import("../sheet/LineSheet").then((m) => ({ default: m.LineSheet })));
 import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
-import { PageCanvas, type ZoomControls } from "./PageCanvas";
+import { PageCanvas, useCurrentPage, type ZoomControls } from "./PageCanvas";
 import { PageEditor, type FocusRequest } from "./PageEditor";
 import { ZOOM_STEPS } from "./zoom";
 
@@ -55,6 +57,23 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
   const [focusedLine, setFocusedLine] = useState<string | undefined>();
   const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>();
   const [issuing, setIssuing] = useState(false);
+  // The Sheet view beside the page (SV1); remembered across documents.
+  const [sheetOpen, setSheetOpen] = useState(() => {
+    try {
+      return localStorage.getItem("inevoice.sheetOpen") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSheet = () =>
+    setSheetOpen((open) => {
+      try {
+        localStorage.setItem("inevoice.sheetOpen", open ? "0" : "1");
+      } catch {
+        // Not kept (private mode): the choice holds for this visit.
+      }
+      return !open;
+    });
   const [notice, setNotice] = useState<string | undefined>();
   const onWarnings = useCallback((w: string[]) => setWarnings((old) => (old.join() === w.join() ? old : w)), []);
 
@@ -66,7 +85,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         : "Invoice (draft)";
 
   return (
-    <div className="doc-screen">
+    <div className={`doc-screen${sheetOpen ? " with-sheet" : ""}`}>
       <ErrorBoundary region="the page" id="page" wayOut={{ label: "Back to documents", go: () => onNavigate("home") }}>
       <PageCanvas
         documentId={documentId}
@@ -85,6 +104,8 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
             onIssue={() => setIssuing(true)}
             onNavigate={onNavigate}
             onNotice={setNotice}
+            sheetOpen={sheetOpen}
+            onToggleSheet={toggleSheet}
           />
           </ErrorBoundary>
         )}
@@ -123,6 +144,13 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         )}
       />
       </ErrorBoundary>
+      {sheetOpen ? (
+        <ErrorBoundary region="the sheet" id="sheet">
+          <Suspense fallback={<section className="sheet" aria-busy="true" />}>
+            <LineSheet documentId={documentId} view={view} editable={editable} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
       <aside className="doc-side" aria-label="Document details">
         {notice ? (
           <p className="side-notice" role="status">
@@ -174,6 +202,8 @@ function DocToolbar({
   onIssue,
   onNavigate,
   onNotice,
+  sheetOpen,
+  onToggleSheet,
 }: {
   title: string;
   doc: Document;
@@ -183,6 +213,8 @@ function DocToolbar({
   onIssue: () => void;
   onNavigate: (to: string) => void;
   onNotice: (n: string) => void;
+  sheetOpen: boolean;
+  onToggleSheet: () => void;
 }) {
   const run = useCommand();
   const history = useQuery({ type: "history" });
@@ -261,10 +293,19 @@ function DocToolbar({
         </select>
         {zoom.pages > 0 ? (
           <span className="toolbar-meta" aria-live="polite">
-            Page {zoom.currentPage} of {zoom.pages}
+            Page <CurrentPage zoom={zoom} /> of {zoom.pages}
           </span>
         ) : null}
       </div>
+      <button
+        type="button"
+        className="btn btn-quiet"
+        aria-pressed={sheetOpen}
+        title="The lines as a sheet, beside the page"
+        onClick={onToggleSheet}
+      >
+        Sheet
+      </button>
       <div className="toolbar-spacer" />
       {doc.annexes.length > 0 ? (
         <select aria-label="Annexes in the PDF" value={mode} onChange={(e) => setMode(e.target.value as "merged" | "separate")}>
@@ -476,4 +517,9 @@ function PaymentsPanel({ view }: { view: DocumentView }) {
       </form>
     </section>
   );
+}
+
+/** "Page 3": alone in re-rendering as the reader scrolls. */
+function CurrentPage({ zoom }: { zoom: ZoomControls }) {
+  return <>{useCurrentPage(zoom.currentPage)}</>;
 }

@@ -162,6 +162,18 @@ export function applyDocumentEdit(doc: Draft<DraftDocument>, edit: DocumentEdit,
       doc.lines.splice(at, 0, line);
       return;
     }
+    case "editLines": {
+      for (const added of edit.add) {
+        applyDocumentEdit(doc, { op: "addLine", id: added.id, ...(added.after ? { after: added.after } : {}) }, ctx);
+      }
+      for (const cell of edit.cells) {
+        lineIndex(doc, cell.lineId); // a line that is not there is refused by name
+        const path = resolvePath(doc, ["lines", { id: cell.lineId }, ...cell.path]);
+        checkSettable(path, "document");
+        setAt(doc, path, cell.value);
+      }
+      return;
+    }
     case "removeLine":
       doc.lines.splice(lineIndex(doc, edit.lineId), 1);
       return;

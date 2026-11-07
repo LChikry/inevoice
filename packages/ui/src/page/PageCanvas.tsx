@@ -1,7 +1,7 @@
 import type { Design, FieldMap, PageData } from "@inevoice/document";
 import { applySvg, pageOffsets, type FieldBox, type PageSize } from "@inevoice/render";
 import "@inevoice/render/base.css";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRenderClient } from "../render";
 import {
   anchoredScroll,
@@ -59,7 +59,8 @@ export interface ZoomControls {
   zoom: Zoom;
   setZoom: (zoom: Zoom) => void;
   pages: number;
-  currentPage: number;
+  /** The page in the middle of the screen: read it with `useCurrentPage`, which alone re-renders as it changes. */
+  currentPage: PageStore;
   goToPage: (page: number) => void;
 }
 
@@ -96,6 +97,32 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
     return () => ro.disconnect();
   }, []);
 
+  /**
+   * Pages more than a screen away are drawn hidden (`visibility`): the
+   * browser does not paint them, and a long document's tens of thousands of
+   * SVG nodes otherwise cost work on every change elsewhere on the screen
+   * (measured: a 1,000-line document beside the Sheet view, 58 ms a frame
+   * against 17; which part of the browser's work it saves was not
+   * isolated). Only an
+   * attribute changes, never the structure, so the renderer's diffs stay
+   * exact (decision 23); a patch resets it, and `onRendered` sets it again.
+   */
+  const cullPages = useCallback(() => {
+    const el = scrollRef.current;
+    const svg = stageRef.current?.querySelector("svg");
+    if (!el || !svg) return;
+    const k = kRef.current;
+    const top = (el.scrollTop - el.clientHeight) / k;
+    const bottom = (el.scrollTop + 2 * el.clientHeight) / k;
+    for (const g of svg.children) {
+      if (!g.classList.contains("typst-page")) continue;
+      const y = Number(/translate\(\s*[-\d.]+[ ,]+([-\d.]+)/.exec(g.getAttribute("transform") ?? "")?.[1] ?? 0);
+      const h = Number(g.getAttribute("data-page-height") ?? 0);
+      const near = y + h >= top && y <= bottom;
+      (g as SVGGElement).style.visibility = near ? "" : "hidden";
+    }
+  }, []);
+
   const request = useCallback(
     (full = false) => client.render({ docKey: documentId, design, data, ...(full ? { full: true } : {}) }),
     [client, documentId, design, data],
@@ -130,6 +157,8 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       }
       if (!svg) return;
       setRendered({ fields: r.fields, pages: r.pages, offsets: pageOffsets(svg) });
+      // A patch resets the page groups' attributes: hide the far ones again.
+      cullPages();
       setError(undefined);
       onWarnings?.(r.warnings);
     });
@@ -139,6 +168,9 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       offErr();
     };
   }, [client, documentId, onWarnings]);
+
+  // A zoom or a resize changes what is near the screen.
+  useEffect(() => cullPages(), [k, viewport]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The SVG is drawn in pt; its CSS size sets the zoom.
   useLayoutEffect(() => {
@@ -163,7 +195,25 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
     saveView(documentId, { zoom, at: el.scrollTop / Math.max(1, docHeightPt * kRef.current) });
   }, [documentId, zoom, docHeightPt]);
 
-  const [currentPage, setCurrentPage] = useState(1);
+  // Not state: a page boundary crossed while scrolling must not re-render
+  // the canvas and its thousands of field boxes — only what shows the page.
+  const currentPage = useMemo(() => createPageStore(), []);
+  const setCurrentPage = currentPage.set;
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Leaving within the pause after a scroll: keep where the reader was, now
+  // (a layout cleanup: it runs while the scroller is still there to read).
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+  useLayoutEffect(
+    () => () => {
+      if (persistTimer.current !== undefined) {
+        clearTimeout(persistTimer.current);
+        persistRef.current();
+      }
+    },
+    [],
+  );
+  const cullFrame = useRef(0);
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el || !rendered) return;
@@ -173,7 +223,18 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       if (middle >= o) p = i + 1;
     });
     setCurrentPage(p);
-    persist();
+    if (!cullFrame.current) {
+      cullFrame.current = requestAnimationFrame(() => {
+        cullFrame.current = 0;
+        cullPages();
+      });
+    }
+    // Where the reader is, kept once scrolling pauses (not on every event).
+    clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      persistTimer.current = undefined;
+      persist();
+    }, 300);
   };
 
   /** A new zoom, keeping the document point under `anchor` (px in the viewport) fixed. */
@@ -256,13 +317,13 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       {toolbar?.(controls)}
       <div className="pv-body">
         {rendered && rendered.pages.length > 1 ? (
-          <nav className="pv-thumbs" aria-label="Pages">
+          <nav className="pv-thumbs" aria-label="Pages" ref={(nav) => currentPage.bindThumbs(nav)}>
             {rendered.pages.map((p, i) => (
               <button
                 key={i}
                 type="button"
                 className="pv-thumb"
-                aria-current={currentPage === i + 1 ? "page" : undefined}
+                data-page={i + 1}
                 style={{ aspectRatio: `${p.width} / ${p.height}` }}
                 onClick={() => goToPage(i + 1)}
               >
@@ -293,4 +354,48 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
       </div>
     </div>
   );
+}
+
+/** The current page, outside React state: set while scrolling, read by what shows it. */
+export interface PageStore {
+  get(): number;
+  set(page: number): void;
+  subscribe(listener: () => void): () => void;
+  /** The thumbnail strip: its current page is marked without re-rendering it. */
+  bindThumbs(nav: HTMLElement | null): void;
+}
+
+function createPageStore(): PageStore {
+  let page = 1;
+  let nav: HTMLElement | null = null;
+  const listeners = new Set<() => void>();
+  const mark = () => {
+    if (!nav) return;
+    for (const b of nav.querySelectorAll<HTMLElement>("[data-page]")) {
+      if (Number(b.dataset["page"]) === page) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+  };
+  return {
+    get: () => page,
+    set(next) {
+      if (next === page) return;
+      page = next;
+      mark();
+      for (const l of listeners) l();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    bindThumbs(el) {
+      nav = el;
+      mark();
+    },
+  };
+}
+
+/** The page in the middle of the screen, re-rendering only its reader. */
+export function useCurrentPage(store: PageStore): number {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }

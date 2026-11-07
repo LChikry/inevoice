@@ -98,8 +98,7 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → Q2 (switch `apps/web` to the v3
-app on `"inevoice"`, delete v2) → Q3, Q2 → SV1–SV4 → DS1–DS4 → DT1–DT5 →
+**Next, in order:** close PV1–PV3 (above) → SV2–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
 
 **Shapes worth knowing before touching them:** the engine
@@ -139,7 +138,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | PV3 | Structure edits: lines, annexes, clients | PV2 | in progress (built; checks open) |
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | done (spikes/typst kept: **Owner**) |
 | **Phase 4 — Sheet view** | | | |
-| SV1 | Grid foundation for line items | M4 | todo |
+| SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
 | SV2 | Typed custom columns and formulas | SV1 | todo |
 | SV3 | The register: every invoice as a grid | SV1, M2 | todo |
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
@@ -406,6 +405,17 @@ it, write it here as an amendment.
     reads it in slices (Web Crypto stays below, being faster). Rejected:
     JSON with base64 (v2's: +33 % and one string, which V8 caps); a tar
     (no index, unknown to most users); `hash-wasm` (WASM for one function).
+25. **The Sheet view is a DOM grid, rows virtualised with
+    `@tanstack/react-virtual`; its keyboard and selection are our own**
+    (2026-11-07, SV1). Real cells in the DOM (`role="grid"`, the active
+    cell named by `aria-activedescendant`) are what a screen reader reads,
+    and they share the Page view's field codecs, styles and fonts. The
+    keyboard model is a pure module (`sheet/grid.ts`), tested without a
+    browser. Measured (production build, Apple Silicon, 1,000 lines beside
+    the page): 53.7 fps, p95 17.7 ms. Rejected: Glide Data Grid (canvas —
+    a screen reader gets only a shadow table, ~100 kB more, and its own
+    styling to keep in step); TanStack Table (headless state this grid does
+    not need: its columns are the document's).
 
 ## Open decisions — Owner
 
@@ -1260,6 +1270,70 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-07 — SV1, the Sheet view's grid.** `packages/ui/src/sheet/`:
+  `grid.ts` (selection and the spreadsheet keyboard — arrows, Shift to
+  extend, Ctrl/Cmd to the edges, Home/End, Tab across and wrapping,
+  Enter/Shift+Enter, F2, typing replaces, Delete clears, Ctrl/Cmd+D fills
+  down, Ctrl/Cmd+A — pure and tested), `tsv.ts` (ranges on the clipboard
+  as Excel writes them, quotes and CRLF included), `columns.ts` (item,
+  description, quantity, unit, unit price, tax %, custom columns, the
+  computed amount — read through the Page view's codecs, now
+  `page/codec.ts`), `LineSheet.tsx` (virtualised rows, one focus stop,
+  cells edited in place keystroke by keystroke, Escape restoring, copy /
+  cut / paste of ranges, a paste past the last line adding lines, a status
+  line saying what a paste did and which cells it could not read). The
+  engine gains `editLines`: many cells and new lines as one change and one
+  undo step (a paste, a fill down, a range cleared). The document screen's
+  "Sheet" opens it beside the page (remembered); it loads lazily (14 kB
+  gzip), so the first screen stays at 159 kB gzip.
+  *Performance, found on the way.* Beside a 1,000-line page the sheet
+  scrolled at 16.7 fps: every change in it cost ~50 ms of work the
+  browser did for the page's 70,821-node SVG — not layout (containment
+  changed nothing), but paint and the accessibility tree (`visibility:
+  hidden` removed it). Fixed, sound with the diffs (decision 23): pages
+  more than a screen away are drawn `visibility: hidden` (re-applied after
+  each patch), and typst.ts's text-selection layer (5,269
+  `foreignObject`s, unused by the app) is not drawn. The page canvas also
+  re-rendered its ~4,000 field boxes at every page boundary while
+  scrolling, for "Page X of Y" — the current page is now a small store only
+  the indicator and thumbnails read — and wrote the scroll position to
+  `localStorage` on every scroll event (now when scrolling pauses).
+  *Measured* (production build, browser pane in front, Apple Silicon,
+  unthrottled, 1,000 lines, both panes): sheet scroll 53.7 fps, median
+  14.7 ms, p95 17.7 ms; page scroll median 8.4 ms (120 Hz), p95 66.7 ms (a
+  culled page first drawn during a very fast synthetic scroll); pasting
+  1,000 rows 1.07 s, one command. Development build before the fixes:
+  sheet 16.7 fps, page p95 133 ms.
+  *Verified live:* typing in a cell (real keys) updating the page at once;
+  Cmd+Z from the sheet reverting both views; Shift+↓, Ctrl/Cmd+D, Delete,
+  each undone; a paste at the last line adding two lines and reporting an
+  unreadable cell; a refused paste (found: an emptied optional cell read
+  as `null`) changing nothing and saying so; screenshot of both panes.
+  *Not verified / open:* the 4× throttled run (the pane cannot throttle);
+  a screen reader (VoiceOver) on the grid; typing from an IME or dictation
+  starts an edit only through F2 or a double-click (the grid starts edits
+  on keydown, which they do not send) — for A3. The toolbar wraps when the
+  sheet is open at this window size (for the UI critique). Refusal
+  messages from the model are technical ("lines.26.description: Invalid
+  input") — for A3's wording pass.
+  *Review* (an agent of this session) — fixed: the cell editor followed a
+  row number, so a line inserted or removed meanwhile (another tab, an
+  undo) moved it onto another line, which the next keystroke or Escape
+  then wrote (it now belongs to a line and a column, and stops when its
+  line goes); a description edited in an `<input>` lost its line breaks,
+  and copy wrote " ⏎ " into the data (a textarea now, Alt/Shift+Enter for
+  a break; copy carries the stored text); a row scrolled to could sit under
+  the sticky header (`scrollPaddingStart`); Ctrl/Cmd+Z in a cell left text
+  that the next keystroke resent (it now leaves the editor first); Escape
+  could miss a revert before the engine's echo (it reverts whatever was
+  sent); the header row lay outside the grid and the active cell could be
+  virtualised away under `aria-activedescendant` (the scroller is now the
+  grid, the focus row always rendered); the sheet did not reflow below
+  900 px; unreadable text was dropped without a word (the status says so);
+  the page's line shortcuts acted on its last line while typing in the
+  sheet; a scroll position was lost leaving within 300 ms. Left: SV1's
+  60 fps (53.7 measured); Escape adds an undo step of its own.
 
 - **2026-11-07 — V1, Q3, Q2: review.** A review agent read the three
   commits. Fixed: a tab's "Reload" reloaded every other tab without

@@ -1,8 +1,8 @@
 import type { CurrencyCode } from "../record/currency";
 import { currencyExponent } from "../record/currency";
 import { QuantitySchema } from "../record/decimal";
-import type { CellValue, ColumnDefinition, Line } from "../record/line";
-import { evaluate, fromDecimal, parseFormula, rational, toDecimal, toMinor, toSeconds, type FormulaResult, type Lookup } from "./formula";
+import { cellValueProblem, type CellValue, type ColumnDefinition, type ColumnType, type Line } from "../record/line";
+import { evaluate, fromDecimal, parseFormula, rational, toDecimal, toMinor, toSeconds, type FormulaResult, type Lookup, type Rational } from "./formula";
 
 /**
  * Formulas on a document's lines (task SV2): what each computed column's
@@ -30,7 +30,11 @@ function exponentOf(doc: Doc): number {
   return currencyExponent(doc.currency as CurrencyCode) ?? 2;
 }
 
-/** Every computed column's cell on `line`, by column id. Never throws. */
+/**
+ * Every computed column's cell on `line`, by column id. A column whose
+ * formula reads typed columns, none of them filled in on this line, has no
+ * cell here (blank, not 0). Never throws.
+ */
 export function computedCells(doc: Doc, line: Line): Map<string, ComputedCell> {
   const out = new Map<string, ComputedCell>();
   if (!isShaped(doc) || !line || typeof line !== "object" || typeof line.custom !== "object" || line.custom === null) return out;
@@ -79,22 +83,26 @@ export function computedCells(doc: Doc, line: Line): Map<string, ComputedCell> {
     return column ? valueOf(column) : { ok: false, error: "#REF!", detail: `there is no column “${name}”` };
   };
 
+  const empty = (id: string) => line.custom[id] === undefined || line.custom[id] === "";
   for (const c of doc.columns) {
     if (c.formula === undefined) continue;
+    // Nothing to compute from: the cell is blank (and drives nothing), not 0.
+    const from = storedInputs(doc, c);
+    if (from.length > 0 && from.every(empty)) continue;
     const r = valueOf(c);
     if (!r.ok) {
       out.set(c.id, { ok: false, error: r });
       continue;
     }
-    const stored = storedAs(c, r.value, exp);
+    const stored = storedAs(c.type, r.value, exp);
     out.set(c.id, stored === undefined ? { ok: false, error: { ok: false, error: "#VALUE!", detail: "out of range for this column" } } : { ok: true, value: stored, exact: r });
   }
   return out;
 }
 
-function storedAs(c: ColumnDefinition, v: { n: bigint; d: bigint }, exp: number): CellValue | undefined {
+function storedAs(type: ColumnType, v: { n: bigint; d: bigint }, exp: number): CellValue | undefined {
   const value = rational(v.n, v.d);
-  switch (c.type) {
+  switch (type) {
     case "number":
       return toDecimal(value, 6);
     case "percent":
@@ -113,11 +121,38 @@ function storedAs(c: ColumnDefinition, v: { n: bigint; d: bigint }, exp: number)
 }
 
 /**
+ * The typed (stored) columns a computed column reads, directly or through
+ * other computed columns, by id. Empty when it reads none — a formula of
+ * `quantity`, `price` or constants only.
+ */
+function storedInputs(doc: Doc, column: ColumnDefinition): string[] {
+  const byName = new Map<string, ColumnDefinition>();
+  for (const c of doc.columns) if (c.name.trim()) byName.set(c.name.trim().toLowerCase(), c);
+  const out = new Set<string>();
+  const seen = new Set<string>();
+  const walk = (c: ColumnDefinition) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    const f = parseFormula(c.formula);
+    if (!f.ok) return;
+    for (const ref of f.refs) {
+      const r = byName.get(ref);
+      if (!r) continue;
+      if (r.formula !== undefined) walk(r);
+      else out.add(r.id);
+    }
+  };
+  walk(column);
+  return [...out];
+}
+
+/**
  * Writes what driving columns compute into their lines' fields, in place
  * (an immer draft, or a copy): `quantity` as a decimal of up to 6 places,
  * never negative; `unitPrice` in minor units. A line where the formula
  * gives an error, or a value its field cannot hold, keeps its field — the
- * cell shows the error. Returns the lines it could not set, for a message.
+ * cell shows the error — and so does a line where every typed cell the
+ * formula reads is empty. Returns the lines it could not set, for a message.
  */
 export function applyDrivenFields(doc: Doc & { lines: Line[] }): Array<{ lineId: string; column: string; reason: string }> {
   if (!isShaped(doc) || !Array.isArray(doc.lines)) return [];
@@ -129,8 +164,11 @@ export function applyDrivenFields(doc: Doc & { lines: Line[] }): Array<{ lineId:
     const cells = computedCells(doc, line);
     for (const c of driving) {
       const cell = cells.get(c.id);
-      if (!cell || !cell.ok) {
-        problems.push({ lineId: line.id, column: c.name, reason: cell && !cell.ok ? cell.error.error : "not computed" });
+      // No cell: none of the cells the formula reads is filled in, and the
+      // line keeps its own field — a fixed-price line beside hourly ones.
+      if (!cell) continue;
+      if (!cell.ok) {
+        problems.push({ lineId: line.id, column: c.name, reason: cell.error.error });
         continue;
       }
       const v = cell.exact.value;
@@ -147,4 +185,54 @@ export function applyDrivenFields(doc: Doc & { lines: Line[] }): Array<{ lineId:
     }
   }
   return problems;
+}
+
+/** A numeric cell as a number (money in currency units, a duration in hours); `undefined` for anything else. */
+function asNumber(type: ColumnType, value: CellValue, exp: number): Rational | undefined {
+  switch (type) {
+    case "number":
+    case "percent":
+      return typeof value === "string" ? fromDecimal(value) : undefined;
+    case "money":
+      return typeof value === "number" && Number.isSafeInteger(value) ? rational(BigInt(value), 10n ** BigInt(exp)) : undefined;
+    case "duration":
+      return typeof value === "number" && Number.isSafeInteger(value) ? rational(BigInt(value), 3600n) : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** A duration in seconds as `h:mm`, as the app shows one. */
+const hoursMinutes = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`;
+
+/**
+ * A cell kept through a change of its column's type, when its meaning
+ * survives: between numbers (a percentage, an amount, hours) by value — an
+ * amount of 45.50 becomes the number 45.5, 1.5 becomes the duration 1:30 —
+ * to text as it reads, and from text that reads as the new type. Anything
+ * else (a date to a number, words to an amount) is `undefined`: the cell is
+ * dropped, and the change, being one undo step, can be taken back.
+ * `exponent` is the document currency's. Never throws.
+ */
+export function convertCell(value: CellValue, from: ColumnType, to: ColumnType, exponent: number): CellValue | undefined {
+  const valid = (v: CellValue | undefined) => (v !== undefined && cellValueProblem(to, v) === undefined ? v : undefined);
+  if (from === to) return valid(value);
+  if (to === "text") {
+    if (from === "money") {
+      const n = asNumber(from, value, exponent);
+      return n ? valid(toDecimal(n, exponent)) : undefined;
+    }
+    if (from === "duration") return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? valid(hoursMinutes(value)) : undefined;
+    return typeof value === "string" ? valid(value) : undefined;
+  }
+  if (from === "text") {
+    if (typeof value !== "string") return undefined;
+    const t = value.trim();
+    if (to === "date") return valid(t);
+    const hm = /^(\d+):(\d{1,2})$/.exec(t);
+    const n = to === "duration" && hm ? rational(BigInt(hm[1]!) * 60n + BigInt(hm[2]!), 60n) : fromDecimal(t);
+    return n ? valid(storedAs(to, n, exponent)) : undefined;
+  }
+  const n = asNumber(from, value, exponent);
+  return n ? valid(storedAs(to, n, exponent)) : undefined;
 }

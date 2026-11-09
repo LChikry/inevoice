@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes } from "react";
 
 /**
  * Inputs whose value is the engine's. Typing shows at once (the input keeps
@@ -34,6 +34,7 @@ function useEngineText(value: string, onChange: (next: string) => void, normaliz
 }
 
 type TextProps = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & {
+  ref?: Ref<HTMLInputElement>;
   value: string;
   onValue: (next: string) => void;
   /** How the engine will store what is typed, so its echo is recognised. */

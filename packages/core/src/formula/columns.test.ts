@@ -1,6 +1,7 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { ColumnDefinition, Line } from "../record/line";
-import { applyDrivenFields, computedCells } from "./columns";
+import { cellValueProblem, COLUMN_TYPES, type CellValue, type ColumnDefinition, type Line } from "../record/line";
+import { applyDrivenFields, computedCells, convertCell } from "./columns";
 
 const line = (custom: Line["custom"], over: Partial<Line> = {}): Line => ({
   id: "l1",
@@ -65,9 +66,60 @@ describe("computed columns", () => {
     expect(l.unitPrice).toBe(777);
   });
 
+  it("leave a line's field alone when none of the cells the formula reads is filled in", () => {
+    const columns: ColumnDefinition[] = [
+      ...hoursRate.slice(0, 2),
+      { id: "sub", name: "Sub", type: "money", formula: "[Hours] * [Rate]" },
+      { id: "fee", name: "Fee", type: "money", formula: "[Sub] + 0", drives: "unitPrice" },
+    ];
+    const doc = { columns, currency: "EUR", lines: [line({}, { unitPrice: 12345 }), line({ h: "1", r: 500 }, { id: "l2", unitPrice: 1 })] };
+    expect(applyDrivenFields(doc)).toEqual([]);
+    expect(doc.lines.map((l) => l.unitPrice)).toEqual([12345, 500]); // a fixed-price line keeps its price
+    expect(computedCells(doc, doc.lines[0]!).has("fee")).toBe(false); // blank, not 0
+    expect(computedCells({ columns: [{ id: "k", name: "K", type: "number", formula: "quantity * 2" }], currency: "EUR" }, line({})).get("k")).toMatchObject({ ok: true, value: "2" });
+  });
+
   it("refuse a value its field cannot hold", () => {
     const columns: ColumnDefinition[] = [{ id: "q", name: "Q", type: "number", formula: "10000000000", drives: "quantity" }];
     const doc = { columns, currency: "EUR", lines: [line({})] };
     expect(applyDrivenFields(doc)).toEqual([{ lineId: "l1", column: "Q", reason: "too large for a quantity" }]);
+  });
+});
+
+describe("a cell through a change of type", () => {
+  it("keeps a number's value between number, percent, money and hours", () => {
+    expect(convertCell("20", "percent", "number", 2)).toBe("20");
+    expect(convertCell(4550, "money", "number", 2)).toBe("45.5");
+    expect(convertCell("45.555", "number", "money", 2)).toBe(4556); // rounded half away from zero
+    expect(convertCell("1.5", "number", "duration", 2)).toBe(5400);
+    expect(convertCell(5400, "duration", "number", 2)).toBe("1.5");
+    expect(convertCell(4550, "money", "number", 0)).toBe("4550"); // a currency without decimals
+  });
+
+  it("reads as text, and back from text that reads as the new type", () => {
+    expect(convertCell(4550, "money", "text", 2)).toBe("45.5");
+    expect(convertCell(5400, "duration", "text", 2)).toBe("1:30");
+    expect(convertCell("2026-11-09", "date", "text", 2)).toBe("2026-11-09");
+    expect(convertCell(" 12.5 ", "text", "number", 2)).toBe("12.5");
+    expect(convertCell("1:45", "text", "duration", 2)).toBe(6300);
+    expect(convertCell("2026-11-09", "text", "date", 2)).toBe("2026-11-09");
+  });
+
+  it("drops what has no meaning in the new type", () => {
+    expect(convertCell("design work", "text", "money", 2)).toBeUndefined();
+    expect(convertCell("2026-11-09", "date", "number", 2)).toBeUndefined();
+    expect(convertCell("12", "number", "date", 2)).toBeUndefined();
+    expect(convertCell("-1", "number", "duration", 2)).toBeUndefined(); // a duration is never negative
+  });
+
+  it("never throws, and keeps only a valid cell of the new type", () => {
+    const value = fc.oneof(fc.string({ maxLength: 20 }), fc.integer(), fc.double(), fc.constantFrom("1.5", "-3", "0", "2026-02-30", "1:99"));
+    const type = fc.constantFrom(...COLUMN_TYPES);
+    fc.assert(
+      fc.property(value, type, type, fc.constantFrom(0, 2, 3), (v, from, to, exp) => {
+        const out = convertCell(v as CellValue, from, to, exp);
+        if (out !== undefined) expect(cellValueProblem(to, out)).toBeUndefined();
+      }),
+    );
   });
 });

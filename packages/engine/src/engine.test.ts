@@ -258,6 +258,64 @@ describe("computed columns (SV2)", () => {
   });
 });
 
+describe("editing a column (SV2)", () => {
+  const col = (h: Awaited<ReturnType<typeof harness>>, draft: string, columnId: string, changes: Record<string, unknown>) =>
+    h.run({ type: "editDocument", id: draft, edit: { op: "editColumn", columnId, changes: changes as never } });
+
+  it("drops typed cells when the column becomes computed, and undoes that whole", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "hours", name: "Hours", type: "number" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "fee", name: "Fee", type: "money" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "hours"], value: "3" } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "fee"], value: 999 } });
+    h.clock.now += 5000;
+    expect((await col(h, draft, "fee", { formula: "[Hours] * 100" })).ok).toBe(true);
+    expect(h.doc(draft).lines[0]!.custom["fee"]).toBeUndefined();
+    expect((await col(h, draft, "fee", { drives: "unitPrice" })).ok).toBe(true);
+    expect(h.doc(draft).lines[0]!.unitPrice).toBe(30000);
+    await h.ok({ type: "undo" }); // the drive
+    await h.ok({ type: "undo" }); // the formula, and the cell it dropped
+    expect(h.doc(draft).columns.find((c) => c.id === "fee")?.formula).toBeUndefined();
+    expect(h.doc(draft).lines[0]!.custom["fee"]).toBe(999);
+  });
+
+  it("keeps the cells whose meaning survives a change of type", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "x", name: "X", type: "text" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "x"], value: "12.5" } });
+    expect((await col(h, draft, "x", { type: "money" })).ok).toBe(true);
+    expect(h.doc(draft).lines[0]!.custom["x"]).toBe(1250);
+    expect((await col(h, draft, "x", { type: "date" })).ok).toBe(true);
+    expect(h.doc(draft).lines[0]!.custom["x"]).toBeUndefined();
+  });
+
+  it("moves a driven field to the column that takes it; a text column is never computed", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    for (const column of [
+      { id: "a", name: "A", type: "number", formula: "2", drives: "quantity" },
+      { id: "b", name: "B", type: "number", formula: "3" },
+    ]) {
+      await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: column as never } });
+    }
+    expect((await col(h, draft, "b", { drives: "quantity" })).ok).toBe(true);
+    const cols = h.doc(draft).columns;
+    expect(cols.find((c) => c.id === "a")?.drives).toBeUndefined();
+    expect(cols.find((c) => c.id === "b")?.drives).toBe("quantity");
+    expect(h.doc(draft).lines[0]!.quantity).toBe("3");
+    expect((await col(h, draft, "b", { type: "text" })).ok).toBe(true);
+    const b = h.doc(draft).columns.find((c) => c.id === "b")!;
+    expect(b.formula).toBeUndefined();
+    expect(b.drives).toBeUndefined();
+    expect((await col(h, draft, "b", { formula: "  " })).ok).toBe(true); // blank: no formula
+    expect((await col(h, draft, "nope", { name: "x" })).ok).toBe(false);
+  });
+});
+
 describe("undo and redo", () => {
   it("undoes and redoes an edit, a line deletion and a client link", async () => {
     const h = await harness();

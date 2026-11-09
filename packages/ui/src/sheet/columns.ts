@@ -1,10 +1,12 @@
 import {
+  computedCells,
   formatMoney,
   UNIT_CODES,
   unitLabel,
   type CurrencyCode,
   type DocumentTotals,
   type Document,
+  type ComputedCell,
   type Language,
   type Line,
   type UnitCode,
@@ -26,6 +28,12 @@ export interface SheetColumn {
   align: "left" | "right";
   /** The text the cell shows (and copies). */
   show: (line: Line, index: number) => string;
+  /** Why the column cannot be typed in (computed, or set by a formula), for its header and the status line. */
+  note?: string;
+  /** Why this column's cell on `line` cannot be typed in (a formula sets it there), if it cannot. */
+  locked?: (line: Line) => string | undefined;
+  /** A computed cell's error on `line` (`#REF!: there is no column “rate”`), if it has one. */
+  error?: (line: Line) => string | undefined;
   edit?: {
     path: PathStep[];
     /** The stored value at `path` in `line`. */
@@ -50,6 +58,21 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
   const quantity = field("quantity");
   const money = field("money");
   const percent = field("percent");
+  // Computed cells, once per line object (lines are immutable: a new edit is a new object).
+  const computed = new WeakMap<Line, Map<string, ComputedCell>>();
+  const cellsOf = (l: Line) => {
+    let m = computed.get(l);
+    if (!m) computed.set(l, (m = computedCells(doc, l)));
+    return m;
+  };
+  const driver = (field: "quantity" | "unitPrice") => doc.columns.find((c) => c.drives === field && c.formula !== undefined);
+  /** On the lines where the driving column has a value, it sets the field; elsewhere the field is typed. */
+  const drivenBy = (field: "quantity" | "unitPrice"): Pick<SheetColumn, "note" | "locked"> => {
+    const c = driver(field);
+    if (!c) return {};
+    const note = `Set by the column “${c.name || "Untitled"}”`;
+    return { note: `${note} where it has a value`, locked: (l) => (cellsOf(l).has(c.id) ? note : undefined) };
+  };
   const cols: SheetColumn[] = [
     {
       id: "title",
@@ -79,6 +102,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       width: 70,
       align: "right",
       show: (l) => quantity.show(l.quantity),
+      ...drivenBy("quantity"),
       edit: { path: ["quantity"], get: (l) => l.quantity, read: (t) => quantity.read(t), text: (l) => quantity.show(l.quantity), cleared: "0" },
     },
     {
@@ -95,6 +119,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       width: 110,
       align: "right",
       show: (l) => money.show(l.unitPrice),
+      ...drivenBy("unitPrice"),
       edit: { path: ["unitPrice"], get: (l) => l.unitPrice, read: (t) => money.read(t), text: (l) => money.show(l.unitPrice), cleared: 0 },
     },
     {
@@ -108,11 +133,32 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
   ];
   for (const c of doc.columns) {
     const custom = field("custom", { columnType: c.type } as Partial<FieldTarget>);
+    const label = c.name || "Untitled";
+    const align = c.type === "text" || c.type === "date" ? "left" : "right";
+    if (c.formula !== undefined) {
+      // Computed: never typed in, never stored — its value, or its error, on each line.
+      cols.push({
+        id: `custom:${c.id}`,
+        label,
+        width: 110,
+        align,
+        note: `Computed: ${c.formula}`,
+        show: (l) => {
+          const cell = cellsOf(l).get(c.id);
+          return cell === undefined ? "" : cell.ok ? custom.show(cell.value) : cell.error.error;
+        },
+        error: (l) => {
+          const cell = cellsOf(l).get(c.id);
+          return cell && !cell.ok ? `${cell.error.error} ${cell.error.detail}` : undefined;
+        },
+      });
+      continue;
+    }
     cols.push({
       id: `custom:${c.id}`,
-      label: c.name,
+      label,
       width: 110,
-      align: c.type === "text" || c.type === "date" ? "left" : "right",
+      align,
       show: (l) => custom.show(l.custom[c.id] ?? null),
       edit: {
         path: ["custom", c.id],
@@ -128,6 +174,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
     label: "Amount",
     width: 120,
     align: "right",
+    note: "Computed: quantity × unit price",
     show: (_l, i) => formatMoney(totals.lines[i]?.amount ?? 0, currency),
   });
   return cols;

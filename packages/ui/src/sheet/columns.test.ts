@@ -23,4 +23,27 @@ describe("the sheet's columns", () => {
     expect(cols["amount"]!.edit).toBeUndefined(); // computed
     expect(cols["title"]!.show(doc.lines[0]!, 0)).toBe("Instrumentation run 01");
   });
+
+  it("show a computed column read-only, its error in the cell, and a driven field read-only", () => {
+    const base = ls001();
+    const doc = {
+      ...base,
+      columns: [
+        { id: "h", name: "Hours", type: "number" as const },
+        { id: "fee", name: "Fee", type: "money" as const, formula: "[Hours] * 10", drives: "unitPrice" as const },
+        { id: "bad", name: "Bad", type: "number" as const, formula: "[Rate]" },
+      ],
+      lines: base.lines.map((l, i) => (i === 0 ? { ...l, custom: { h: "2" } } : l)),
+    };
+    const cols = Object.fromEntries(sheetColumns(doc, computeTotals(doc, [])).map((c) => [c.id, c]));
+    expect(cols["custom:fee"]!.edit).toBeUndefined();
+    expect(cols["custom:fee"]!.show(doc.lines[0]!, 0)).toBe("20.00");
+    expect(cols["custom:bad"]!.show(doc.lines[0]!, 0)).toBe("#REF!");
+    expect(cols["custom:bad"]!.error!(doc.lines[0]!)).toMatch(/^#REF! .*rate/);
+    // The price is set where Fee has a value (line 1), and typed where it is blank.
+    expect(cols["unitPrice"]!.locked!(doc.lines[0]!)).toBe("Set by the column “Fee”");
+    expect(cols["unitPrice"]!.locked!(doc.lines[1]!)).toBeUndefined();
+    expect(cols["custom:fee"]!.show(doc.lines[1]!, 1)).toBe("");
+    expect(cols["custom:h"]!.edit).toBeDefined();
+  });
 });

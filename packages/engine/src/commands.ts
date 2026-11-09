@@ -1,7 +1,9 @@
 import {
   AnnexSchema,
+  COLUMN_TYPES,
   ColumnDefinitionSchema,
   IdSchema,
+  MAX_FORMULA,
   IsoDateSchema,
   MEDIA_TYPES,
   NonBlankSchema,
@@ -92,6 +94,25 @@ export const DocumentEditSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("moveAnnex"), annexId: IdSchema, to: z.int().min(0) }),
   z.strictObject({ op: z.literal("toggleCitation"), lineId: IdSchema, annexId: IdSchema }),
   z.strictObject({ op: z.literal("addColumn"), column: ColumnDefinitionSchema }),
+  /**
+   * Change a custom column: its name, type, formula (`null` or blank: typed
+   * cells again), the line field it drives (`null`: none) and whether it is
+   * kept off the page. The lines' cells follow in the same change and undo
+   * step — a column that becomes computed loses its typed cells, a new type
+   * keeps each cell whose meaning survives (`convertCell`) — and the field
+   * it now drives is taken from any other column driving it.
+   */
+  z.strictObject({
+    op: z.literal("editColumn"),
+    columnId: IdSchema,
+    changes: z.strictObject({
+      name: z.string().max(200).optional(),
+      type: z.enum(COLUMN_TYPES).optional(),
+      formula: z.string().max(MAX_FORMULA).nullable().optional(),
+      drives: z.enum(["quantity", "unitPrice"]).nullable().optional(),
+      hidden: z.boolean().optional(),
+    }),
+  }),
   /** Remove a custom column and every line's cell for it. */
   z.strictObject({ op: z.literal("removeColumn"), columnId: IdSchema }),
 ]);

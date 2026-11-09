@@ -1,5 +1,9 @@
 import {
   buyerSnapshot,
+  convertCell,
+  currencyExponent,
+  type ColumnDefinition,
+  type CurrencyCode,
   type Business,
   type Client,
   type DraftDocument,
@@ -248,6 +252,47 @@ export function applyDocumentEdit(doc: Draft<DraftDocument>, edit: DocumentEdit,
       if (doc.columns.some((c) => c.id === edit.column.id)) throw new EditError("That column exists already");
       doc.columns.push(edit.column);
       return;
+    case "editColumn": {
+      const column = doc.columns.find((c) => c.id === edit.columnId) as ColumnDefinition | undefined;
+      if (!column) throw new EditError(`No column ${edit.columnId}`);
+      const { name, type, formula, drives, hidden } = edit.changes;
+      const wasComputed = column.formula !== undefined;
+      const fromType = column.type;
+      if (name !== undefined) column.name = name;
+      if (type !== undefined) column.type = type;
+      if (formula !== undefined) {
+        if (formula === null || formula.trim() === "") delete column.formula;
+        else column.formula = formula;
+      }
+      if (hidden !== undefined) {
+        if (hidden) column.hidden = true;
+        else delete column.hidden;
+      }
+      // Text and dates are never computed; only a computed column drives.
+      if (column.type === "text" || column.type === "date") delete column.formula;
+      if (drives !== undefined) {
+        if (drives === null) delete column.drives;
+        else {
+          // One column per field: the field moves to this one.
+          for (const other of doc.columns) if (other.drives === drives) delete other.drives;
+          column.drives = drives;
+        }
+      }
+      if (column.formula === undefined) delete column.drives;
+      // The cells follow: a computed column stores none; a new type keeps what still means the same.
+      const computed = column.formula !== undefined;
+      if (computed || wasComputed || column.type !== fromType) {
+        const exponent = currencyExponent(doc.currency as CurrencyCode) ?? 2;
+        for (const line of doc.lines) {
+          const cell = line.custom[column.id];
+          if (cell === undefined) continue;
+          const kept = computed ? undefined : convertCell(cell, fromType, column.type, exponent);
+          if (kept === undefined) delete line.custom[column.id];
+          else line.custom[column.id] = kept;
+        }
+      }
+      return;
+    }
     case "removeColumn": {
       const i = doc.columns.findIndex((c) => c.id === edit.columnId);
       if (i < 0) throw new EditError(`No column ${edit.columnId}`);

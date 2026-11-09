@@ -80,6 +80,8 @@ export interface FieldTarget {
   optional?: true;
   /** For `custom`: the column's type. */
   columnType?: string;
+  /** For `custom`: the column's name, what a screen reader hears the field called. */
+  label?: string;
   /** For a line field: the line's id. */
   lineId?: string;
 }
@@ -287,21 +289,27 @@ export function recordView(
   }
   const customColumns = document.columns.filter((c) => !c.hidden).map((c) => `custom:${c.id}`);
 
+  const quantityDriver = document.columns.find((c) => c.drives === "quantity" && c.formula !== undefined);
+  const priceDriver = document.columns.find((c) => c.drives === "unitPrice" && c.formula !== undefined);
   const letters = new Map(document.annexes.map((a, i) => [a.id, annexLetter(i)]));
   const lines: LineView[] = document.lines.map((line: Line, i) => {
     const at = (key: string) => ["lines", { id: line.id }, key];
     const lf = (key: string, text: string, type: FieldType, value: unknown, placeholder?: string): Field | Plain =>
       field(`lines.${line.id}.${key}`, text, { path: at(key), type, value, lineId: line.id }, placeholder) ?? { text: "" };
+    const computed = computedCells(document, line);
+    // A field a computed column sets on this line is printed, not edited: the
+    // column rewrites it on every edit. A line where the column is blank keeps its own.
+    const drivesQuantity = quantityDriver !== undefined && computed.has(quantityDriver.id);
+    const drivesPrice = priceDriver !== undefined && computed.has(priceDriver.id);
     const cells: Record<string, Field | Plain> = {
       item: lf("title", line.title, "text", line.title, ph("title")),
-      qty: lf("quantity", formatDecimal(line.quantity), "quantity", line.quantity),
+      qty: drivesQuantity ? { text: formatDecimal(line.quantity) } : lf("quantity", formatDecimal(line.quantity), "quantity", line.quantity),
       unit: lf("unit", unitLabel(line.unit, lang), "unit", line.unit, edit ? "—" : undefined),
-      unitPrice: lf("unitPrice", formatAmount(line.unitPrice, currency), "money", line.unitPrice),
+      unitPrice: drivesPrice ? { text: formatAmount(line.unitPrice, currency) } : lf("unitPrice", formatAmount(line.unitPrice, currency), "money", line.unitPrice),
       // A 0 % line prints a dash, as v2 did: no tax, rather than a rate of nothing.
       tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "tax", line.tax),
       amount: { text: formatMoney(totals.lines[i]?.amount ?? 0, currency) },
     };
-    const computed = computedCells(document, line);
     for (const c of document.columns) {
       const result = c.formula !== undefined ? computed.get(c.id) : undefined;
       if (c.formula !== undefined) {
@@ -315,7 +323,7 @@ export function recordView(
       const key = `custom:${c.id}`;
       const id = `lines.${line.id}.custom.${c.id}`;
       cells[key] =
-        field(id, text, { path: ["lines", { id: line.id }, "custom", c.id], type: "custom", value: v ?? null, columnType: c.type, optional: true, lineId: line.id }, edit ? "—" : undefined) ??
+        field(id, text, { path: ["lines", { id: line.id }, "custom", c.id], type: "custom", value: v ?? null, columnType: c.type, label: c.name || "Untitled column", optional: true, lineId: line.id }, edit ? "—" : undefined) ??
         { text: "" };
     }
     const description = field(

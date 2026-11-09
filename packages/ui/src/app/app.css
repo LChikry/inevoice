@@ -1207,6 +1207,155 @@
   box-shadow: inset 0 0 0 2px var(--danger);
 }
 
+.sheet-cell.is-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.sheet-header .is-computed-head {
+  font-style: italic;
+}
+
+.sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---- The Columns panel (SV2): the document's own columns ---------------- */
+
+.columns-panel {
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  max-height: 45%;
+  overflow: auto;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  container-type: inline-size;
+}
+
+.columns-help,
+.columns-empty {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.columns-help code {
+  font: 12px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.columns-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.columns-row fieldset {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 128px minmax(150px, 2fr) 112px auto auto;
+  gap: 6px 10px;
+  align-items: end;
+}
+
+.columns-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.columns-field > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.columns-field input,
+.columns-field select {
+  font: inherit;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.columns-formula input {
+  font: 12.5px ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.columns-field input:focus-visible,
+.columns-field select:focus-visible,
+.columns-check input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.columns-field input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.columns-field input:disabled,
+.columns-field select:disabled {
+  background: var(--bg);
+  color: var(--faint);
+}
+
+.columns-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  white-space: nowrap;
+}
+
+.columns-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.columns-hint.is-error {
+  color: var(--danger);
+}
+
+/* A narrow sheet: name and type, then the formula, then the rest. */
+@container (max-width: 760px) {
+  .columns-row fieldset {
+    grid-template-columns: 1fr 1fr;
+  }
+  .columns-formula {
+    grid-column: 1 / -1;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .sheet-empty {
   padding: 16px;
   color: var(--muted);

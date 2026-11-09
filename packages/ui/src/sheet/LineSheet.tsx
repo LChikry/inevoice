@@ -1,7 +1,9 @@
+import type { Line } from "@inevoice/core";
 import type { Command, DocumentView } from "@inevoice/engine";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useCommand } from "../engine";
+import { ColumnsPanel } from "./ColumnsPanel";
 import { sheetColumns, type SheetColumn } from "./columns";
 import { afterCommit, clampSelection, inRange, intentOf, rangeOf, type Key, type Range, type Selection } from "./grid";
 import { parseTsv, toTsv } from "./tsv";
@@ -42,6 +44,8 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
    */
   const [editing, setEditing] = useState<{ lineId: string; colId: string; text: string; original: unknown; sent: boolean } | undefined>();
   const [status, setStatus] = useState("");
+  // The Columns panel (SV2), open above the grid; remembered for the visit.
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const sel = clampSelection(selection, size);
   const range = rangeOf(sel);
   const focusRowRef = useRef(0);
@@ -78,6 +82,8 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
 
   const cellId = (row: number, col: number) => `${gridId}-r${row}-c${col}`;
   const editableCol = (c: SheetColumn | undefined) => editable && c?.edit !== undefined;
+  /** A cell that takes typing: its column does, and no formula sets it on this line. */
+  const editableCell = (c: SheetColumn | undefined, line: Line | undefined) => editableCol(c) && !(line && c?.locked?.(line));
 
   const send = (command: Command) => run(command);
   /** What a cell is set to: `null` (an optional field emptied) removes the key. */
@@ -95,7 +101,13 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
   const startEdit = (text?: string) => {
     const line = lines[sel.focus.row];
     const column = columns[sel.focus.col];
-    if (!line || !editableCol(column)) return;
+    const lockedBy = line && column?.edit ? column.locked?.(line) : undefined;
+    if (line && editable && column && ((!column.edit && column.note) || lockedBy)) {
+      // Typing into a computed cell: say why nothing happens, and where to change it.
+      setStatus(`${lockedBy ?? column.note} on this line. It cannot be typed in — change ${lockedBy ? "that column's cells or formula" : "its formula"} in Columns.`);
+      return;
+    }
+    if (!line || !editableCell(column, line)) return;
     const original = column!.edit!.get(line);
     let sent = false;
     if (text !== undefined) {
@@ -122,6 +134,8 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
       const column = columns[col];
       const lineId = ids[row];
       if (!column?.edit || !lineId) return [];
+      const line = lines[row];
+      if (line && column.locked?.(line)) return []; // a formula sets it on this line
       const v = stored(column, value);
       return [{ lineId, path: column.edit.path, ...(v === undefined ? {} : { value: v as never }) }];
     });
@@ -243,8 +257,19 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
     stopEdit(how !== "blur");
   };
 
+  const focusColumn = columns[sel.focus.col];
+  const focusError = focusLine ? focusColumn?.error?.(focusLine) : undefined;
+
   return (
     <section className="sheet" aria-label="Lines as a sheet">
+      {editable ? (
+        <div className="sheet-bar">
+          <button type="button" className="btn btn-quiet" aria-expanded={columnsOpen} onClick={() => setColumnsOpen((o) => !o)}>
+            Columns{doc.columns.length > 0 ? ` (${doc.columns.length})` : ""}
+          </button>
+        </div>
+      ) : null}
+      {editable && columnsOpen ? <ColumnsPanel documentId={documentId} doc={doc} onStatus={setStatus} /> : null}
       <div
         ref={(el) => {
           scrollRef.current = el;
@@ -266,7 +291,7 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
       >
         <div className="sheet-row sheet-header" role="row" aria-rowindex={1} style={{ gridTemplateColumns: template }}>
           {columns.map((c, col) => (
-            <div key={c.id} role="columnheader" aria-colindex={col + 1} className={`sheet-cell${c.align === "right" ? " num" : ""}`}>
+            <div key={c.id} role="columnheader" aria-colindex={col + 1} title={c.note} className={`sheet-cell${c.align === "right" ? " num" : ""}${c.note ? " is-computed-head" : ""}`}>
               {c.label}
             </div>
           ))}
@@ -287,6 +312,7 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
                   const active = sel.focus.row === v.index && sel.focus.col === col;
                   const selected = inRange(range, here);
                   const isEditing = editing?.lineId === line.id && editing.colId === c.id;
+                  const error = c.error?.(line);
                   return (
                     <div
                       key={c.id}
@@ -294,8 +320,10 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
                       role="gridcell"
                       aria-colindex={col + 1}
                       aria-selected={selected}
-                      aria-readonly={!editableCol(c) || undefined}
-                      className={`sheet-cell${c.align === "right" ? " num" : ""}${selected ? " is-selected" : ""}${active ? " is-active" : ""}${c.edit ? "" : " is-computed"}${isEditing ? " is-editing" : ""}`}
+                      aria-readonly={!editableCell(c, line) || undefined}
+                      aria-invalid={error ? true : undefined}
+                      title={error}
+                      className={`sheet-cell${c.align === "right" ? " num" : ""}${selected ? " is-selected" : ""}${active ? " is-active" : ""}${c.edit && !c.locked?.(line) ? "" : " is-computed"}${error ? " is-error" : ""}${isEditing ? " is-editing" : ""}`}
                       onMouseDown={(e) => {
                         if (isEditing) return;
                         e.preventDefault();
@@ -335,7 +363,7 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
       <p className="sheet-status" role="status" aria-live="polite">
         {status ||
           (focusLine
-            ? `Line ${sel.focus.row + 1} of ${lines.length} · ${columns[sel.focus.col]?.label ?? ""}${range.bottom > range.top || range.right > range.left ? ` · ${range.bottom - range.top + 1} × ${range.right - range.left + 1} selected` : ""}`
+            ? `Line ${sel.focus.row + 1} of ${lines.length} · ${focusColumn?.label ?? ""}${focusError ? ` · ${focusError}` : focusColumn?.note ? ` · ${focusColumn.note}` : ""}${range.bottom > range.top || range.right > range.left ? ` · ${range.bottom - range.top + 1} × ${range.right - range.left + 1} selected` : ""}`
             : "")}
       </p>
     </section>

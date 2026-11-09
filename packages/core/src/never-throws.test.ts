@@ -79,6 +79,7 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   parseFormula: v3.parseFormula,
   evaluate: v3.evaluate,
   computedCells: v3.computedCells,
+  convertCell: v3.convertCell,
   applyDrivenFields: v3.applyDrivenFields,
 };
 

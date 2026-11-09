@@ -702,7 +702,13 @@ export class Engine {
     });
     if (!made) return Promise.resolve({ ok: true });
     this.validate("documents", made.next);
-    const coalesce = edit.op === "set" ? `documents/${id}/${JSON.stringify(edit.path)}` : undefined;
+    // Typing coalesces: a field's keystrokes, or a column's name or formula, are one undo step.
+    const coalesce =
+      edit.op === "set"
+        ? `documents/${id}/${JSON.stringify(edit.path)}`
+        : edit.op === "editColumn" && (edit.changes.name !== undefined || edit.changes.formula !== undefined) && Object.keys(edit.changes).length === 1
+          ? `documents/${id}/column/${edit.columnId}/${Object.keys(edit.changes)[0]}`
+          : undefined;
     const label = EDIT_LABELS[edit.op];
     const kind = edit.op === "set" ? "setField" : edit.op;
     return this.commit(client, commandId, kind, [{ table: "documents", id, ...made, record: made.next }], {
@@ -1295,6 +1301,7 @@ const EDIT_LABELS: Record<DocumentEdit["op"], string> = {
   moveAnnex: "Move annex",
   toggleCitation: "Change citation",
   addColumn: "Add column",
+  editColumn: "Edit column",
   removeColumn: "Remove column",
 };
 

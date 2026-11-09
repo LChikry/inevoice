@@ -102,8 +102,9 @@ function boxRect(f: FieldBox, layout: Layout): Rect {
   return { left: left * layout.k, top: top * layout.k, width: textW * layout.k, height: Math.max(f.h, f.size * 1.2) * layout.k };
 }
 
-/** The label a screen reader hears for a field: what it is, from its id. */
-function describe(id: string): string {
+/** The label a screen reader hears for a field: what it is, from its id (a custom column's, from its name). */
+function describe(id: string, target?: FieldTarget): string {
+  if (target?.label) return target.label;
   const parts = id.split(".");
   const last = parts[parts.length - 1]!;
   const names: Record<string, string> = {
@@ -338,7 +339,7 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
             className={`pv-field${f.empty ? " pv-field-empty" : ""}`}
             role="button"
             tabIndex={editable ? 0 : -1}
-            aria-label={`${describe(f.id)}: ${spoken(fieldMap[f.id], f.empty, currency, language)}`}
+            aria-label={`${describe(f.id, fieldMap[f.id])}: ${spoken(fieldMap[f.id], f.empty, currency, language)}`}
             aria-disabled={!editable || undefined}
             style={{ left: r.left - 2, top: r.top - 1, width: r.width + 4, height: r.height + 2 }}
             onClick={() => open(f.id, occurrence)}
@@ -522,7 +523,7 @@ function FieldInput({
           type="date"
           className="pv-input pv-input-control"
           style={{ ...style, width: Math.max(rect.width, 150) }}
-          aria-label={describe(box.id)}
+          aria-label={describe(box.id, target)}
           autoFocus
           defaultValue={typeof target.value === "string" ? target.value : ""}
           onChange={(e) => {
@@ -703,7 +704,7 @@ function TextInputOver({
     style,
     value: text,
     spellCheck: target.type === "text" || target.type === "multiline",
-    "aria-label": describe(box.id),
+    "aria-label": describe(box.id, target),
     "aria-invalid": read(text) === undefined || undefined,
     onChange: (e: { target: { value: string } }) => {
       setText(e.target.value);

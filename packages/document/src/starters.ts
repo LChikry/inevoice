@@ -30,7 +30,7 @@ const MARGINS = { top: 48, right: 48, bottom: 56, left: 48 };
 
 const ITEMS: Block = {
   kind: "items",
-  columns: ["item", "qty", "unitPrice", "tax", "amount"],
+  columns: ["item", "qty", "unitPrice", "tax", "custom:*", "amount"],
   style: "lines",
   descriptions: true,
 };

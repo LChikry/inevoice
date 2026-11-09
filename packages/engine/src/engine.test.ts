@@ -230,6 +230,34 @@ describe("many cells at once (editLines)", () => {
   });
 });
 
+describe("computed columns (SV2)", () => {
+  it("keep a driven price in step with the cells it is computed from, in the same undo step", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    for (const column of [
+      { id: "hours", name: "Hours", type: "number" },
+      { id: "rate", name: "Rate", type: "money" },
+      { id: "fee", name: "Fee", type: "money", formula: "[Hours] * [Rate]", drives: "unitPrice" },
+    ]) {
+      await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: column as never } });
+    }
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "rate"], value: 6000 } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "hours"], value: "7.5" } });
+    expect(h.doc(draft).lines[0]!.unitPrice).toBe(45000);
+    // Typing the hours again later (past the coalescing window) is its own step.
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "hours"], value: "8" } });
+    expect(h.doc(draft).lines[0]!.unitPrice).toBe(48000);
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).lines[0]!.custom["hours"]).toBe("7.5");
+    expect(h.doc(draft).lines[0]!.unitPrice).toBe(45000);
+    // A computed column's cells are not stored: setting one is refused.
+    const r = await h.run({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "fee"], value: 1 } });
+    expect(r.ok).toBe(false);
+  });
+});
+
 describe("undo and redo", () => {
   it("undoes and redoes an edit, a line deletion and a client link", async () => {
     const h = await harness();

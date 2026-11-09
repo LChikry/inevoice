@@ -76,10 +76,14 @@ const TextStyleSchema = z.strictObject({
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 
-/** A column of the items table. `custom:<id>` is a custom column of the document (SV2). */
+/**
+ * A column of the items table. `custom:<id>` is one custom column of the
+ * document; `custom:*` is every custom column it prints, in order (SV2) —
+ * what a starter design, which cannot know a document's columns, lists.
+ */
 const ItemColumnSchema = z.union([
   z.enum(["item", "qty", "unit", "unitPrice", "tax", "amount"]),
-  z.string().regex(/^custom:[A-Za-z0-9_-]{1,64}$/),
+  z.string().regex(/^custom:([A-Za-z0-9_-]{1,64}|\*)$/),
 ]);
 
 /** The meta rows a header shows. */

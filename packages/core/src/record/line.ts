@@ -63,6 +63,19 @@ export interface ColumnDefinition {
   /** The header. May be empty while the column is being named. */
   name: string;
   type: ColumnType;
+  /**
+   * A computed column (task SV2): its cells are this formula's value on each
+   * line (`[Hours] * [Rate]`), never stored. Not for text or date columns.
+   */
+  formula?: string;
+  /**
+   * The line field this column's value is written into, so it drives the
+   * line's amount ("Hours × Rate" sets the quantity). Only with a formula;
+   * one column per field.
+   */
+  drives?: "quantity" | "unitPrice";
+  /** Kept off the page (a working column, such as a rate): shown in the Sheet view only. */
+  hidden?: true;
 }
 
 export type CellValue = string | number;
@@ -148,11 +161,23 @@ export const LineSchema = z.strictObject({
   custom: CustomCellsSchema,
 });
 
-export const ColumnDefinitionSchema = z.strictObject({
-  id: IdSchema,
-  name: z.string(),
-  type: z.enum(COLUMN_TYPES),
-});
+export const ColumnDefinitionSchema = z
+  .strictObject({
+    id: IdSchema,
+    name: z.string(),
+    type: z.enum(COLUMN_TYPES),
+    formula: z.string().min(1).max(500).exactOptional(),
+    drives: z.enum(["quantity", "unitPrice"]).exactOptional(),
+    hidden: z.literal(true).exactOptional(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.formula !== undefined && (c.type === "text" || c.type === "date")) {
+      ctx.addIssue({ code: "custom", path: ["formula"], message: "A text or date column cannot be computed" });
+    }
+    if (c.drives !== undefined && c.formula === undefined) {
+      ctx.addIssue({ code: "custom", path: ["drives"], message: "Only a computed column can drive a line's field" });
+    }
+  });
 
 export const DiscountSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("percent"), rate: PercentSchema }),

@@ -10,6 +10,7 @@ import {
   MAX_DRIFT_MS,
   PaymentSchema,
   amountBoundProblem,
+  applyDrivenFields,
   planIssue,
   receiveHlc,
   sellerSnapshot,
@@ -693,7 +694,12 @@ export class Engine {
     if (base.deletedAt !== undefined) throw refuse("notFound", "That draft was deleted");
     const business = this.records.businesses.get(base.businessId);
     const ctx = { newId: this.newId, clients: this.records.clients, business };
-    const made = this.produce("documents", base, (draft) => applyDocumentEdit(draft as Draft<DraftDocument>, edit, ctx));
+    const made = this.produce("documents", base, (draft) => {
+      applyDocumentEdit(draft as Draft<DraftDocument>, edit, ctx);
+      // Columns that drive a line's quantity or price follow every edit, in
+      // the same change (one undo step): typing Hours moves the amount.
+      applyDrivenFields(draft as Draft<DraftDocument>);
+    });
     if (!made) return Promise.resolve({ ok: true });
     this.validate("documents", made.next);
     const coalesce = edit.op === "set" ? `documents/${id}/${JSON.stringify(edit.path)}` : undefined;

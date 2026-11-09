@@ -235,6 +235,12 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
   reportDuplicates(ctx, ["lines"], doc.lines, (l) => l.id, dup("line"));
   reportDuplicates(ctx, ["columns"], doc.columns, (c) => c.id, dup("column"));
   reportDuplicates(ctx, ["annexes"], doc.annexes, (a) => a.id, dup("annex"));
+  for (const field of ["quantity", "unitPrice"] as const) {
+    const driving = doc.columns.filter((c) => c.drives === field);
+    if (driving.length > 1) {
+      ctx.addIssue({ code: "custom", path: ["columns"], message: `Two columns drive the ${field}: ${driving.map((c) => c.name).join(", ")}` });
+    }
+  }
 
   const attached = new Set(doc.annexes.map((a) => a.id));
   const columns = new Map(doc.columns.map((c) => [c.id, c]));
@@ -257,7 +263,9 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
       const message =
         column === undefined
           ? `No column with id ${columnId}`
-          : cellValueProblem(column.type, value);
+          : column.formula !== undefined
+            ? "A computed column's cells are not stored"
+            : cellValueProblem(column.type, value);
       if (message !== undefined) {
         ctx.addIssue({ code: "custom", path: ["lines", i, "custom", columnId], message });
       }

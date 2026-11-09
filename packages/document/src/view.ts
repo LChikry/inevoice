@@ -1,6 +1,7 @@
 import {
   TAX_ID_SCHEMES,
   annexLetter,
+  computedCells,
   countryName,
   formatAmount,
   formatDate,
@@ -10,6 +11,8 @@ import {
   showsTax,
   termsLabel,
   unitLabel,
+  type CellValue,
+  type ColumnType,
   type CurrencyCode,
   type Document,
   type DocumentTotals,
@@ -116,6 +119,8 @@ export interface PageData {
   showTax: boolean;
   /** Column headings and alignment, by column key. */
   columns: Record<string, { label: string; align: "left" | "right" }>;
+  /** The custom columns printed, in order (what `custom:*` stands for in a design). */
+  customColumns: string[];
   lines: LineView[];
   /** Rows in order. `strong`: the amount to pay (or credited), set large under a rule; `muted`: paid. */
   totals: Array<{ label: string; amount: string; field?: Field; strong?: true; muted?: true }>;
@@ -280,6 +285,7 @@ export function recordView(
   for (const c of document.columns) {
     columns[`custom:${c.id}`] = { label: c.name, align: c.type === "text" || c.type === "date" ? "left" : "right" };
   }
+  const customColumns = document.columns.filter((c) => !c.hidden).map((c) => `custom:${c.id}`);
 
   const letters = new Map(document.annexes.map((a, i) => [a.id, annexLetter(i)]));
   const lines: LineView[] = document.lines.map((line: Line, i) => {
@@ -295,22 +301,17 @@ export function recordView(
       tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "tax", line.tax),
       amount: { text: formatMoney(totals.lines[i]?.amount ?? 0, currency) },
     };
+    const computed = computedCells(document, line);
     for (const c of document.columns) {
+      const result = c.formula !== undefined ? computed.get(c.id) : undefined;
+      if (c.formula !== undefined) {
+        // Computed: printed, never edited on the page. An error shows only while editing.
+        const v = result?.ok ? result.value : undefined;
+        cells[`custom:${c.id}`] = { text: v === undefined ? (edit && result && !result.ok ? result.error.error : "") : cellText(c.type, v, currency, lang) };
+        continue;
+      }
       const v = line.custom[c.id];
-      const text =
-        v === undefined
-          ? ""
-          : c.type === "money" && typeof v === "number"
-            ? formatAmount(v, currency)
-            : c.type === "date" && typeof v === "string"
-              ? formatDate(v, lang)
-              : c.type === "duration" && typeof v === "number"
-                ? `${Math.floor(v / 3600)}:${String(Math.floor((v % 3600) / 60)).padStart(2, "0")}`
-                : c.type === "percent" && typeof v === "string"
-                  ? `${formatDecimal(v)}%`
-                  : c.type === "number" && typeof v === "string"
-                    ? formatDecimal(v)
-                    : String(v);
+      const text = v === undefined ? "" : cellText(c.type, v, currency, lang);
       const key = `custom:${c.id}`;
       const id = `lines.${line.id}.custom.${c.id}`;
       cells[key] =
@@ -396,6 +397,7 @@ export function recordView(
     buyer: party("buyer", document.buyer, labels.billTo),
     showTax,
     columns,
+    customColumns,
     lines,
     totals: rows,
     bank,
@@ -407,4 +409,19 @@ export function recordView(
     paper: document.paperSize === "letter" ? "us-letter" : "a4",
   };
   return { data, fields };
+}
+
+/** A custom cell as the page prints it. */
+function cellText(type: ColumnType, v: CellValue, currency: CurrencyCode, lang: Language): string {
+  return type === "money" && typeof v === "number"
+    ? formatAmount(v, currency)
+    : type === "date" && typeof v === "string"
+      ? formatDate(v, lang)
+      : type === "duration" && typeof v === "number"
+        ? `${Math.floor(v / 3600)}:${String(Math.floor((v % 3600) / 60)).padStart(2, "0")}`
+        : type === "percent" && typeof v === "string"
+          ? `${formatDecimal(v)}%`
+          : type === "number" && typeof v === "string"
+            ? formatDecimal(v)
+            : String(v);
 }

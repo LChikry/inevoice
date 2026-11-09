@@ -40,3 +40,5 @@ export * from "./issuing/issue";
 export * from "./issuing/creditNote";
 export * from "./issuing/report";
 export * from "./format/format";
+export { evaluate, parseFormula, MAX_FORMULA, type Formula, type FormulaError, type FormulaResult, type Lookup, type Rational } from "./formula/formula";
+export { applyDrivenFields, computedCells, type ComputedCell } from "./formula/columns";

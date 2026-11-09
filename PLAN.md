@@ -98,7 +98,8 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** close PV1–PV3 (above) → SV2–SV4 → DS1–DS4 → DT1–DT5 →
+**Next, in order:** finish SV2 (its log entry lists what is left) →
+close PV1–PV3 (above) → SV3–SV4 → DS1–DS4 → DT1–DT5 →
 A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
 
 **Shapes worth knowing before touching them:** the engine
@@ -139,7 +140,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | done (spikes/typst kept: **Owner**) |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
-| SV2 | Typed custom columns and formulas | SV1 | todo |
+| SV2 | Typed custom columns and formulas | SV1 | in progress (core, engine, page done; Sheet UI open) |
 | SV3 | The register: every invoice as a grid | SV1, M2 | todo |
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
 | **Phase 5 — design** | | | |
@@ -1270,6 +1271,28 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-09 — SV2, first half (not closed).** Core: `formula/formula.ts`
+  (exact rationals, `+ - * /`, comparisons, `ROUND MIN MAX IF`,
+  `quantity`/`price`/`amount`, `[Column name]`; errors as values
+  `#SYNTAX! #REF! #DIV/0! #VALUE! #CYCLE!`; rounding only when stored,
+  half away from zero; property tests: never throws, exact arithmetic) and
+  `formula/columns.ts` (`computedCells`, `applyDrivenFields`). The model:
+  a column may have `formula`, `drives` ("quantity" | "unitPrice", one
+  column each) and `hidden` (kept off the page); a computed column's cells
+  are never stored. The engine applies driven fields in every document
+  edit, same change and undo step (tested). The page: `custom:*` in a
+  design is every printed custom column; starter designs put it before
+  Amount; computed cells print their value (their error code in edit
+  mode). Gate green (39 files, 537 tests).
+  *Left for SV2:* the Sheet view must show computed cells read-only (value
+  or error, `computedCells`) and offer a "Columns" control — add, rename,
+  type, formula, drives, "Not on the page", remove (commands: `addColumn`,
+  `set ["columns", {id}, key]`, `removeColumn`); live check in the UI
+  ("Hours × Rate" driving the price, an error in a cell, the column on the
+  page, screenshots); review; docs (CONTEXT terms *formula*, *computed
+  column*; README invariant: computed cells are never stored, driven
+  fields follow every edit).
 
 - **2026-11-07 — SV1, the Sheet view's grid.** `packages/ui/src/sheet/`:
   `grid.ts` (selection and the spreadsheet keyboard — arrows, Shift to

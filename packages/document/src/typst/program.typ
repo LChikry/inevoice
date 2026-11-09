@@ -227,7 +227,9 @@
 }) }
 
 #let items-block(b, lines, colinfo, show-tax) = {
-  let keys = b.columns.filter(k => k in colinfo and (k != "tax" or show-tax))
+  // `custom:*` stands for every custom column the document prints, in order.
+  let keys = b.columns.map(k => if k == "custom:*" { data.customColumns } else { (k,) }).flatten()
+  let keys = keys.filter(k => k in colinfo and (k != "tax" or show-tax))
   let style = b.style
   let header-fill = if style == "boxed" { color-of("fill") } else { none }
   let aligns = keys.map(k => if colinfo.at(k).align == "right" { right } else { left })

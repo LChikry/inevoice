@@ -213,7 +213,13 @@ describe("what no field can check on its own", () => {
     const col = { id: "hours", name: "Hours", type: "duration" } as const;
     expect(issues(DocumentSchema, draftInvoice({ columns: [col, col] }))).toEqual([
       expect.stringMatching(/^columns.1: .*hours/),
+      expect.stringMatching(/^columns.1: Two columns are called “hours”/),
     ]);
+    // Formulas name columns: two may not answer to one name, whatever its case; unnamed ones may.
+    expect(issues(DocumentSchema, draftInvoice({ columns: [col, { ...col, id: "h2", name: " hours " }] }))).toEqual([
+      expect.stringMatching(/^columns.1: Two columns are called “hours”/),
+    ]);
+    expect(issues(DocumentSchema, draftInvoice({ columns: [{ ...col, name: "" }, { ...col, id: "h2", name: "" }] }))).toEqual([]);
     const annex = { id: "a1", assetHash: SURVEY, title: "Survey" };
     expect(check(draftInvoice({ annexes: [annex, { ...annex, assetHash: PLAN }] }))).toEqual([
       expect.stringMatching(/^annexes.1: .*a1/),

@@ -51,7 +51,8 @@ packages/core        the data model and domain functions: record/ (business,
                      client, document, lines, payments, totals, EN 16931 map),
                      design/, assets/ (hashes), issued/, operations/ (op log
                      shape, hybrid logical clock), issuing/ (series, issue
-                     checks, credit notes), format/ (money, dates, labels)
+                     checks, credit notes), format/ (money, dates, labels),
+                     formula/ (the formula language, computed columns)
 packages/storage     the storage port: port.ts, rules.ts (every rule, once),
                      memory and IndexedDB adapters, one contract suite
 packages/engine      the engine: commands, op log, undo, subscriptions,
@@ -66,7 +67,8 @@ packages/pdf         PDF files from Typst pages: annexes stamped and merged,
                      the PDF as sent, cut back into parts (pdf-lib)
 packages/ui          the views (React), talking only to the engine: app/
                      (shell, Home, clients, business, backup), page/ (the Page
-                     view: canvas, in-place editor, line tools, annexes, issue)
+                     view: canvas, in-place editor, line tools, annexes, issue),
+                     sheet/ (the Sheet view: grid, keyboard, Columns panel)
 apps/web             the application: Root, the engine and render workers,
                      names, the dev seed
 spikes/typst         rendering-engine spike (not built; see its README)
@@ -249,6 +251,17 @@ the part they protect — when a task removes one, it removes it here too.
     is re-applied after every render; never remove or reorder page groups
     to window them (decision 23). typst.ts's text-selection layer (the
     `foreignObject`s in `.pv-stage`) is not drawn.
+43. **A computed cell is never stored, and driven fields follow every
+    edit.** The schema refuses a stored cell for a column with a formula;
+    `computedCells` (core) is the one way to read one — the sheet, the page
+    and the drive all call it, so a blank-or-0 rule lives in one place.
+    `Engine.editDocument` runs `applyDrivenFields` after **every** document
+    edit, inside the same recipe, so a driven quantity or price is one
+    change and one undo step with whatever moved it; a new path that
+    writes a document's lines outside `editDocument` (an import, sync) must
+    run it too, or the stored field drifts from its column. A change to a
+    column that touches its cells (a type, a formula) is one `editColumn`,
+    never a `set` on the column followed by cell edits.
 
 ### The database's name
 

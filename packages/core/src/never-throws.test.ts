@@ -80,6 +80,7 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   evaluate: v3.evaluate,
   computedCells: v3.computedCells,
   convertCell: v3.convertCell,
+  columnProblems: v3.columnProblems,
   applyDrivenFields: v3.applyDrivenFields,
 };
 

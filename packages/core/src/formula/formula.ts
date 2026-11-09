@@ -119,7 +119,9 @@ export function toSeconds(hours: Rational): number {
 
 type Token = { t: "num"; v: string } | { t: "name"; v: string } | { t: "ref"; v: string } | { t: "op"; v: string };
 
-function tokenize(src: string): Token[] | string {
+function tokenize(source: string): Token[] | string {
+  // As people write them: × and ÷, and the minus sign U+2212 the app prints.
+  const src = source.replace(/\u00d7/g, "*").replace(/\u00f7/g, "/").replace(/\u2212/g, "-");
   const out: Token[] = [];
   let i = 0;
   while (i < src.length) {

@@ -8,7 +8,7 @@ import { codec } from "../page/codec";
 
 const TYPE_LABELS: Record<ColumnType, string> = {
   number: "Number",
-  money: "Amount",
+  money: "Money",
   percent: "Percentage",
   text: "Text",
   date: "Date",
@@ -28,15 +28,21 @@ type Changes = Extract<DocumentEdit, { op: "editColumn" }>["changes"];
 export function ColumnsPanel({ documentId, doc, onStatus }: { documentId: string; doc: Pick<Document, "columns" | "lines" | "currency">; onStatus: (text: string) => void }) {
   const run = useCommand();
   const [focusNew, setFocusNew] = useState<string | undefined>();
+  const addRef = useRef<HTMLButtonElement>(null);
+  // Names given by "Add column" and not yet seen back: two quick clicks never pick the same one.
+  const pendingNames = useRef(new Set<string>());
   const send = (edit: DocumentEdit) => run({ type: "editDocument", id: documentId, edit });
   const change = (column: ColumnDefinition, changes: Changes) => send({ op: "editColumn", columnId: column.id, changes });
 
   const add = () => {
     const id = crypto.randomUUID();
-    const taken = new Set(doc.columns.map((c) => c.name.trim().toLowerCase()));
+    const taken = new Set([...doc.columns.map((c) => c.name.trim().toLowerCase()), ...pendingNames.current]);
     let n = doc.columns.length + 1;
     while (taken.has(`column ${n}`)) n++;
-    void send({ op: "addColumn", column: { id, name: `Column ${n}`, type: "number" } }).then((r) => {
+    const name = `Column ${n}`;
+    pendingNames.current.add(name.toLowerCase());
+    void send({ op: "addColumn", column: { id, name, type: "number" } }).then((r) => {
+      pendingNames.current.delete(name.toLowerCase());
       if (r.ok) setFocusNew(id);
     });
   };
@@ -44,8 +50,9 @@ export function ColumnsPanel({ documentId, doc, onStatus }: { documentId: string
   return (
     <section className="columns-panel" aria-label="Columns">
       <p className="columns-help">
-        A formula uses other columns by name in brackets, and <code>quantity</code>, <code>price</code>, <code>amount</code>, with
-        {" "}<code>+ − * /</code>, <code>ROUND</code>, <code>MIN</code>, <code>MAX</code>, <code>IF</code>. Example: <code>[Hours] * [Rate]</code>.
+        A formula uses other columns by name in brackets, and the line&rsquo;s <code>quantity</code>, <code>price</code>, <code>amount</code>, with{" "}
+        <code>+ - * /</code>, <code>ROUND</code>, <code>MIN</code>, <code>MAX</code>, <code>IF</code>. A percentage counts as a fraction (20% is 0.2).
+        Example: <code>[Hours] * [Rate]</code>.
       </p>
       {doc.columns.length === 0 ? <p className="columns-empty">No columns of your own yet — hours, a rate, a reference, a date.</p> : null}
       <ul className="columns-list">
@@ -56,15 +63,17 @@ export function ColumnsPanel({ documentId, doc, onStatus }: { documentId: string
             doc={doc}
             autoFocus={focusNew === c.id}
             onChange={(changes) => void change(c, changes)}
-            onRemove={() =>
+            onRemove={() => {
+              // The row and its button go: focus moves to "Add column", never to nothing.
+              addRef.current?.focus();
               void send({ op: "removeColumn", columnId: c.id }).then((r) => {
                 if (r.ok) onStatus(`Removed the column “${c.name || "Untitled"}”. Ctrl/Cmd+Z brings it back with its cells.`);
-              })
-            }
+              });
+            }}
           />
         ))}
       </ul>
-      <button type="button" className="btn" onClick={add}>
+      <button ref={addRef} type="button" className="btn" onClick={add}>
         Add column
       </button>
     </section>
@@ -89,6 +98,9 @@ function ColumnRow({
     if (autoFocus) nameRef.current?.select();
   }, [autoFocus]);
   const id = `col-${c.id}`;
+  const [nameClash, setNameClash] = useState<string | undefined>();
+  const [nameKey, setNameKey] = useState(0);
+  const otherNames = new Set(doc.columns.filter((o) => o.id !== c.id).map((o) => o.name.trim().toLowerCase()));
   const computable = c.type !== "text" && c.type !== "date";
   const hint = formulaHint(c, doc);
   return (
@@ -97,7 +109,26 @@ function ColumnRow({
         <legend className="visually-hidden">{c.name || "Untitled column"}</legend>
         <label className="columns-field columns-name">
           <span>Name</span>
-          <TextInput ref={nameRef} value={c.name} onValue={(name) => onChange({ name })} placeholder="Untitled" />
+          <TextInput
+            key={nameKey}
+            ref={nameRef}
+            value={c.name}
+            maxLength={200}
+            onValue={(name) => {
+              const clash = otherNames.has(name.trim().toLowerCase()) && name.trim() !== "";
+              setNameClash(clash ? name.trim() : undefined);
+              // Formulas name columns, so a name another column has is not sent (the document would refuse it).
+              if (!clash) onChange({ name });
+            }}
+            onBlur={() => {
+              // Leaving a refused name: the field shows the stored one again.
+              if (nameClash) setNameKey((k) => k + 1);
+              setNameClash(undefined);
+            }}
+            placeholder="Untitled"
+            aria-invalid={nameClash ? true : undefined}
+            aria-describedby={nameClash ? `${id}-name` : undefined}
+          />
         </label>
         <label className="columns-field">
           <span>Type</span>
@@ -119,6 +150,7 @@ function ColumnRow({
             placeholder={computable ? "None: typed in each cell" : "Text and dates are typed"}
             aria-describedby={hint ? `${id}-hint` : undefined}
             aria-invalid={hint?.error || undefined}
+            maxLength={500}
             spellCheck={false}
             autoComplete="off"
           />
@@ -143,11 +175,14 @@ function ColumnRow({
         <button type="button" className="btn btn-quiet columns-remove" onClick={onRemove} aria-label={`Remove the column “${c.name || "Untitled"}”`}>
           Remove
         </button>
-        {hint ? (
-          <p id={`${id}-hint`} className={`columns-hint${hint.error ? " is-error" : ""}`}>
-            {hint.text}
+        {nameClash ? (
+          <p id={`${id}-name`} className="columns-hint is-error" role="alert">
+            Another column is called “{nameClash}”: formulas name columns, so this name is not kept. Choose another.
           </p>
         ) : null}
+        <p id={`${id}-hint`} className={`columns-hint${hint?.error ? " is-error" : ""}`} aria-live="polite" hidden={!hint}>
+          {hint?.text}
+        </p>
       </fieldset>
     </li>
   );

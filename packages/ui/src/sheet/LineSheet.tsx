@@ -3,6 +3,7 @@ import type { Command, DocumentView } from "@inevoice/engine";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useCommand } from "../engine";
+import { ErrorBoundary } from "../errors";
 import { ColumnsPanel } from "./ColumnsPanel";
 import { sheetColumns, type SheetColumn } from "./columns";
 import { afterCommit, clampSelection, inRange, intentOf, rangeOf, type Key, type Range, type Selection } from "./grid";
@@ -104,7 +105,13 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
     const lockedBy = line && column?.edit ? column.locked?.(line) : undefined;
     if (line && editable && column && ((!column.edit && column.note) || lockedBy)) {
       // Typing into a computed cell: say why nothing happens, and where to change it.
-      setStatus(`${lockedBy ?? column.note} on this line. It cannot be typed in — change ${lockedBy ? "that column's cells or formula" : "its formula"} in Columns.`);
+      setStatus(
+        lockedBy
+          ? `${lockedBy} on this line: change the cells it is computed from, or its formula in Columns.`
+          : column.id === "amount"
+            ? "The amount is computed: quantity × unit price."
+            : `${column.note}. Change its formula in Columns.`,
+      );
       return;
     }
     if (!line || !editableCell(column, line)) return;
@@ -133,9 +140,10 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
     const list = cells.flatMap(({ row, col, value }) => {
       const column = columns[col];
       const lineId = ids[row];
+      // A cell a formula sets is sent too: the engine sets driven fields after
+      // the whole change, so it is overwritten where the formula still has a
+      // value and kept where the same paste emptied the formula's inputs.
       if (!column?.edit || !lineId) return [];
-      const line = lines[row];
-      if (line && column.locked?.(line)) return []; // a formula sets it on this line
       const v = stored(column, value);
       return [{ lineId, path: column.edit.path, ...(v === undefined ? {} : { value: v as never }) }];
     });
@@ -146,12 +154,17 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
 
   const clear = (r: Range) => {
     const cells = [];
+    let locked = 0;
     for (let row = r.top; row <= r.bottom; row++) {
       for (let col = r.left; col <= r.right; col++) {
         const c = columns[col];
-        if (editableCol(c)) cells.push({ row, col, value: c!.edit!.cleared });
+        const line = lines[row];
+        if (!editableCol(c)) continue;
+        if (line && c!.locked?.(line)) locked++;
+        else cells.push({ row, col, value: c!.edit!.cleared });
       }
     }
+    if (locked > 0) setStatus(`${locked} cell${locked === 1 ? " is" : "s are"} set by a formula and kept ${locked === 1 ? "its" : "their"} value.`);
     void editMany(cells);
   };
 
@@ -269,7 +282,11 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
           </button>
         </div>
       ) : null}
-      {editable && columnsOpen ? <ColumnsPanel documentId={documentId} doc={doc} onStatus={setStatus} /> : null}
+      {editable && columnsOpen ? (
+        <ErrorBoundary region="the columns" id="columns">
+          <ColumnsPanel documentId={documentId} doc={doc} onStatus={setStatus} />
+        </ErrorBoundary>
+      ) : null}
       <div
         ref={(el) => {
           scrollRef.current = el;

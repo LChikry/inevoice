@@ -58,7 +58,8 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
   const quantity = field("quantity");
   const money = field("money");
   const percent = field("percent");
-  // Computed cells, once per line object (lines are immutable: a new edit is a new object).
+  // Computed cells, once per line object for as long as these columns last
+  // (one document value: `sheetColumns` is made again when the document changes).
   const computed = new WeakMap<Line, Map<string, ComputedCell>>();
   const cellsOf = (l: Line) => {
     let m = computed.get(l);

@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-07)
+## Hand-off — where the work stands (2026-11-09)
 
 Read this first if you are picking the plan up. Agents have run M2 → Q2 at
 the owner's request ("implement the plan; commit, review and verify live
@@ -62,7 +62,7 @@ root URL (V1).
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see its log;
 the renderer is no longer windowed, decision 23), P3 on the web (desktop
-PDF/A waits for DT1/DT2), V1, Q3, Q2.
+PDF/A waits for DT1/DT2), V1, Q3, Q2, SV2.
 
 **Built, functionally verified, not closed — PV1, PV2, PV3**
 (`packages/ui/src/page/`, `packages/ui/src/app/`; in `pnpm dev`,
@@ -98,9 +98,10 @@ measured there is meaningless and rAF-based code (the bench) stalls. Use
 `mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
 performance checks.
 
-**Next, in order:** finish SV2 (its log entry lists what is left) →
-close PV1–PV3 (above) → SV3–SV4 → DS1–DS4 → DT1–DT5 →
-A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
+**Next, in order:** close PV1–PV3 (above) → SV3–SV4 → DS1–DS4 →
+DT1–DT5 → A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
+SV1 stays "in progress" for its open measurements (60 fps, throttled
+run, VoiceOver); SV2's leftovers are in its 2026-11-09 log entry.
 
 **Shapes worth knowing before touching them:** the engine
 (`packages/engine/src/engine.ts`: commands applied in memory synchronously,
@@ -140,7 +141,7 @@ then committed; `idle()` before a hand-over); the record view's field map
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | done (spikes/typst kept: **Owner**) |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
-| SV2 | Typed custom columns and formulas | SV1 | in progress (core, engine, page done; Sheet UI open) |
+| SV2 | Typed custom columns and formulas | SV1 | done |
 | SV3 | The register: every invoice as a grid | SV1, M2 | todo |
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
 | **Phase 5 — design** | | | |
@@ -1272,7 +1273,76 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
-- **2026-11-09 — SV2, first half (not closed).** Core: `formula/formula.ts`
+- **2026-11-09 — SV2 closed: the Sheet view's Columns panel.**
+  *Built:* `sheet/ColumnsPanel.tsx` — "Columns" above the grid: add (named
+  "Column N", never twice), name, type, formula (with a live hint: the
+  value on line 1, or the error and why), "Sets" (nothing / quantity /
+  unit price), "On the page", remove (no confirmation: undo brings the
+  column back with its cells; focus goes to "Add column"). Every control
+  is a command as it changes; names and formulas coalesce keystroke by
+  keystroke into one undo step. The engine gains `editColumn` (one change
+  and undo step for a column and its cells: a column that becomes computed
+  loses its typed cells, a new type keeps each cell whose meaning survives
+  — core's `convertCell`; "Sets" takes the field from any other column
+  and is refused for a column without a formula). The grid shows computed
+  cells read-only, their value or error (the detail on hover and in the
+  status line); typing there says why nothing happens. The page prints a
+  driven field instead of editing it, and names custom fields by their
+  column for screen readers (they were read out by the column's id).
+  *Decisions taken on the way, from the live check:* (1) a computed cell is
+  **blank, not 0,** on a line where none of the typed cells its formula
+  reads is filled, and then drives nothing — choosing "Sets: Unit price"
+  had set all 26 prices of LS-001 to 0.00; fixed-price lines now keep
+  theirs beside hourly ones. (2) A driven field is locked **per line**,
+  only where the driving column has a value, so those fixed prices stay
+  editable. (3) A column of the same name wins over `quantity`, `price`,
+  `amount`; a percentage counts as a fraction (20 % is 0.2, as in a
+  spreadsheet); `×`, `÷` and `−` are read as `*`, `/`, `-`. (4) Column names
+  are unique (case and spaces aside) in the schema: formulas name columns;
+  the panel says so instead of sending a clashing name. (5) **Issuing
+  refuses** a document where a driving column is in error on a line (its
+  field kept an older value) or a printed computed column is (it would
+  print blank) — `columnProblems`; a driving value its field cannot hold
+  (a negative quantity) is an error in the cell, not a valid-looking value.
+  (6) A column kept off the page is not offered to the design at all, so
+  `custom:<id>` cannot print it either.
+  *Verified live* (dev build, browser pane, LS-001 seeded): through the
+  panel, Hours (number), Rate (money, off the page), "Hours × Rate"
+  (`[Hours] * [Rate]`, sets the unit price); keys typed in the grid,
+  7.5 h × 600.00 → price 4,500.00 and amount MAD 4,500.00 on line 1, line
+  2 keeping 465.00 and editable, line 1's price refusing typing with a
+  message; Hours on line 2 driving its price, Cmd+Z from the sheet
+  restoring 465.00; the formula edited to `[Hours] * [Rat` (#SYNTAX! in
+  cell and hint) then `[Rat]` (#REF!), the price kept, one Undo restoring
+  the formula; Remove Rate → #REF! in the dependent cell and a status
+  offering undo, Undo bringing Rate back with 600.00; the page printing
+  Hours and "Hours × Rate" (Rate kept off) — screenshots; a duplicate
+  name refused inline and the field restored on leaving it; Issue… with
+  the formula broken listing "Line 1: the column “Hours × Rate” cannot set
+  the unit price (#REF! …)" with Issue disabled; no console errors.
+  *Measured* (Node on the Apple Silicon Mac, not the browser): 1,000 lines,
+  4 formula columns — `applyDrivenFields` 3.7 ms per edit, `computedCells`
+  over every line 5.0 ms (17.2 and 16.5 ms before formulas were parsed once
+  per set of columns). Gate green (39 files, 551 tests); first screen
+  162.9 kB gzip, the sheet's chunk 16.5 kB.
+  *Review* (an Opus agent of this session, not independent of the
+  session): found the driving failures thrown away (now errors in cells
+  and an issue refusal), the builtin-name shadowing, percent as points,
+  duplicate names, "Sets" moved before being checked, focus lost on
+  Remove, wrong messages, `−`/`×` refused, `convertCell` not reading as
+  the app does, hidden columns printable by id, no input limits, no
+  boundary around the panel, the hint not announced, and the per-line
+  parsing cost — all fixed. *Left:* renaming a column breaks formulas
+  that name it (keystroke by keystroke — references by id, or rewriting
+  them on rename, would fix it; until then the cell shows #REF! and
+  issuing refuses); a computed column made typed again does not keep its
+  values; after Tab out of a grid editor, focus returns to the grid one
+  frame later, and keys within that frame are lost (seen with synthetic
+  keys only — for A3); the panel is cramped when the sheet is narrow, and
+  the page's item column narrows as custom columns are added (DS2); the
+  type label "Money" and the panel's wording await the impeccable critique.
+
+- **2026-11-09 — SV2, first half.** Core: `formula/formula.ts`
   (exact rationals, `+ - * /`, comparisons, `ROUND MIN MAX IF`,
   `quantity`/`price`/`amount`, `[Column name]`; errors as values
   `#SYNTAX! #REF! #DIV/0! #VALUE! #CYCLE!`; rounding only when stored,

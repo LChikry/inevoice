@@ -1,7 +1,6 @@
 import {
   buyerSnapshot,
   convertCell,
-  currencyExponent,
   type ColumnDefinition,
   type CurrencyCode,
   type Business,
@@ -270,6 +269,10 @@ export function applyDocumentEdit(doc: Draft<DraftDocument>, edit: DocumentEdit,
       }
       // Text and dates are never computed; only a computed column drives.
       if (column.type === "text" || column.type === "date") delete column.formula;
+      if (drives) {
+        // Checked before any other column gives the field up.
+        if (column.formula === undefined) throw new EditError("Only a column with a formula can set a line's quantity or price");
+      }
       if (drives !== undefined) {
         if (drives === null) delete column.drives;
         else {
@@ -282,11 +285,10 @@ export function applyDocumentEdit(doc: Draft<DraftDocument>, edit: DocumentEdit,
       // The cells follow: a computed column stores none; a new type keeps what still means the same.
       const computed = column.formula !== undefined;
       if (computed || wasComputed || column.type !== fromType) {
-        const exponent = currencyExponent(doc.currency as CurrencyCode) ?? 2;
         for (const line of doc.lines) {
           const cell = line.custom[column.id];
           if (cell === undefined) continue;
-          const kept = computed ? undefined : convertCell(cell, fromType, column.type, exponent);
+          const kept = computed ? undefined : convertCell(cell, fromType, column.type, doc.currency as CurrencyCode);
           if (kept === undefined) delete line.custom[column.id];
           else line.custom[column.id] = kept;
         }

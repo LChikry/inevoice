@@ -313,6 +313,24 @@ describe("editing a column (SV2)", () => {
     expect(b.drives).toBeUndefined();
     expect((await col(h, draft, "b", { formula: "  " })).ok).toBe(true); // blank: no formula
     expect((await col(h, draft, "nope", { name: "x" })).ok).toBe(false);
+    // A column without a formula cannot take a field — and no other column loses it.
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "c", name: "C", type: "number", formula: "4", drives: "unitPrice" } } });
+    expect((await col(h, draft, "b", { drives: "unitPrice" })).ok).toBe(false);
+    expect(h.doc(draft).columns.find((c) => c.id === "c")?.drives).toBe("unitPrice");
+    // Two columns may not share a name: formulas name them.
+    expect((await col(h, draft, "b", { name: " c" })).ok).toBe(false);
+  });
+
+  it("refuse to issue a document whose driving formula is in error", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const line = h.doc(draft).lines[0]!.id;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "hours", name: "Hours", type: "number" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "addColumn", column: { id: "fee", name: "Fee", type: "money", formula: "[Hours] * [Rate]", drives: "unitPrice" } } });
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["lines", { id: line }, "custom", "hours"], value: "2" } });
+    const r = await h.run({ type: "issue", id: draft, acceptWarnings: true });
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toMatch(/Line 1: the column “Fee” cannot set the unit price \(#REF!/);
   });
 });
 

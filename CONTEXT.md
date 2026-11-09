@@ -81,6 +81,33 @@ that require it, never in a draft.
 
 **Custom column** — a typed column defined on the document (number, money,
 percent, text, date, duration); each line's cell for it must hold that type.
+A column may be kept off the page ("On the page" unticked, `hidden`): a
+working column, such as a rate, shown in the Sheet view only. Changing a
+column's type keeps each cell whose meaning survives (45.50 → the number
+45.5, 1.5 → the duration 1:30, text that reads as the new type) and drops
+the rest, in one undoable step.
+
+**Formula** — a small expression on a custom column, computed on each line:
+`+ - * /`, comparisons, `ROUND MIN MAX IF`, the line's `quantity`, `price`
+(unit price) and `amount`, and other columns by name in brackets
+(`[Hours] * [Rate]`). Exact arithmetic; money is read in currency units and
+a duration in hours; rounding happens only when the result is kept, half
+away from zero. A formula that cannot be computed gives an error value in
+the cell — `#SYNTAX!`, `#REF!` (no such column), `#DIV/0!`, `#VALUE!`
+(text or a date where a number is needed), `#CYCLE!` — never an exception.
+
+**Computed column** — a custom column with a formula. Its cells are never
+stored and never typed in; they are computed wherever they are shown. On a
+line where none of the typed cells its formula reads is filled in, its cell
+is blank (not 0). Text and date columns are never computed.
+
+**Driven field** — a line's quantity or unit price that a computed column
+sets ("Sets: Quantity / Unit price"; one column per field). It follows every
+edit of the document, in the same undoable step, so typing Hours moves the
+amount. A line where the driving column is blank keeps its own value, typed
+as usual — a fixed-price line beside hourly ones; where the column has a
+value, the field is read-only in both views. A line where the formula gives
+an error keeps its last value; the cell shows the error.
 
 **Payment** — money received against a document, or refunded: a record of its
 own (id, document id, a non-zero amount — negative is a refund — date, clock
@@ -304,7 +331,8 @@ edited in place, with the design fully visible.
 fast keyboard entry, paste from a spreadsheet, typed custom columns and
 formulas. Both views edit the same record; an edit in one is undoable from the
 other. In the code since SV1 for a document's lines, opened beside the page
-("Sheet"); the register of every document is SV3's.
+("Sheet"), with its **Columns** panel (SV2) for the document's custom
+columns; the register of every document is SV3's.
 
 **Jurisdiction pack** — one country's (or standard's) rules: required fields,
 numbering constraints, tax rules, and the structured formats it exchanges

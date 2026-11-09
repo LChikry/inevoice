@@ -9,6 +9,7 @@ import { describeIssues } from "../record/refine";
 import { NonBlankSchema } from "../record/scalars";
 import { vatRateProblem } from "../record/tax";
 import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
+import { columnProblems } from "../formula/columns";
 import { fiscalYearOf, formatNumber, nextSequence, seriesFor, seriesProblem } from "./series";
 
 /**
@@ -119,6 +120,11 @@ function check(document: DraftDocument, business: Business, rules: IssueRules): 
       const rate = vatRateProblem(line.tax.category, line.tax.rate);
       if (rate) errors.push({ path: `lines.${i}.tax`, message: `Line ${i + 1}: ${rate}` });
     });
+    // A formula in error would issue a stale quantity or price, or print a blank cell.
+    for (const p of columnProblems(document)) {
+      const what = p.drives ? `cannot set the ${p.drives === "quantity" ? "quantity" : "unit price"}` : "cannot be computed";
+      errors.push({ path: `lines.${p.index}.custom.${p.columnId}`, message: `Line ${p.index + 1}: the column “${p.column || "Untitled"}” ${what} (${p.reason})` });
+    }
   }
 
   for (const [key, who] of [["seller", "Your"], ["buyer", "The client's"]] as const) {

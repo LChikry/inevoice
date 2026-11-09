@@ -234,6 +234,14 @@ function documentRules(doc: Document, ctx: z.RefinementCtx): void {
   const dup = (what: string) => (id: string) => `Duplicate ${what} id: ${id}`;
   reportDuplicates(ctx, ["lines"], doc.lines, (l) => l.id, dup("line"));
   reportDuplicates(ctx, ["columns"], doc.columns, (c) => c.id, dup("column"));
+  // Formulas name columns, so two columns may not answer to one name (unnamed ones aside).
+  reportDuplicates(
+    ctx,
+    ["columns"],
+    doc.columns,
+    (c) => (c.name.trim() === "" ? `\u0000${c.id}` : c.name.trim().toLowerCase()),
+    (name) => `Two columns are called “${name}”`,
+  );
   reportDuplicates(ctx, ["annexes"], doc.annexes, (a) => a.id, dup("annex"));
   for (const field of ["quantity", "unitPrice"] as const) {
     const driving = doc.columns.filter((c) => c.drives === field);

@@ -41,4 +41,4 @@ export * from "./issuing/creditNote";
 export * from "./issuing/report";
 export * from "./format/format";
 export { evaluate, parseFormula, MAX_FORMULA, type Formula, type FormulaError, type FormulaResult, type Lookup, type Rational } from "./formula/formula";
-export { applyDrivenFields, computedCells, convertCell, type ComputedCell } from "./formula/columns";
+export { applyDrivenFields, columnProblems, computedCells, convertCell, type ColumnProblem, type ComputedCell } from "./formula/columns";

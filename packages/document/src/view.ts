@@ -284,7 +284,10 @@ export function recordView(
     tax: { label: labels.taxPct, align: "right" },
     amount: { label: labels.amount, align: "right" },
   };
+  // A column kept off the page is not offered to the design at all, so no
+  // design key (`custom:*` or `custom:<id>`) can print it.
   for (const c of document.columns) {
+    if (c.hidden) continue;
     columns[`custom:${c.id}`] = { label: c.name, align: c.type === "text" || c.type === "date" ? "left" : "right" };
   }
   const customColumns = document.columns.filter((c) => !c.hidden).map((c) => `custom:${c.id}`);

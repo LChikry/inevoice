@@ -24,6 +24,7 @@ export {
   type LineView,
   type PageData,
   type PartyView,
+  type ClosedField,
   type Plain,
   type ViewMode,
   type ViewOptions,

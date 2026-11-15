@@ -87,7 +87,13 @@ export class RenderClient {
   private workerReady!: Promise<Record<string, number>>;
   private seq = 0;
   private inFlight = false;
-  private next: { request: RenderRequest; editedAt: number } | undefined;
+  /**
+   * The request waiting to go. `editedAt` is when its oldest unanswered
+   * edit happened; `restart` marks the whole re-render a recycle queued,
+   * which answers no edit of its own, so an edit merged into it brings its
+   * own time (otherwise the result would look older than the edit it shows).
+   */
+  private next: { request: RenderRequest; editedAt: number; restart?: true } | undefined;
   private last: RenderRequest | undefined;
   private readonly listeners = new Set<(r: Rendered) => void>();
   private readonly errorListeners = new Set<(message: string) => void>();
@@ -120,7 +126,7 @@ export class RenderClient {
 
   /** Asks for `request` to be shown; the newest request wins. */
   render(request: RenderRequest, editedAt = performance.now()): void {
-    const oldest = this.next?.editedAt ?? editedAt;
+    const oldest = this.next && !this.next.restart ? this.next.editedAt : editedAt;
     // A later request keeps a `full` an earlier one needed.
     const full = request.full || this.next?.request.full;
     this.next = { request: { ...request, ...(full ? { full: true } : {}) }, editedAt: Math.min(oldest, editedAt) };
@@ -221,7 +227,7 @@ export class RenderClient {
     for (const seq of this.sentAt.keys()) this.sentAt.delete(seq);
     this.inFlight = false;
     this.start();
-    if (!this.next && this.last) this.next = { request: this.last, editedAt: performance.now() };
+    if (!this.next && this.last) this.next = { request: this.last, editedAt: performance.now(), restart: true };
     if (this.next) this.next = { ...this.next, request: { ...this.next.request, full: true } };
     void this.workerReady.then(() => {
       if (!this.inFlight) this.flush();

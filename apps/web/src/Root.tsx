@@ -32,7 +32,7 @@ function start(): Started {
 }
 
 // Development only: `__throwIn("page")` makes a region throw, to see its fallback.
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === "1") {
   (globalThis as unknown as { __throwIn?: (region: string) => void }).__throwIn = armThrow;
 }
 
@@ -45,7 +45,7 @@ export function Root() {
     // The engine may have answered between the first render and this effect.
     setConnected(client.connected);
     // Development: a `__seedFixture()` that wiped the library and reloaded.
-    if (import.meta.env.DEV) {
+    if (import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === "1") {
       void import("./dev/seed").then((m) => m.resumeSeed()).catch((err: unknown) => console.error(err));
     }
     const offNotice = client.onNotice((n) => {
@@ -62,7 +62,7 @@ export function Root() {
 
   const createRenderWorker = () =>
     new Worker(new URL("./workers/render.worker.ts", import.meta.url), { type: "module", name: "inevoice-render" });
-  if (import.meta.env.DEV && location.hash.startsWith("#/bench")) {
+  if ((import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === "1") && location.hash.startsWith("#/bench")) {
     return (
       <RenderProvider createWorker={createRenderWorker}>
         <RenderBench />

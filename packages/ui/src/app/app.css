@@ -1384,3 +1384,42 @@
     grid-template-rows: 1fr minmax(240px, 40vh) auto;
   }
 }
+
+/* "Add to the page": the empty optional fields the page leaves out. */
+.add-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.add-heading {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.add-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.add-chip {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 10px;
+  border: 1px dashed var(--faint);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.add-chip:hover {
+  border-style: solid;
+  background: var(--accent-soft);
+}
+
+.add-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}

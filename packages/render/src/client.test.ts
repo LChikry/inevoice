@@ -72,6 +72,30 @@ describe("RenderClient", () => {
     expect(workers[1]!.renders()).toEqual([expect.objectContaining({ full: true })]);
   });
 
+  it("times an edit sent while a recycled worker starts from the edit, not from the recycle", async () => {
+    // Found live in the bench (2026-11-15): the whole re-render a recycle
+    // queues was stamped with the recycle's time, and the next edit merged
+    // into it kept that older stamp, so the result looked older than the
+    // edit it showed — edit → pixels could never be measured past a recycle.
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [], hardLimitMB: 100 });
+    await client.ready;
+    const seen: number[] = [];
+    client.onRendered((r) => seen.push(r.editedAt));
+    client.render(req("a"), 1);
+    await tick();
+    workers[0]!.memory = 150;
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq); // recycles
+    client.render(req("b"), 1_000_000);
+    await tick();
+    const w = workers[1]!;
+    const renders = w.renders();
+    expect(renders.map((r) => [JSON.parse(r.data).title, r.full])).toEqual([["b", true]]);
+    w.answer(renders[0]!.seq);
+    await tick();
+    expect(seen).toEqual([1, 1_000_000]);
+  });
+
   it("past the soft limit, waits for the page to be idle before recycling", async () => {
     const workers: FakeWorker[] = [];
     const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), {

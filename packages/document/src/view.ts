@@ -31,8 +31,18 @@ import {
  * or `*` typed in a title prints as itself.
  *
  * Two modes. `print` is the PDF: what is empty is left out. `edit` is the
- * Page view: an empty optional field shows as a muted affordance ("Add a
- * note") the user can click — on the editor's page only, never in a PDF.
+ * Page view, and **the Page view is the PDF** (owner, 2026-11-15): it is
+ * laid out exactly as print is, so it paginates the same. Two kinds of
+ * empty value keep that true:
+ * - an empty value inside a line that prints anyway (a party's name, a
+ *   line's title, unit or custom cell) shows as a muted affordance when
+ *   editing and as the same text *hidden* in print (`ghost`), so it takes
+ *   the same room in both;
+ * - an empty optional line or block (a due date, terms, an address line,
+ *   notes, footer text) is left out in both. The Page view adds one from
+ *   its "Add to the page" list, as lines are added: the editor names it in
+ *   `ViewOptions.open`, and it shows as an affordance while the user is in
+ *   it. `closed` lists those left out, for that list.
  *
  * The view also returns the **field map**: for each field id, where its
  * value lives on the document and what kind of value it is, so the Page
@@ -48,9 +58,20 @@ export interface Field {
   empty?: true;
 }
 
-/** Text with no field: computed, or a fixed label. */
+/**
+ * Text with no field: computed, or a fixed label. `ghost`: an empty value's
+ * affordance text, laid out but not drawn (print), so the PDF keeps the room
+ * the Page view gives it.
+ */
 export interface Plain {
   text: string;
+  ghost?: true;
+}
+
+/** An empty optional field the view left out, and the part of the page it belongs to. */
+export interface ClosedField {
+  id: string;
+  group: "seller" | "buyer" | "meta" | "text";
 }
 
 export type FieldType =
@@ -90,7 +111,7 @@ export type FieldMap = Record<string, FieldTarget>;
 
 export interface PartyView {
   label: string;
-  name: Field;
+  name: Field | Plain;
   lines: Field[];
 }
 
@@ -138,6 +159,8 @@ export interface PageData {
 
 export interface ViewOptions {
   mode: ViewMode;
+  /** Edit mode: the empty optional fields to show as affordances (their ids), the ones being added. */
+  open?: ReadonlySet<string>;
   /** Path of the business's logo in the compiler's files, if it has one. */
   logo?: string;
 }
@@ -174,25 +197,44 @@ export function recordView(
   document: Document,
   totals: DocumentTotals,
   options: ViewOptions,
-): { data: PageData; fields: FieldMap } {
+): { data: PageData; fields: FieldMap; closed: ClosedField[] } {
   const lang = document.language;
   const edit = options.mode === "edit" && document.status === "draft";
   const currency = document.currency as CurrencyCode;
   const fields: FieldMap = {};
   const ph = (key: string) => PLACEHOLDERS[key]![lang];
+  const open = options.open ?? new Set<string>();
+  const closed: ClosedField[] = [];
 
-  /** A field for `value` at `path`, or — empty — an affordance in edit mode, else nothing. */
+  /**
+   * A field for `text`, or — empty — nothing; when editing with
+   * `affordance.group` open, an affordance in its place.
+   */
   const field = (
     id: string,
     text: string,
     target: FieldTarget,
-    placeholder?: string,
+    affordance?: { text: string; group: ClosedField["group"] },
   ): Field | null => {
     if (text.trim() !== "") {
       if (edit) fields[id] = target;
       return { id, text };
     }
-    if (!edit || placeholder === undefined) return null;
+    if (!edit || affordance === undefined) return null;
+    if (!open.has(id)) {
+      closed.push({ id, group: affordance.group });
+      return null;
+    }
+    fields[id] = target;
+    return { id, text: affordance.text, empty: true };
+  };
+  /** A value whose line prints anyway: empty, an affordance when editing, the same room in print. */
+  const inline = (id: string, text: string, target: FieldTarget, placeholder: string): Field | Plain => {
+    if (text.trim() !== "") {
+      if (edit) fields[id] = target;
+      return { id, text };
+    }
+    if (!edit) return { text: placeholder, ghost: true };
     fields[id] = target;
     return { id, text: placeholder, empty: true };
   };
@@ -213,7 +255,7 @@ export function recordView(
       "dueDate",
       document.dueDate ? formatDate(document.dueDate, lang) : "",
       { path: ["dueDate"], type: "date", value: document.dueDate ?? null, optional: true },
-      ph("dueDate"),
+      { text: ph("dueDate"), group: "meta" as const },
     ),
     terms: isCredit
       ? null
@@ -225,7 +267,7 @@ export function recordView(
               ? document.terms.text
               : "",
           { path: ["terms"], type: "terms", value: document.terms ?? null, optional: true },
-          ph("terms"),
+          { text: ph("terms"), group: "meta" as const },
         ),
     credits:
       document.kind === "creditNote"
@@ -235,10 +277,8 @@ export function recordView(
 
   const party = (key: "seller" | "buyer", p: PartySnapshot | undefined, heading: string): PartyView => {
     const base = key;
-    const name = must(
-      field(`${base}.name`, p?.name ?? "", { path: p ? [base, "name"] : [base], type: "text", value: p?.name ?? "" }, ph(key === "buyer" ? "clientName" : "name")),
-      `${base}.name`,
-    );
+    const name = inline(`${base}.name`, p?.name ?? "", { path: p ? [base, "name"] : [base], type: "text", value: p?.name ?? "" }, ph(key === "buyer" ? "clientName" : "name"));
+    const more = (key: string) => ({ text: ph(key), group: base });
     const lines: Field[] = [];
     const push = (f: Field | null) => f && lines.push(f);
     if (p) {
@@ -247,19 +287,19 @@ export function recordView(
         push(field(`${base}.address.lines.${i}`, line, { path: [base, "address", "lines", i], type: "text", value: line })),
       );
       if (p.address.lines.length === 0 && edit) {
-        push(field(`${base}.address.lines.0`, "", { path: [base, "address", "lines", 0], type: "text", value: "" }, ph("address")));
+        push(field(`${base}.address.lines.0`, "", { path: [base, "address", "lines", 0], type: "text", value: "" }, more("address")));
       }
       const cityLine = [p.address.postalCode, p.address.city].filter(Boolean).join(" ");
       const cityTarget: FieldTarget = { path: [base, "address"], type: "cityLine", value: p.address };
       if (cityLine) push(field(`${base}.address.city`, cityLine, cityTarget));
-      else if (edit) push(field(`${base}.address.city`, "", cityTarget, ph("city")));
+      else if (edit) push(field(`${base}.address.city`, "", cityTarget, more("city")));
       if (p.address.subdivision) push(field(`${base}.address.subdivision`, p.address.subdivision, { path: [base, "address", "subdivision"], type: "text", value: p.address.subdivision, optional: true }));
       push(
         field(
           `${base}.address.country`,
           p.address.country ? countryName(p.address.country, lang) : "",
           { path: [base, "address", "country"], type: "country", value: p.address.country ?? null, optional: true },
-          ph("country"),
+          more("country"),
         ),
       );
       p.taxIds.forEach((t, i) => {
@@ -268,7 +308,7 @@ export function recordView(
       });
       const c = p.contact;
       if (c?.name) push(field(`${base}.contact.name`, c.name, { path: [base, "contact", "name"], type: "text", value: c.name, optional: true }));
-      push(field(`${base}.contact.email`, c?.email ?? "", { path: [base, "contact", "email"], type: "text", value: c?.email ?? "", optional: true }, c ? ph("email") : undefined));
+      push(field(`${base}.contact.email`, c?.email ?? "", { path: [base, "contact", "email"], type: "text", value: c?.email ?? "", optional: true }, c ? more("email") : undefined));
       if (c?.phone) push(field(`${base}.contact.phone`, c.phone, { path: [base, "contact", "phone"], type: "text", value: c.phone, optional: true }));
       if (p.website) push(field(`${base}.website`, p.website, { path: [base, "website"], type: "text", value: p.website, optional: true }));
     }
@@ -297,8 +337,12 @@ export function recordView(
   const letters = new Map(document.annexes.map((a, i) => [a.id, annexLetter(i)]));
   const lines: LineView[] = document.lines.map((line: Line, i) => {
     const at = (key: string) => ["lines", { id: line.id }, key];
-    const lf = (key: string, text: string, type: FieldType, value: unknown, placeholder?: string): Field | Plain =>
-      field(`lines.${line.id}.${key}`, text, { path: at(key), type, value, lineId: line.id }, placeholder) ?? { text: "" };
+    const lf = (key: string, text: string, type: FieldType, value: unknown, placeholder?: string): Field | Plain => {
+      const target: FieldTarget = { path: at(key), type, value, lineId: line.id };
+      return placeholder !== undefined
+        ? inline(`lines.${line.id}.${key}`, text, target, placeholder)
+        : field(`lines.${line.id}.${key}`, text, target) ?? { text: "" };
+    };
     const computed = computedCells(document, line);
     // A field a computed column sets on this line is printed, not edited: the
     // column rewrites it on every edit. A line where the column is blank keeps its own.
@@ -307,7 +351,7 @@ export function recordView(
     const cells: Record<string, Field | Plain> = {
       item: lf("title", line.title, "text", line.title, ph("title")),
       qty: drivesQuantity ? { text: formatDecimal(line.quantity) } : lf("quantity", formatDecimal(line.quantity), "quantity", line.quantity),
-      unit: lf("unit", unitLabel(line.unit, lang), "unit", line.unit, edit ? "—" : undefined),
+      unit: lf("unit", unitLabel(line.unit, lang), "unit", line.unit, "—"),
       unitPrice: drivesPrice ? { text: formatAmount(line.unitPrice, currency) } : lf("unitPrice", formatAmount(line.unitPrice, currency), "money", line.unitPrice),
       // A 0 % line prints a dash, as v2 did: no tax, rather than a rate of nothing.
       tax: lf("tax", line.tax.rate === "0" ? "—" : `${formatDecimal(line.tax.rate)}%`, "tax", line.tax),
@@ -325,9 +369,7 @@ export function recordView(
       const text = v === undefined ? "" : cellText(c.type, v, currency, lang);
       const key = `custom:${c.id}`;
       const id = `lines.${line.id}.custom.${c.id}`;
-      cells[key] =
-        field(id, text, { path: ["lines", { id: line.id }, "custom", c.id], type: "custom", value: v ?? null, columnType: c.type, label: c.name || "Untitled column", optional: true, lineId: line.id }, edit ? "—" : undefined) ??
-        { text: "" };
+      cells[key] = inline(id, text, { path: ["lines", { id: line.id }, "custom", c.id], type: "custom", value: v ?? null, columnType: c.type, label: c.name || "Untitled column", optional: true, lineId: line.id }, "—");
     }
     const description = field(
       `lines.${line.id}.description`,
@@ -394,7 +436,7 @@ export function recordView(
   const thankYou =
     document.thankYou === undefined
       ? field("thankYou", labels.thankYou, { path: ["thankYou"], type: "text", value: labels.thankYou })
-      : field("thankYou", document.thankYou, { path: ["thankYou"], type: "text", value: document.thankYou }, ph("thankYou"));
+      : field("thankYou", document.thankYou, { path: ["thankYou"], type: "text", value: document.thankYou }, { text: ph("thankYou"), group: "text" });
 
   const data: PageData = {
     lang,
@@ -412,14 +454,14 @@ export function recordView(
     lines,
     totals: rows,
     bank,
-    notes: field("notes", document.notes ?? "", { path: ["notes"], type: "multiline", value: document.notes ?? "", optional: true }, ph("notes")),
+    notes: field("notes", document.notes ?? "", { path: ["notes"], type: "multiline", value: document.notes ?? "", optional: true }, { text: ph("notes"), group: "text" }),
     thankYou,
-    footerText: field("footerText", document.footerText ?? "", { path: ["footerText"], type: "multiline", value: document.footerText ?? "", optional: true }, ph("footerText")),
+    footerText: field("footerText", document.footerText ?? "", { path: ["footerText"], type: "multiline", value: document.footerText ?? "", optional: true }, { text: ph("footerText"), group: "text" }),
     annexes: document.annexes.map((a, i) => ({ letter: annexLetter(i), title: a.title })),
     logo: options.logo ?? null,
     paper: document.paperSize === "letter" ? "us-letter" : "a4",
   };
-  return { data, fields };
+  return { data, fields, closed };
 }
 
 /** A custom cell as the page prints it. */

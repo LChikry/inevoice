@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:perf": "tsc --noEmit && VITE_DEV_TOOLS=1 vite build",
     "preview": "vite preview"
   },
   "dependencies": {

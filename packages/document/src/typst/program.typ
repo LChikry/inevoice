@@ -97,8 +97,11 @@
 #let field(f, align: left, style: none) = {
   if f == none { return }
   if not ("id" in f) {
-    // Plain text: computed, not editable.
-    std.align(align, styled(resolve(style), f.text))
+    // Plain text: computed, not editable. A ghost is an empty value's
+    // affordance in print: laid out, not drawn, so the PDF keeps the room
+    // the Page view gives it (the Page view is the PDF).
+    let body = styled(resolve(style), f.text)
+    std.align(align, if f.at("ghost", default: false) { hide(body) } else { body })
     return
   }
   let empty = f.at("empty", default: false)

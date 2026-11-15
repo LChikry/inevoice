@@ -49,6 +49,12 @@ export interface PageEditorProps {
   focusRequest?: FocusRequest;
   /** Told which line the focused field belongs to, for the line tools. */
   onLineFocus?: (lineId: string | undefined) => void;
+  /**
+   * Told which field has focus (its box or its input), and `undefined` once
+   * focus has left the page's fields — so a field being added from "Add to
+   * the page" can be put away when the user leaves it empty.
+   */
+  onFocusField?: (id: string | undefined) => void;
 }
 
 /** A field to open, told by a new `nonce`. */
@@ -58,6 +64,8 @@ export type FocusRequest =
    * by `newLine`, moving to its own box when the page has laid it out.
    */
   | { kind: "newLine"; id: string; nonce: number; newLine: NewLine }
+  /** Open a field the page is about to lay out (one added from "Add to the page"): its input shows once it is. */
+  | { kind: "field"; id: string; nonce: number }
   /** Close that field (its line was refused). */
   | { kind: "close"; id: string; nonce: number };
 
@@ -103,7 +111,7 @@ function boxRect(f: FieldBox, layout: Layout): Rect {
 }
 
 /** The label a screen reader hears for a field: what it is, from its id (a custom column's, from its name). */
-function describe(id: string, target?: FieldTarget): string {
+export function describe(id: string, target?: FieldTarget): string {
   if (target?.label) return target.label;
   const parts = id.split(".");
   const last = parts[parts.length - 1]!;
@@ -163,7 +171,7 @@ function spoken(target: FieldTarget | undefined, empty: boolean, currency: Curre
   return shown ? shown.replace(/\s+/g, " ").slice(0, 80) : "set";
 }
 
-export function PageEditor({ documentId, layout, fieldMap, currency, language, editable, focusRequest, onLineFocus }: PageEditorProps) {
+export function PageEditor({ documentId, layout, fieldMap, currency, language, editable, focusRequest, onLineFocus, onFocusField }: PageEditorProps) {
   const fields = layout.fields.filter((f) => fieldMap[f.id] !== undefined);
   const [active, setActive] = useState<Active | undefined>();
   const boxRefs = useRef(new Map<string, HTMLDivElement>());
@@ -236,9 +244,45 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
     if (focusRequest.kind === "close") {
       if (active?.id === focusRequest.id) setActive(undefined);
     } else if (editable) {
-      setActive({ id: focusRequest.id, occurrence: 0, newLine: focusRequest.newLine });
+      setActive(
+        focusRequest.kind === "newLine"
+          ? { id: focusRequest.id, occurrence: 0, newLine: focusRequest.newLine }
+          : { id: focusRequest.id, occurrence: 0 },
+      );
     }
   }
+
+  // Which field has focus, for the caller (`onFocusField`). Leaving is told
+  // a moment later, and only if focus has not come back: closing an input
+  // passes focus through the body for a frame on its way back to the box.
+  const activeId = useRef<string | undefined>(undefined);
+  activeId.current = active?.id;
+  const focusCallback = useRef(onFocusField);
+  focusCallback.current = onFocusField;
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    let leaving: ReturnType<typeof setTimeout> | undefined;
+    const into = (e: FocusEvent) => {
+      clearTimeout(leaving);
+      const box = (e.target as HTMLElement).closest<HTMLElement>("[data-field]");
+      focusCallback.current?.(box?.dataset.field ?? activeId.current);
+    };
+    const out = (e: FocusEvent) => {
+      if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
+      clearTimeout(leaving);
+      leaving = setTimeout(() => {
+        if (!el.contains(document.activeElement)) focusCallback.current?.(undefined);
+      }, 150);
+    };
+    el.addEventListener("focusin", into);
+    el.addEventListener("focusout", out);
+    return () => {
+      clearTimeout(leaving);
+      el.removeEventListener("focusin", into);
+      el.removeEventListener("focusout", out);
+    };
+  }, []);
 
   // The line tools follow the line being edited.
   useEffect(() => {
@@ -305,7 +349,8 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
       if (active.then) finish(plain, active.then);
       else setActive(plain);
     }
-    // The open field went away (its line deleted, an undo): close it.
+    // The open field went away (its line deleted, an undo, an added field
+    // put away): close it. One still being laid out has its target already.
     else if (!active.newLine && !laidOut && !fieldMap[active.id]) setActive(undefined);
   }, [active, laidOut, fieldMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -337,6 +382,7 @@ export function PageEditor({ documentId, layout, fieldMap, currency, language, e
               else boxRefs.current.delete(key);
             }}
             className={`pv-field${f.empty ? " pv-field-empty" : ""}`}
+            data-field={f.id}
             role="button"
             tabIndex={editable ? 0 : -1}
             aria-label={`${describe(f.id, fieldMap[f.id])}: ${spoken(fieldMap[f.id], f.empty, currency, language)}`}

@@ -5,8 +5,10 @@ import { Root } from "./Root";
 import "./shell.css";
 
 // Development only: __seedFixture() wipes the library and seeds the worked
-// example. The import behind this constant is dropped from production builds.
-if (import.meta.env.DEV) {
+// example. The import behind this constant is dropped from production builds,
+// except a performance build (`pnpm --filter @inevoice/web build:perf`, which
+// sets VITE_DEV_TOOLS=1) — timings are taken on production React with the seed.
+if (import.meta.env.DEV || import.meta.env.VITE_DEV_TOOLS === "1") {
   void import("./dev/seed").then((m) => m.installSeed());
 }
 

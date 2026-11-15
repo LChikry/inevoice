@@ -93,9 +93,70 @@ describe("the starter designs", () => {
     expect(boxes.some((b) => b.id === `lines.${doc.lines[0]!.id}.title`)).toBe(true);
   });
 
-  it("shows empty optional fields as affordances when editing, never in print", () => {
+  /** LS-001 with every value a new draft can leave empty, emptied. */
+  const sparse = (designId: string): Document => {
+    const doc = ls001({ designId });
+    doc.seller = { ...doc.seller, name: "" };
+    doc.buyer = { ...doc.buyer!, address: { lines: [] }, contact: { name: "", email: "" } } as never;
+    delete doc.dueDate;
+    delete doc.terms;
+    doc.lines = doc.lines.map((l, i) => (i % 3 === 0 ? { ...l, title: "" } : l));
+    return doc;
+  };
+
+  for (const design of STARTER_DESIGNS) {
+    it(`${design.id}: the Page view is laid out exactly as the PDF (owner, 2026-11-15)`, () => {
+      for (const doc of [ls001({ designId: design.id }), sparse(design.id), ls001({ designId: design.id, lineCount: 40 })]) {
+        expect(DocumentSchema.safeParse(doc).success).toBe(true);
+        const edit = render(design, doc, "edit");
+        const print = render(design, doc, "print");
+        expect(edit.pages).toBe(print.pages);
+        // Every value printed sits where the Page view put it.
+        const at = new Map(edit.boxes.map((b) => [`${b.id}@${b.page},${b.y.toFixed(2)}`, b]));
+        for (const b of print.boxes) expect(at.has(`${b.id}@${b.page},${b.y.toFixed(2)}`), `${b.id} moved`).toBe(true);
+        // What edit adds is only affordances that hold a printed value's room.
+        const printed = new Set(print.boxes.map((b) => b.id));
+        for (const b of edit.boxes) if (!printed.has(b.id) && b.id !== "items.end") expect(b.empty, b.id).toBe(true);
+      }
+    });
+  }
+
+  it("shows an empty optional field only while it is being added, never in print", () => {
+    const doc = sparse("classic");
+    const closed = render(CLASSIC, doc, "edit");
+    const ids = closed.boxes.map((b) => b.id);
+    expect(ids).not.toContain("notes");
+    expect(ids).not.toContain("dueDate");
+    expect(ids).not.toContain("buyer.address.city");
+    // Inline affordances are there: the name and a title hold their room.
+    expect(ids).toContain("seller.name");
+    expect(closed.boxes.find((b) => b.id === "seller.name")?.empty).toBe(true);
+    const { closed: left } = recordView(doc, computeTotals(doc, LS001_PAYMENTS), { mode: "edit" });
+    expect(left.map((c) => c.id)).toEqual(
+      expect.arrayContaining(["dueDate", "terms", "buyer.address.lines.0", "buyer.address.city", "buyer.contact.email", "notes", "footerText"]),
+    );
+    expect(left.find((c) => c.id === "buyer.address.city")?.group).toBe("buyer");
+    expect(left.find((c) => c.id === "notes")?.group).toBe("text");
+    const totals = computeTotals(doc, LS001_PAYMENTS);
+    const opened = recordView(doc, totals, { mode: "edit", open: new Set(["buyer.address.city", "notes"]) });
+    expect(opened.fields["notes"]).toBeDefined();
+    expect(opened.fields["buyer.address.city"]).toBeDefined();
+    expect(opened.fields["buyer.contact.email"]).toBeUndefined();
+    expect(opened.fields["dueDate"]).toBeUndefined();
+    expect(opened.closed.map((c) => c.id)).not.toContain("notes");
+    // Print ignores `open`.
+    const print = recordView(doc, totals, { mode: "print", open: new Set(["buyer.address.city", "notes"]) });
+    expect(print.data.notes).toBeNull();
+    expect(print.closed).toEqual([]);
+  });
+
+  it("shows empty optional fields as affordances when their group is open, never in print", () => {
     const doc = ls001();
-    const edit = render(CLASSIC, doc, "edit");
+    const totals = computeTotals(doc, LS001_PAYMENTS);
+    const { data } = recordView(doc, totals, { mode: "edit", open: new Set(["notes", "footerText"]) });
+    for (const [path, text] of Object.entries(typstFiles(CLASSIC, data))) compiler.mapShadow(`${ROOT}${path}`, Buffer.from(text));
+    const res = compiler.compile({ mainFilePath: `${ROOT}${MAIN}` });
+    const edit = { boxes: compiler.query(res.result!, { selector: "<field>", field: "value" }) as Box[], fields: recordView(doc, totals, { mode: "edit", open: new Set(["notes", "footerText"]) }).fields };
     const print = render(CLASSIC, doc, "print");
     const affordances = edit.boxes.filter((b) => b.empty).map((b) => b.id);
     expect(affordances).toContain("notes");

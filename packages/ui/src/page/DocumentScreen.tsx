@@ -6,7 +6,7 @@ import {
   type CurrencyCode,
   type Document,
 } from "@inevoice/core";
-import { recordView, STARTER_DESIGNS, starterDesign } from "@inevoice/document";
+import { recordView, STARTER_DESIGNS, starterDesign, type ClosedField } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
 import type { ExportRequest } from "@inevoice/render";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
@@ -20,7 +20,7 @@ import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
 import { PageCanvas, useCurrentPage, type ZoomControls } from "./PageCanvas";
-import { PageEditor, type FocusRequest } from "./PageEditor";
+import { describe, PageEditor, type FocusRequest } from "./PageEditor";
 import { ZOOM_STEPS } from "./zoom";
 
 /**
@@ -49,10 +49,15 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
   const doc = view.document;
   const editable = doc.status === "draft";
   const design = useMemo(() => starterDesign(doc.designId), [doc.designId]);
-  const { data, fields } = useMemo(
-    () => recordView(doc, view.totals, { mode: editable ? "edit" : "print" }),
-    [doc, view.totals, editable],
+  // The empty optional field being added from "Add to the page", shown
+  // while the user is in it; put away when they leave it empty (the Page
+  // view is the PDF, so an empty optional field takes no room otherwise).
+  const [adding, setAdding] = useState<string | undefined>();
+  const { data, fields, closed } = useMemo(
+    () => recordView(doc, view.totals, { mode: editable ? "edit" : "print", ...(adding ? { open: new Set([adding]) } : {}) }),
+    [doc, view.totals, editable, adding],
   );
+  const onFocusField = useCallback((id: string | undefined) => setAdding((cur) => (cur === id ? cur : undefined)), []);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [focusedLine, setFocusedLine] = useState<string | undefined>();
   const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>();
@@ -120,6 +125,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
               editable={editable}
               {...(focusRequest ? { focusRequest } : {})}
               onLineFocus={setFocusedLine}
+              onFocusField={onFocusField}
             />
             {editable ? (
               <LineTools
@@ -166,6 +172,17 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
               ))}
             </ul>
           </section>
+        ) : null}
+        {editable && closed.length > 0 ? (
+          <ErrorBoundary region="the list of fields to add" id="add-fields">
+            <AddToPage
+              closed={closed}
+              onAdd={(id) => {
+                setAdding(id);
+                setFocusRequest((old) => ({ kind: "field", id, nonce: (old?.nonce ?? 0) + 1 }));
+              }}
+            />
+          </ErrorBoundary>
         ) : null}
         <ErrorBoundary region="the document's details" id="details">
           <DetailsPanel doc={doc} editable={editable} />
@@ -522,4 +539,46 @@ function PaymentsPanel({ view }: { view: DocumentView }) {
 /** "Page 3": alone in re-rendering as the reader scrolls. */
 function CurrentPage({ zoom }: { zoom: ZoomControls }) {
   return <>{useCurrentPage(zoom.currentPage)}</>;
+}
+
+const ADD_GROUPS: Array<{ group: ClosedField["group"]; heading: string }> = [
+  { group: "meta", heading: "Dates and terms" },
+  { group: "buyer", heading: "Client" },
+  { group: "seller", heading: "Your details" },
+  { group: "text", heading: "Text" },
+];
+
+/**
+ * The empty optional fields the page leaves out — it prints only what the
+ * PDF prints — each a button that adds it to the page and opens it there.
+ */
+function AddToPage({ closed, onAdd }: { closed: ClosedField[]; onAdd: (id: string) => void }) {
+  return (
+    <section className="side-section" aria-labelledby="add-heading">
+      <h2 id="add-heading">Add to the page</h2>
+      {ADD_GROUPS.map(({ group, heading }) => {
+        const here = closed.filter((c) => c.group === group);
+        if (here.length === 0) return null;
+        return (
+          <div key={group} className="add-group" role="group" aria-label={heading}>
+            <span className="add-heading">{heading}</span>
+            <div className="add-list">
+              {here.map((c) => (
+                <button key={c.id} type="button" className="add-chip" onClick={() => onAdd(c.id)}>
+                  <span aria-hidden="true">+ </span>
+                  {fieldName(c.id)}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** A field's name in the "Add to the page" list: the screen reader's, without its party (the group says it). */
+function fieldName(id: string): string {
+  const name = describe(id).replace(/^(Client|Your) /, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }

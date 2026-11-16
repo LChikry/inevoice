@@ -324,6 +324,13 @@ on the editor's page only.
 `lines.<line id>.title`); the page reports where each landed (its box), and
 the field map says which part of the document it edits.
 
+**Affordance** — an empty value shown on the Page view so it can be filled
+in ("Client name", "Item"). It never changes where anything prints: the Page
+view is the PDF. An empty *optional* line or block (due date, terms, an
+address line, notes, footer text) is not on the page at all; it is added from
+**Add to the page**, the side panel's list of them, and put away again if
+left empty. *In the code since PV2* (`recordView`'s `open` and `closed`).
+
 **Page view** — the word-processor view: the invoice as real A4/Letter pages,
 edited in place, with the design fully visible.
 

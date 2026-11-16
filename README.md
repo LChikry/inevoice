@@ -37,6 +37,10 @@ pnpm typecheck
 pnpm build
 ```
 
+Timings are taken on a performance build: `pnpm --filter @inevoice/web
+build:perf` (production React with the development tools below), served by
+`pnpm --filter @inevoice/web preview`.
+
 In development, `__seedFixture()` in the browser console wipes the library and
 seeds the worked example (`apps/web/src/dev/seed.ts`): it deletes
 `"inevoice"`, reloads, and sends the business, both clients, LS-001 (26 lines,
@@ -247,9 +251,14 @@ the part they protect — when a task removes one, it removes it here too.
     step, all or nothing. A new grid action that touches several cells uses
     it, never a loop of `set`s.
 42. **Pages far from the screen are hidden with `visibility`, nothing
-    else.** `PageCanvas.cullPages` sets an attribute a patch resets, so it
-    is re-applied after every render; never remove or reorder page groups
-    to window them (decision 23). typst.ts's text-selection layer (the
+    else — and `cullPages` never reads layout.** `PageCanvas.cullPages`
+    sets an attribute a patch resets, so it is re-applied after every
+    render; never remove or reorder page groups to window them (decision
+    23). It runs right after a patch, when every page has just lost its
+    `visibility`: reading `scrollTop` or `clientHeight` there lays the
+    whole document out with all pages visible (402 ms a keystroke at 300
+    lines, against 148). The scroll position comes from `scrollAt`, kept by
+    the scroll and resize events. typst.ts's text-selection layer (the
     `foreignObject`s in `.pv-stage`) is not drawn.
 43. **A computed cell is never stored, and driven fields follow every
     edit.** The schema refuses a stored cell for a column with a formula;
@@ -262,6 +271,20 @@ the part they protect — when a task removes one, it removes it here too.
     run it too, or the stored field drifts from its column. A change to a
     column that touches its cells (a type, a formula) is one `editColumn`,
     never a `set` on the column followed by cell edits.
+
+44. **The Page view is laid out exactly as the PDF.** `recordView`'s edit
+    mode may differ from print only in ways that take no room: an empty
+    value on a line that prints anyway is an affordance in edit and the
+    same text hidden (`ghost`) in print; an empty optional line or block is
+    left out of both, unless it is the one field being added (`open`). A
+    new affordance that adds a line, or a print path that drops a ghost,
+    makes the Page view paginate differently from the PDF —
+    `render.test.ts` ("the Page view is laid out exactly as the PDF") holds
+    it for every starter design.
+45. **History shortcuts go through `historyKey`.** On a non-Latin layout
+    `KeyboardEvent.key` is the layout's letter: a handler that compares it
+    with "z" lets Cmd/Ctrl+Z through to the field's own undo, which undoes
+    text the engine already holds.
 
 ### The database's name
 

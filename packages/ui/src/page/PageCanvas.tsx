@@ -86,11 +86,17 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
     : page0.height;
   const left = Math.max(GUTTER, (viewport.w - page0.width * k) / 2);
 
+  /** Where the scroller is, as its events last said: `cullPages` reads this, never the DOM. */
+  const scrollAt = useRef({ top: 0, height: 800 });
+
   // The viewport's size: the fits depend on it.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const measure = () => setViewport({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => {
+      scrollAt.current = { top: el.scrollTop, height: el.clientHeight };
+      setViewport({ w: el.clientWidth, h: el.clientHeight });
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -102,24 +108,37 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
    * browser does not paint them, and a long document's tens of thousands of
    * SVG nodes otherwise cost work on every change elsewhere on the screen
    * (measured: a 1,000-line document beside the Sheet view, 58 ms a frame
-   * against 17; which part of the browser's work it saves was not
-   * isolated). Only an
-   * attribute changes, never the structure, so the renderer's diffs stay
-   * exact (decision 23); a patch resets it, and `onRendered` sets it again.
+   * against 17). Only an attribute changes, never the structure, so the
+   * renderer's diffs stay exact (decision 23); a patch resets it, and
+   * `onRendered` sets it again.
+   *
+   * **Nothing here reads layout.** This runs right after a patch, when
+   * every page has just lost its `visibility`: a read (`scrollTop`,
+   * `clientHeight`) laid the whole document out with all pages visible,
+   * and hiding them again repainted it — at 300 lines a 59 ms forced
+   * layout and a ~130 ms repaint per keystroke (measured 2026-11-16: edit
+   * → pixels 402 ms, 148 ms without the read). So the scroll position and
+   * the viewport's height come from `scrollAt`, kept by the scroll and
+   * resize events; with no read between the patch and this, the browser
+   * only ever sees the pages as they were. (Hiding by a stylesheet rule a
+   * patch cannot touch was tried: each change of the rule restyled the
+   * whole document, and scrolling fell from 112 to 106 fps.)
    */
   const cullPages = useCallback(() => {
-    const el = scrollRef.current;
     const svg = stageRef.current?.querySelector("svg");
-    if (!el || !svg) return;
+    if (!svg) return;
     const k = kRef.current;
-    const top = (el.scrollTop - el.clientHeight) / k;
-    const bottom = (el.scrollTop + 2 * el.clientHeight) / k;
+    const { top: scrollTop, height } = scrollAt.current;
+    const top = (scrollTop - height) / k;
+    const bottom = (scrollTop + 2 * height) / k;
     for (const g of svg.children) {
       if (!g.classList.contains("typst-page")) continue;
       const y = Number(/translate\(\s*[-\d.]+[ ,]+([-\d.]+)/.exec(g.getAttribute("transform") ?? "")?.[1] ?? 0);
       const h = Number(g.getAttribute("data-page-height") ?? 0);
       const near = y + h >= top && y <= bottom;
-      (g as SVGGElement).style.visibility = near ? "" : "hidden";
+      const want = near ? "" : "hidden";
+      const style = (g as SVGGElement).style;
+      if (style.visibility !== want) style.visibility = want;
     }
   }, []);
 
@@ -186,7 +205,11 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
     const el = scrollRef.current;
     if (!el || restored.current || !rendered) return;
     restored.current = true;
-    if (saved) el.scrollTop = saved.at * docHeightPt * k;
+    if (saved) {
+      el.scrollTop = saved.at * docHeightPt * k;
+      scrollAt.current = { top: el.scrollTop, height: el.clientHeight };
+      cullPages();
+    }
   }, [rendered, saved, docHeightPt, k]);
 
   const persist = useCallback(() => {
@@ -216,7 +239,9 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
   const cullFrame = useRef(0);
   const onScroll = () => {
     const el = scrollRef.current;
-    if (!el || !rendered) return;
+    if (!el) return;
+    scrollAt.current = { top: el.scrollTop, height: el.clientHeight };
+    if (!rendered) return;
     const middle = (el.scrollTop + el.clientHeight / 2) / kRef.current;
     let p = 1;
     rendered.offsets.forEach((o, i) => {

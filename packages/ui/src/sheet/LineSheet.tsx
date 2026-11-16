@@ -2,7 +2,7 @@ import type { Line } from "@inevoice/core";
 import type { Command, DocumentView } from "@inevoice/engine";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { useCommand } from "../engine";
+import { historyKey, useCommand } from "../engine";
 import { ErrorBoundary } from "../errors";
 import { ColumnsPanel } from "./ColumnsPanel";
 import { sheetColumns, type SheetColumn } from "./columns";
@@ -423,7 +423,7 @@ function CellEditor({
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.nativeEvent.isComposing) return;
       const key: Key = { key: e.key, shift: e.shiftKey, mod: e.metaKey || e.ctrlKey, alt: e.altKey };
-      if (key.mod && e.key.toLowerCase() === "z") {
+      if (historyKey(e) !== undefined) {
         onDone("blur"); // the engine's Ctrl/Cmd+Z then undoes; this text is gone with the editor
         return;
       }

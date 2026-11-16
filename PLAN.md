@@ -51,55 +51,61 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-09)
+## Hand-off — where the work stands (2026-11-16)
 
-Read this first if you are picking the plan up. Agents have run M2 → Q2 at
-the owner's request ("implement the plan; commit, review and verify live
-as you go"); reviews were by review agents of the same session, not
-independent. Everything is on `main`; the gate is green (see the newest
-log entry for the counts and the bundle). The app is the v3 app, at the
-root URL (V1).
+Read this first if you are picking the plan up. Agents have run M2 → SV2 and
+closed PV1–PV3 at the owner's request ("implement the plan; commit, review
+and verify live as you go"); reviews were by review agents of the same
+session, or by the implementing agent where the log says so — not
+independent. Everything is on `main`; the gate is green (see the newest log
+entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
-**Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see its log;
-the renderer is no longer windowed, decision 23), P3 on the web (desktop
-PDF/A waits for DT1/DT2), V1, Q3, Q2, SV2.
+**Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
+on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
 
-**Built, functionally verified, not closed — PV1, PV2, PV3**
-(`packages/ui/src/page/`, `packages/ui/src/app/`; in `pnpm dev`,
-`__seedFixture()` seeds LS-001 and a 300-line draft).
-Verified live on 2026-11-07 (see the log): every field type on the page;
-undo of each structure edit (keyboard move, drag, duplicate, delete, a
-citation from the line menu, annex attach / retitle / reorder / remove,
-client link, payments); zoom at a point; screenshots at 50 %, 100 %,
-200 %; issuing, a second invoice and a credit note; a simulated Arabic IME
-session. What is left before they close:
-1. **Performance in a visible pane** (this session's pane was hidden
-   throughout, so no timing was taken): PV1's 60 fps scroll with LS-001
-   and 300 lines (now one SVG of every page — decision 23's first-paint
-   cost, 63 ms at 300 lines, is over the 50 ms task budget); PV2's
-   edit → pixels numbers; P2's worker recycling and `#/bench`.
-2. **A real IME** (Japanese, Arabic): only composition events were
-   simulated.
-3. **Decide (owner/design):** edit-mode affordances (notes, footer text,
-   empty address lines) take space, so the Page view can paginate
-   differently from the PDF. Recommendation: they take none — the Page
-   view is the PDF (pillar 1) — and empty optional blocks are added from
-   the side panel or a "+" in the margin, as lines are.
-4. **The unit is not on the page:** neither starter design prints a unit
-   column, so a line's unit can't be edited anywhere yet. DS2 (columns)
-   should offer it, or the quantity cell should print it.
-5. The `impeccable` critique of the new UI (CLAUDE.md) has not been run.
-6. Arabic text prints lighter than the Latin around it (Noto Sans Arabic
+**Open, in the order they should be taken:**
+1. **CJK fonts** (owner approved, 2026-11-16). Japanese typed through a real
+   IME composes correctly and prints as tofu: no bundled font has the
+   glyphs (the "Check the page" warning says so). Decision 26: Noto Sans
+   JP, SC, TC and KR, one weight each (the region subsets, Regular), loaded
+   into the renderer only when a document needs one, cached for offline
+   use after first use — not precached.
+2. **The owner's undo re-test.** In the IME test the owner pressed Cmd+Z
+   twice after a Japanese and an Arabic title edit: the first cleared the
+   Arabic title, the second restored both titles. One cause was found and
+   fixed (on a non-Latin layout Cmd+Z fell through to the field's own
+   undo — `historyKey`); it could not be reproduced with synthetic keys, so
+   ask the owner to repeat it once the CJK fonts are in: each Cmd+Z should
+   undo one field's edit.
+3. **300 lines while typing.** Edit → pixels is 148 ms median at 300 lines
+   (compile is ~107 ms of it), and the render worker passes its 640 MB
+   limit about every 50 keystrokes there (~9 MB an edit), which shows as a
+   ~1.5 s wait for the page (the typed text itself shows at once). For A1:
+   the options in P2's log, and a cheaper recycle (a warm spare worker).
+4. Opening a 300-line document costs two long tasks (174 and 189 ms) —
+   decision 23's first paint. For A1.
+5. **The unit is not on the page:** neither starter design prints a unit
+   column, so a line's unit is edited only in the Sheet view. DS2 (columns)
+   should offer it.
+6. The `impeccable` critique of the Page view, the Sheet view and the new
+   "Add to the page" list has not been run — with DS1, on the whole UI.
+7. Arabic text prints lighter than the Latin around it (Noto Sans Arabic
    has 400 and 700 only, titles ask for 500/600) — DS1's font choices.
 
 **Browser-pane caution.** When the Claude window is not on screen the pane
 runs as a background page: no animation frames, throttled timers. Timing
-measured there is meaningless and rAF-based code (the bench) stalls. Use
-`mcp__ccd_view__show_pane` and ask the owner to keep the window visible for
-performance checks.
+measured there is meaningless and rAF-based code (the bench) stalls. Check
+`document.visibilityState` and count animation frames for a second before
+any timed run; ask the owner to keep the window visible. Timings are taken
+on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
+"web-build" preview: production React with `__seedFixture()` and `#/bench`
+(run `pnpm build` afterwards: the gate's build has neither). The service
+worker keeps serving the previous build to an open tab: unregister it and
+clear the caches before measuring a new one.
 
-**Next, in order:** close PV1–PV3 (above) → SV3–SV4 → DS1–DS4 →
-DT1–DT5 → A1–A3. Owner-blocked: R0, DT6–DT9, A4's decisions.
+**Next, in order:** CJK fonts → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
+`spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
 run, VoiceOver); SV2's leftovers are in its 2026-11-09 log entry.
 
@@ -109,7 +115,8 @@ then committed; `idle()` before a hand-over); the record view's field map
 (`packages/document/src/view.ts`) is what the page editor edits through
 (`packages/ui/src/page/fieldCommands.ts`); the render worker is disposable
 (README invariant 32); engine-backed inputs keep a queue of pending echoes
-(`packages/ui/src/fields.tsx`, `PageEditor.tsx`).
+(`packages/ui/src/fields.tsx`, `PageEditor.tsx`); the Page view is laid out
+exactly as the PDF (README invariant 44).
 
 ## Status board
 
@@ -135,9 +142,9 @@ then committed; `idle()` before a hand-over); the record view's field map
 | P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | done on the web (desktop PDF/A with DT2; upstream issue: **Owner**) |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
-| PV1 | Page canvas: pages, zoom, rendering | P2, M4 | in progress (built; checks open) |
-| PV2 | Editing on the page | PV1 | in progress (built; checks open) |
-| PV3 | Structure edits: lines, annexes, clients | PV2 | in progress (built; checks open) |
+| PV1 | Page canvas: pages, zoom, rendering | P2, M4 | done |
+| PV2 | Editing on the page | PV1 | done (CJK fonts and the owner's undo re-test: see the hand-off) |
+| PV3 | Structure edits: lines, annexes, clients | PV2 | done |
 | V1 | The app on v3: switch over, delete v2 | PV3, P3, M5 | done (spikes/typst kept: **Owner**) |
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
@@ -418,6 +425,24 @@ it, write it here as an amendment.
     a screen reader gets only a shadow table, ~100 kB more, and its own
     styling to keep in step); TanStack Table (headless state this grid does
     not need: its columns are the document's).
+
+26. **CJK fonts are loaded when a document needs them: Noto Sans JP, SC, TC
+    and KR, the region subsets, Regular only** (2026-11-16, owner approved
+    the fonts and left the cut to the agent). A real Japanese IME session
+    printed tofu: Inter and Noto Sans have no CJK glyphs. One weight of
+    each region's subset is 4–8 MB (about 23 MB in all); every weight of
+    the pan-CJK font would be over 100 MB. They are not precached with the
+    app (the install would grow by more than the app itself): the renderer
+    is given one when a document holds that script, and the service worker
+    keeps it from then on, so it works offline after first use; desktop
+    ships them in the package. A heavier weight asked of them prints in
+    Regular (Typst takes the nearest), never as tofu. Rejected: cutting the
+    fonts down to "common" characters (a name outside the cut would print
+    as tofu on a legal document — the user's data comes first); slicing by
+    unicode-range as web fonts do (the browser picks slices from CSS; Typst
+    picks one face per family, so each slice would be a family of its own,
+    over a hundred fallbacks deep); variable fonts (Typst sets only their
+    default instance).
 
 ## Open decisions — Owner
 
@@ -1272,6 +1297,64 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-16 — PV1–PV3 closed.** *Decided by the owner:* edit-mode
+  affordances take no room — **the Page view is the PDF**. An empty value
+  inside a line that prints anyway (a party's name, a line's title, unit or
+  custom cell) is an affordance when editing and the same text hidden in
+  print (`ghost`, Typst's `hide`), so both lay out alike; an empty optional
+  line or block (due date, terms, an address line, city, country, email,
+  notes, thank-you line, footer text) is left out of both and added from
+  **"Add to the page"** in the side panel: it opens on the page, and is put
+  away again if left empty. `recordView` takes `open` (the field being
+  added) and returns `closed` (what the list offers). LS-001 in the Page
+  view is now 2 pages, as its PDF (it was 3). A render test holds every
+  printed field where the Page view puts it — both designs; LS-001, a
+  sparse draft, 40 lines.
+  *Found by measuring, fixed:* (1) the bench hung at 300 lines: an edit
+  merged into the whole re-render a worker recycle queues took the
+  recycle's time, so its result looked older than the edit it showed
+  (`RenderClient`, tested). (2) **Edit → pixels at 300 lines was 402 ms**,
+  two long tasks a keystroke: a patch resets every page group's `style`,
+  `cullPages` then read `scrollTop` — a 59 ms forced layout with all 14
+  pages visible — and hiding them again cost a ~130 ms repaint. `cullPages`
+  now reads the scroll position kept from the scroll and resize events:
+  148 ms, no long task. (Hiding by stylesheet rules instead was tried and
+  dropped: scrolling fell from 112 to 106 fps.) (3) On a non-Latin
+  keyboard layout Cmd/Ctrl+Z was not recognised (`key` is the layout's
+  letter) and fell through to the field's own undo: `historyKey` reads the
+  physical key then (tested; the Sheet view's editor uses it too).
+  *Measured* (performance build — production React with the seed —
+  browser pane visible at 120 Hz, Apple Silicon, unthrottled; the pane
+  cannot throttle the CPU, so there is no 4× run). **Page scroll**
+  (scripted, 1,440 px/s, frame-to-frame times): LS-001 120 fps, median
+  8.3 ms, max 9.4–16.6 ms, no frame over 16.7 ms in two runs; 300 lines
+  112.9 fps, median 8.3, p95 9.2, p99 33.4, max 50 ms — 12 of 904 frames
+  over 16.7 ms, each a culled page first drawn; at 7,200 px/s 102 fps, p95
+  16.7 ms. **Edit → pixels in the Page view** (40 edits to a title, from
+  the input event to the frame after the SVG changed): LS-001 medians
+  37.2 / 38.8 / 48.6 ms and p95 74.9 / 106.8 / 58.9 ms over three runs, no
+  long task (budget ≤ 100 ms p95 at 50 lines: met in two runs of three at
+  26 lines — A1 calibrates with a harness); 300 lines median 148 ms, p95
+  238–281 ms with the recycles in it. **`#/bench`** (development build,
+  render only): 26 lines median 23.8, p95 30.8 ms; 100 lines 58.6 / 84.9;
+  300 lines worker 113 ms, edit → pixels 292 ms there (the bench page
+  draws every page, with no culling). **Worker recycling, live:** 1,000
+  edits of LS-001 ended at 243 MB of WASM memory (152 → 243; unbounded it
+  reached 2.7 GB), median 24.8, p95 31.2 ms, the longest edit 484 ms — a
+  recycle. Opening the 300-line draft: pages drawn 1.16 s after the click,
+  two long tasks (174, 189 ms).
+  *The real IME* (owner, macOS, the performance build): Japanese romaji
+  → 日本語 composed and committed correctly, then printed as three tofu
+  boxes with "No bundled font can print “日” “本” “語”" (decision 26);
+  Arabic typed and printed right. Cmd+Z twice: the first cleared the
+  Arabic title, the second restored both titles — see the hand-off, item
+  2. *Verified live* (development build): "+ Notes" opens the note on the
+  page with focus in it, typing prints it and Tab moves on; "+ Footer
+  text" left empty goes away and its button returns; no console errors.
+  *Review:* by the implementing agent against the checks above, not
+  independent. *Not verified:* a 4× throttled run; VoiceOver on the "Add
+  to the page" list. *Left:* the hand-off's list.
 
 - **2026-11-09 — SV2 closed: the Sheet view's Columns panel.**
   *Built:* `sheet/ColumnsPanel.tsx` — "Columns" above the grid: add (named

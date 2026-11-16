@@ -62,8 +62,9 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3.
-**Evals** (`evals/`, `pnpm eval`) are part of the gate: every defect the
-owner sees in the running app gets one (CLAUDE.md › Verifying).
+**Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
+defects that are major regressions or bad experiences, or that keep coming
+back — not every defect (CLAUDE.md › Verifying, the owner's rule).
 
 **Open, in the order they should be taken:**
 1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*

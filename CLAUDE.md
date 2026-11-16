@@ -131,11 +131,16 @@ flips: migrate it, and test the migration (see *Reliability*).
   for errors as well as the screen.
 - **Report honestly.** Say what you saw, what you could not check, and what you
   substituted. "The fixture already had annexes" is not "attached an annex".
-- **A defect seen in the running app gets an eval.** `evals/*.eval.ts`
-  (Playwright, the production build in Chrome) reproduces it the way it
-  happened and checks what the user saw. Prove the eval by putting the
-  defect back: it must fail, with the symptom. Evals never get weaker to
-  pass — if one fails, the defect is back.
+- **Evals guard the defects that matter, not every defect.** Write one
+  (`evals/*.eval.ts`: Playwright, the production build in Chrome) for a
+  defect that is a major regression or a bad user experience (lost or
+  wrong data, a flashing or broken page, undo that misbehaves), or one that
+  keeps coming back — a change most agents would plausibly reintroduce.
+  A small or one-off defect gets a unit test or nothing beyond its fix.
+  An eval reproduces the defect the way it happened and checks what the
+  user saw; prove it by putting the defect back — it must fail, with the
+  symptom. Evals never get weaker to pass: if one fails, the defect is
+  back.
 
 ## Recording decisions
 

@@ -293,11 +293,13 @@ the part they protect — when a task removes one, it removes it here too.
     issuing makes the same choice (`font-plan.ts`), so the PDF prints what
     the page showed.
 
-47. **The page's SVG is sized from its own viewBox**, never from the page
-    size the renderer reports: typst.ts rounds the viewBox up to whole
-    points, and an SVG sized otherwise is shrunk to fit and centred, so
-    every field box drifts from its text (10 px at the ends of a 300-line
-    document).
+47. **The page's SVG is sized from its own viewBox, in the same task as
+    every patch** (`sizeSvg`). typst.ts rounds the viewBox up to whole
+    points: an SVG sized from the page size the renderer reports is shrunk
+    to fit and centred, so every field box drifts from its text (10 px at
+    the ends of a 300-line document). And a patch rewrites the root's
+    `style`: sized later (a React effect), a frame paints the page at its
+    intrinsic size — a flash on every keystroke.
 
 ### The database's name
 

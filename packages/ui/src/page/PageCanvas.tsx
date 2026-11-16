@@ -177,6 +177,7 @@ export function PageCanvas({ documentId, design, data, han, overlay, onWarnings,
         return;
       }
       if (!svg) return;
+      sizeSvg(svg, kRef.current);
       setRendered({ fields: r.fields, pages: r.pages, offsets: pageOffsets(svg) });
       // A patch resets the page groups' attributes: hide the far ones again.
       cullPages();
@@ -199,16 +200,16 @@ export function PageCanvas({ documentId, design, data, han, overlay, onWarnings,
   // from the exact page size instead, the browser shrank the drawing to fit
   // and centred it, and the field boxes drifted from their text by up to
   // ~10 px at the ends of a 300-line document (owner, 2026-11-16).
+  //
+  // A patch rewrites the root's attributes, `style` included, so the size
+  // is set again in the same task as every patch (`onRendered`): left to
+  // this effect, which runs after React's re-render — a later task — the
+  // browser painted a frame of the page at its intrinsic size, smaller and
+  // to the left, on every keystroke (the owner's recording, 2026-11-16).
   useLayoutEffect(() => {
     const svg = stageRef.current?.querySelector("svg");
-    if (svg) {
-      const vb = svg.viewBox.baseVal;
-      const w = vb && vb.width > 0 ? vb.width : page0.width;
-      const h = vb && vb.height > 0 ? vb.height : docHeightPt;
-      svg.style.width = `${w * k}px`;
-      svg.style.height = `${h * k}px`;
-    }
-  }, [k, page0.width, docHeightPt, rendered]);
+    if (svg) sizeSvg(svg, k);
+  }, [k, rendered]);
 
   // Where the reader was: restored once the first render has its height.
   useLayoutEffect(() => {
@@ -433,4 +434,14 @@ function createPageStore(): PageStore {
 /** The page in the middle of the screen, re-rendering only its reader. */
 export function useCurrentPage(store: PageStore): number {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+/** Sizes the page's SVG for `k` px per pt, from its own viewBox (see where it is called). */
+function sizeSvg(svg: SVGSVGElement, k: number): void {
+  const vb = svg.viewBox.baseVal;
+  if (!vb || !(vb.width > 0) || !(vb.height > 0)) return;
+  const width = `${vb.width * k}px`;
+  const height = `${vb.height * k}px`;
+  if (svg.style.width !== width) svg.style.width = width;
+  if (svg.style.height !== height) svg.style.height = height;
 }

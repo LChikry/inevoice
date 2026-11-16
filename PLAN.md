@@ -65,27 +65,8 @@ on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
 
 **Open, in the order they should be taken:**
 1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*
-2. **Undo after an IME edit — fixed, re-test with the owner; and a flash.**
-   The owner's re-test (2026-11-16, production build, CJK fonts in):
-   Japanese and Arabic print right; the Arabic title undid in one step, but
-   the Japanese one took two (title → empty → original). Cause: the IME
-   clears the selection as the composition starts (an edit), and commits
-   the converted text seconds later, past the 1.5 s typing window — two
-   steps. Fixed: the commit at composition end `continues` the step when
-   the field sent an edit as the composition began (engine test; the
-   field skips composition input events). Not yet re-tested by the owner.
-   **The owner also saw the screen flash on the first Cmd+Z** ("very
-   bad"). Not reproduced: an undo by Cmd+Z after a title edit on the
-   300-line draft patched the page (no whole redraw, no "Laying out"
-   notice). After the IME fix the owner's undo works with no flash, but
-   **"the whole app flashes whenever I type"** (300-line draft). Not
-   reproduced: 30 keystrokes there gave no whole redraw and no font
-   reload. The owner also showed the hover box half a line above its
-   text — found and fixed (the SVG was sized from the exact page width
-   while typst.ts rounds its viewBox up, so the drawing was shrunk and
-   centred: boxes drifted up to 10 px at a long document's ends; now
-   within 0.1 px). Ask the owner whether the flash remains with that fix;
-   if so, what flashes (the page, the boxes, the whole window).
+2. *(Done 2026-11-16: undo after an IME edit, the typing flash and the
+   field boxes' drift — see the log; the owner confirmed the undo.)*
 3. **300 lines while typing.** Edit → pixels is 148 ms median at 300 lines
    (compile is ~107 ms of it), and the render worker passes its 640 MB
    limit about every 50 keystrokes there (~9 MB an edit), which shows as a
@@ -112,7 +93,7 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Next, in order:** the owner's undo re-test and the flash (item 2) → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+**Next, in order:** SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -1306,6 +1287,29 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-16 — PV2 follow-ups from the owner's tests.** (1) **An IME
+  edit took two undo steps** (title → empty → old): the composition
+  clears the selection as it starts and commits seconds later, past the
+  1.5 s typing window. `editDocument` gains `continues`; the field sends
+  it at composition end when it sent an edit as the composition began,
+  and skips input events inside a composition (engine test). Owner: "Undo
+  is working now great". (2) **The page flashed on every keystroke**
+  (owner's screen recording: frame-difference analysis showed the page
+  drawn for one frame smaller and to the left). A patch rewrites the SVG
+  root's attributes, `style` included, and its size was restored only in a
+  React layout effect, which runs after a re-render React schedules as a
+  later task — so a frame could paint at the SVG's intrinsic size. The
+  size is now set in the same task as the patch (`sizeSvg`). Probe: at the
+  end of each patch's task the SVG was unsized 20 times in 40 before, 0 in
+  20 after. (3) **Field boxes drifted from their text** in long documents
+  (owner's screenshot, 300 lines): typst.ts rounds the viewBox up to whole
+  points, and the SVG was sized from the exact page width, so the drawing
+  was shrunk and centred — up to 10 px off at the ends. Sized from its
+  viewBox, boxes are within 0.1 px of their text across the document
+  (measured against the drawn glyphs' boxes). README invariant 47.
+  *Review:* by the implementing agent, not independent. *Not verified by
+  the owner yet:* the flash fix (the probe stands in).
 
 - **2026-11-16 — CJK fonts on demand (decision 26, from PV2's IME test).**
   `packages/document/fonts/`: Noto Sans JP, SC, TC, KR, Regular, the region

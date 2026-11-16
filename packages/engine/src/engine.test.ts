@@ -379,6 +379,29 @@ describe("undo and redo", () => {
     expect(h.doc(draft).notes).toBe("Thanks");
   });
 
+  it("keeps an edit marked `continues` in the step before it, however long after (an IME composition)", async () => {
+    // Found with a real Japanese IME (2026-11-16): the selection is cleared
+    // as the composition starts, the converted text arrives seconds later,
+    // and each was an undo step of its own — Cmd+Z left the field empty.
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Before" } });
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "" } });
+    h.clock.now += 6000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "日本語" }, continues: true });
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).notes).toBe("Before");
+    // Never across fields: `continues` joins only the same field's step.
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["footerText"], value: "Foot" } });
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "Note" }, continues: true });
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).notes).toBe("Before");
+    expect(h.doc(draft).footerText).toBe("Foot");
+  });
+
   it("keeps one history per view", async () => {
     const h = await harness();
     const { draft } = await setUp(h);

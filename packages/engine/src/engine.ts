@@ -156,6 +156,8 @@ interface UndoEntry {
   changes: RecordChange[];
   /** Consecutive edits of one field, close in time, undo as one step. */
   coalesce?: string;
+  /** Joins the step before it whatever the time between (the command's `continues`). */
+  continues?: true;
   at: number;
 }
 
@@ -370,7 +372,7 @@ export class Engine {
       case "createDraft":
         return this.createDraft(client, commandId, c);
       case "editDocument":
-        return this.editDocument(client, commandId, c.id, c.edit);
+        return this.editDocument(client, commandId, c.id, c.edit, c.continues === true);
       case "duplicateDocument":
         return this.duplicateDocument(client, commandId, c.id, c.newId);
       case "deleteDraft": {
@@ -444,7 +446,7 @@ export class Engine {
     commandId: string,
     kind: string,
     changes: Array<RecordChange & { record: Business | Client | Document | Payment }>,
-    undo: { label: string; coalesce?: string } | undefined,
+    undo: { label: string; coalesce?: string; continues?: true } | undefined,
     extra: Write[] = [],
   ): Promise<CommandResult> {
     if (changes.length === 0 && extra.length === 0) return { ok: true };
@@ -688,7 +690,7 @@ export class Engine {
     );
   }
 
-  private editDocument(client: string, commandId: string, id: string, edit: DocumentEdit): Promise<CommandResult> {
+  private editDocument(client: string, commandId: string, id: string, edit: DocumentEdit, continues = false): Promise<CommandResult> {
     const base = this.get("documents", id);
     if (base.status === "issued") throw refuse("refused", "An issued document cannot be edited: correct it with a credit note");
     if (base.deletedAt !== undefined) throw refuse("notFound", "That draft was deleted");
@@ -714,6 +716,7 @@ export class Engine {
     return this.commit(client, commandId, kind, [{ table: "documents", id, ...made, record: made.next }], {
       label,
       ...(coalesce ? { coalesce } : {}),
+      ...(coalesce && continues ? { continues: true } : {}),
     });
   }
 
@@ -1053,7 +1056,7 @@ export class Engine {
     if (
       entry.coalesce !== undefined &&
       last?.coalesce === entry.coalesce &&
-      entry.at - last.at < COALESCE_MS &&
+      (entry.continues === true || entry.at - last.at < COALESCE_MS) &&
       last.changes.length === 1 &&
       entry.changes.length === 1
     ) {

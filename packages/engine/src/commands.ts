@@ -141,7 +141,17 @@ export const CommandSchema = z.discriminatedUnion("type", [
     id: IdSchema.optional(),
     clientId: IdSchema.optional(),
   }),
-  z.strictObject({ type: z.literal("editDocument"), id: IdSchema, edit: DocumentEditSchema }),
+  z.strictObject({
+    type: z.literal("editDocument"),
+    id: IdSchema,
+    edit: DocumentEditSchema,
+    /**
+     * Part of the same undo step as the previous edit of this field, however
+     * long after it: the text an IME composition commits, seconds after the
+     * composition cleared the selection. Ignored for any other field.
+     */
+    continues: z.literal(true).optional(),
+  }),
   z.strictObject({ type: z.literal("duplicateDocument"), id: IdSchema, newId: IdSchema.optional() }),
   z.strictObject({ type: z.literal("deleteDraft"), id: IdSchema }),
   /** Issue a draft. Its warnings must have been shown: `acceptWarnings` says they were. */

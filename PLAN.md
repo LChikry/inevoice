@@ -65,13 +65,20 @@ on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
 
 **Open, in the order they should be taken:**
 1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*
-2. **The owner's undo re-test.** In the IME test the owner pressed Cmd+Z
-   twice after a Japanese and an Arabic title edit: the first cleared the
-   Arabic title, the second restored both titles. One cause was found and
-   fixed (on a non-Latin layout Cmd+Z fell through to the field's own
-   undo — `historyKey`); it could not be reproduced with synthetic keys, so
-   ask the owner to repeat it once the CJK fonts are in: each Cmd+Z should
-   undo one field's edit.
+2. **Undo after an IME edit — fixed, re-test with the owner; and a flash.**
+   The owner's re-test (2026-11-16, production build, CJK fonts in):
+   Japanese and Arabic print right; the Arabic title undid in one step, but
+   the Japanese one took two (title → empty → original). Cause: the IME
+   clears the selection as the composition starts (an edit), and commits
+   the converted text seconds later, past the 1.5 s typing window — two
+   steps. Fixed: the commit at composition end `continues` the step when
+   the field sent an edit as the composition began (engine test; the
+   field skips composition input events). Not yet re-tested by the owner.
+   **The owner also saw the screen flash on the first Cmd+Z** ("very
+   bad"). Not reproduced: an undo by Cmd+Z after a title edit on the
+   300-line draft patched the page (no whole redraw, no "Laying out"
+   notice). Suspects to check with the owner's steps in a visible pane: a
+   worker recycle (a whole redraw), the open field's input re-mounting.
 3. **300 lines while typing.** Edit → pixels is 148 ms median at 300 lines
    (compile is ~107 ms of it), and the render worker passes its 640 MB
    limit about every 50 keystrokes there (~9 MB an edit), which shows as a
@@ -98,7 +105,7 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Next, in order:** the owner's undo re-test (item 2) → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+**Next, in order:** the owner's undo re-test and the flash (item 2) → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled

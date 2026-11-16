@@ -512,9 +512,10 @@ function FieldInput({
   // The last value sent: Esc must put the original back even before the
   // engine's echo has arrived (a new line's title, typed at once).
   const sent = useRef<{ value: unknown } | undefined>(undefined);
-  const send = (value: unknown) => {
+  const send = (value: unknown, continues = false) => {
     sent.current = { value };
-    void run(fieldCommand(documentId, target, value));
+    const command = fieldCommand(documentId, target, value);
+    void run(continues && command.type === "editDocument" ? { ...command, continues: true } : command);
   };
   const revert = () => {
     const now = JSON.stringify(sent.current ? sent.current.value : target.value);
@@ -687,11 +688,21 @@ function TextInputOver({
   box: FieldBox;
   currency: CurrencyCode;
   typed?: string;
-  onChange: (v: unknown) => void;
+  onChange: (v: unknown, continues?: boolean) => void;
   onKeyDown: (e: KeyboardEvent, multiline: boolean) => void;
   onDone: (how: Done) => void;
 }) {
   const { show, read } = codec(target, currency);
+  /**
+   * An IME composition is one undo step with what it replaced: the
+   * selection it typed over is cleared as it starts (an edit of its own,
+   * sometimes just before `compositionstart`), and its text is committed
+   * at the end, often seconds later — past the engine's typing window. So
+   * the end's commit continues the step when this field sent an edit as
+   * the composition began (found with a real Japanese IME, 2026-11-16).
+   */
+  const lastSentAt = useRef(-Infinity);
+  const composeStartedAt = useRef(Infinity);
   const multiline = target.type === "multiline";
   const [text, setText] = useState(() => typed ?? show(target.value));
   // Values sent and not yet seen back, oldest first: typing faster than the
@@ -737,11 +748,12 @@ function TextInputOver({
     }
   }, [text, multiline]);
 
-  const commit = (t: string) => {
+  const commit = (t: string, continues = false) => {
     const v = read(t);
     if (v === undefined) return; // not a value yet ("12.", "-"): keep what is stored
     pending.current.push(asEcho(v));
-    onChange(v);
+    lastSentAt.current = performance.now();
+    onChange(v, continues);
   };
 
   const props = {
@@ -752,16 +764,21 @@ function TextInputOver({
     spellCheck: target.type === "text" || target.type === "multiline",
     "aria-label": describe(box.id, target),
     "aria-invalid": read(text) === undefined || undefined,
-    onChange: (e: { target: { value: string } }) => {
+    onChange: (e: { target: { value: string }; nativeEvent: Event }) => {
       setText(e.target.value);
-      if (!composing.current) commit(e.target.value);
+      const native = e.nativeEvent as InputEvent;
+      const inComposition = native.isComposing === true || (native.inputType ?? "").includes("Composition");
+      if (!composing.current && !inComposition) commit(e.target.value);
     },
     onCompositionStart: () => {
       composing.current = true;
+      composeStartedAt.current = performance.now();
     },
     onCompositionEnd: (e: { currentTarget: { value: string } }) => {
       composing.current = false;
-      commit(e.currentTarget.value);
+      // 300 ms: the selection's clearing can arrive just before the composition starts.
+      commit(e.currentTarget.value, lastSentAt.current >= composeStartedAt.current - 300);
+      composeStartedAt.current = Infinity;
     },
     onKeyDown: (e: KeyboardEvent) => onKeyDown(e, multiline),
     onBlur: () => onDone("blur"),

@@ -1288,6 +1288,30 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-16 — Evals: the owner's defects kept fixed (owner's request).**
+  The owner asked that the typing flash and the Cmd+Z behaviour become
+  evals "so no future edit will introduce it". pstack (the owner's pointer)
+  has no eval directory: its rule is a cheap regression check of the
+  failure on the surface where it happened, committed with the fix. So:
+  `evals/` (workspace package `@inevoice/evals`), Playwright 1.64.1 driving
+  the production build in the installed Chrome (`channel: "chrome"`, no
+  browser downloaded), each test restoring a fixture backup through the
+  Setup screen; `pnpm eval`, now part of the gate (CLAUDE.md). Six evals,
+  ~25 s: no painted frame of the page at another size while typing, on
+  LS-001 and 300 lines (a MutationObserver at the end of each patch's task
+  and the SVG's width in every animation frame); field boxes within 2.5 px
+  of their text at both ends of 300 lines; one undo step for a Japanese
+  composition over a selection (Chrome's `Input.imeSetComposition`; the
+  selection cleared just before it as macOS's IME does); Cmd/Ctrl+Z on the
+  Arabic layout (`key` "ئ", `code` KeyZ); two fields undone one at a time.
+  *Proved by mutation*, each defect put back and its eval failing with the
+  owner's symptom: sizing only in the effect — 24 and 16 unsized patches;
+  sizing from the page width — a box 14.1 px off; no `continues` — the
+  title left "empty"; `key` only — the Arabic title not undone. Chrome's
+  emulated IME alone did not reproduce the two-step undo (it clears no
+  selection as an edit of its own); the eval says so where it models it.
+  This brings A1's Playwright harness forward; A1 adds the budgets.
+
 - **2026-11-16 — PV2 follow-ups from the owner's tests.** (1) **An IME
   edit took two undo steps** (title → empty → old): the composition
   clears the selection as it starts and commits seconds later, past the

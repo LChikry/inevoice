@@ -5,3 +5,8 @@ dist/
 coverage/
 # What the export test rendered, so the PDFs can be opened and judged.
 .artifacts/
+
+# The evals' fixture library and Playwright output
+evals/.fixtures/
+evals/test-results/
+evals/playwright-report/

@@ -341,6 +341,17 @@ verified by driving it (see `CLAUDE.md`), not by simulating it. One file runs
 in jsdom: `packages/render/src/patch.test.ts`, because the property it guards
 (a patched page equals a whole render) lives in the DOM typst.ts patches.
 
+- **The evals** (`evals/`, `pnpm eval`, part of the gate) are regression
+  checks of what only a real browser shows: Playwright drives the
+  production build (`apps/web/dist`, served by `vite preview` on :4174) in
+  the installed Google Chrome, each test in a fresh profile that restores
+  `evals/.fixtures/library.zip` through the Setup screen (built first by
+  `evals/fixture.build.ts` from the worked example). Each eval is a defect
+  the owner saw, checked by its symptom, and was proved by putting the
+  defect back. Today: no frame of the page painted at another size while
+  typing, field boxes on their text across a 300-line document, one undo
+  step for an IME composition, Cmd/Ctrl+Z from a non-Latin layout, two
+  fields undone one at a time.
 - `packages/storage/src/contract.test.ts` is the port's contract: every
   case runs against every adapter in its `adapters` list, through
   `StoragePort` alone — a new adapter (SQLite, DT2) is added there. Each

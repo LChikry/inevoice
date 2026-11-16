@@ -131,6 +131,11 @@ flips: migrate it, and test the migration (see *Reliability*).
   for errors as well as the screen.
 - **Report honestly.** Say what you saw, what you could not check, and what you
   substituted. "The fixture already had annexes" is not "attached an annex".
+- **A defect seen in the running app gets an eval.** `evals/*.eval.ts`
+  (Playwright, the production build in Chrome) reproduces it the way it
+  happened and checks what the user saw. Prove the eval by putting the
+  defect back: it must fail, with the symptom. Evals never get weaker to
+  pass — if one fails, the defect is back.
 
 ## Recording decisions
 
@@ -176,8 +181,10 @@ pnpm dev          # web app on :5173
 pnpm test         # vitest, node-only: packages/*/src and apps/*/src **/*.test.ts
 pnpm typecheck
 pnpm build
+pnpm eval         # evals/: the browser regression checks, on the build above
 ```
 
-**The gate:** `pnpm test && pnpm typecheck && pnpm build` passes on every
-commit. There is no linter. `__seedFixture()` in the browser console (dev
+**The gate:** `pnpm test && pnpm typecheck && pnpm build && pnpm eval` passes
+on every commit (the evals need Google Chrome installed; `pnpm eval` runs on
+what `pnpm build` last built, so build first). There is no linter. `__seedFixture()` in the browser console (dev
 only) wipes the database and seeds the worked example.

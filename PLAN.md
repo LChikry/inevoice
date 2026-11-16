@@ -77,8 +77,15 @@ on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
    **The owner also saw the screen flash on the first Cmd+Z** ("very
    bad"). Not reproduced: an undo by Cmd+Z after a title edit on the
    300-line draft patched the page (no whole redraw, no "Laying out"
-   notice). Suspects to check with the owner's steps in a visible pane: a
-   worker recycle (a whole redraw), the open field's input re-mounting.
+   notice). After the IME fix the owner's undo works with no flash, but
+   **"the whole app flashes whenever I type"** (300-line draft). Not
+   reproduced: 30 keystrokes there gave no whole redraw and no font
+   reload. The owner also showed the hover box half a line above its
+   text — found and fixed (the SVG was sized from the exact page width
+   while typst.ts rounds its viewBox up, so the drawing was shrunk and
+   centred: boxes drifted up to 10 px at a long document's ends; now
+   within 0.1 px). Ask the owner whether the flash remains with that fix;
+   if so, what flashes (the page, the boxes, the whole window).
 3. **300 lines while typing.** Edit → pixels is 148 ms median at 300 lines
    (compile is ~107 ms of it), and the render worker passes its 640 MB
    limit about every 50 keystrokes there (~9 MB an edit), which shows as a

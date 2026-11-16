@@ -193,12 +193,20 @@ export function PageCanvas({ documentId, design, data, han, overlay, onWarnings,
   // A zoom or a resize changes what is near the screen.
   useEffect(() => cullPages(), [k, viewport]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The SVG is drawn in pt; its CSS size sets the zoom.
+  // The SVG is drawn in pt; its CSS size sets the zoom — from its own
+  // viewBox, so one unit is exactly `k` px. typst.ts rounds the viewBox up
+  // to whole points (596 × 11788 for 14 A4 pages of 595.28 × 841.89): sized
+  // from the exact page size instead, the browser shrank the drawing to fit
+  // and centred it, and the field boxes drifted from their text by up to
+  // ~10 px at the ends of a 300-line document (owner, 2026-11-16).
   useLayoutEffect(() => {
     const svg = stageRef.current?.querySelector("svg");
     if (svg) {
-      svg.style.width = `${page0.width * k}px`;
-      svg.style.height = `${docHeightPt * k}px`;
+      const vb = svg.viewBox.baseVal;
+      const w = vb && vb.width > 0 ? vb.width : page0.width;
+      const h = vb && vb.height > 0 ? vb.height : docHeightPt;
+      svg.style.width = `${w * k}px`;
+      svg.style.height = `${h * k}px`;
     }
   }, [k, page0.width, docHeightPt, rendered]);
 

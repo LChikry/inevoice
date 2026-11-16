@@ -61,14 +61,45 @@ describe("the WASM render host", () => {
     expect(second.warnings).toEqual([]);
   }, 60_000);
 
-  it("warns about characters no bundled font has, instead of printing an empty box", async () => {
+  it("reports the characters none of its fonts has, instead of printing an empty box in silence", async () => {
     const { host } = await started;
     const doc = ls001();
     doc.lines[0] = { ...doc.lines[0]!, title: "Tea 🍵 — 茶" };
     const out = await host.render(request(doc, "b"));
-    expect(out.warnings.join(" ")).toMatch(/🍵/);
-    expect(out.warnings.join(" ")).toMatch(/茶/);
+    expect(out.missing).toEqual(["🍵", "茶"]);
+    expect(out.warnings).toEqual([]);
   }, 60_000);
+
+  // PLAN decision 26: a real Japanese IME session printed 日本語 as three
+  // empty boxes. With the font loaded on demand, the same text is drawn —
+  // in the page's SVG and in the PDF — and nothing is reported missing.
+  it("prints CJK text once its font is loaded, on the page and in the PDF", async () => {
+    const jp = new Uint8Array(readFileSync(join(fontDir, "NotoSansJP-Regular.otf")));
+    const { host } = await WasmRenderer.start({
+      compilerModule: () => wasm("@myriaddreamin/typst-ts-web-compiler"),
+      rendererModule: () => wasm("@myriaddreamin/typst-ts-renderer"),
+      fonts: [...fonts, jp],
+      fallbackFamilies: ["Noto Sans JP"],
+    });
+    const { host: plain } = await started;
+    const doc = ls001();
+    doc.lines[0] = { ...doc.lines[0]!, title: "日本語のタイトル" };
+    doc.buyer = { ...doc.buyer!, name: "株式会社テスト" };
+    const without = await plain.render(request(doc, "cjk"));
+    expect([...without.missing].sort()).toEqual([...new Set("日本語のタイトル株式会社テスト")].sort());
+    const out = await host.render(request(doc, "cjk"));
+    expect(out.missing).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    // Drawn: the glyphs are outlines the tofu box is not (far more path data).
+    expect(out.svg.length).toBeGreaterThan(without.svg.length + 2000);
+    const print = recordView(doc, computeTotals(doc, LS001_PAYMENTS), { mode: "print" }).data;
+    const pdf = await host.pdf(JSON.stringify(CLASSIC), JSON.stringify(print));
+    const text = Buffer.from(pdf).toString("latin1");
+    expect(text).toMatch(/NotoSansJP/);
+    // A family that is not loaded is never named: Typst would warn of it.
+    const again = await plain.render(request(ls001(), "cjk-2"));
+    expect(again.warnings).toEqual([]);
+  }, 120_000);
 
   for (const lines of [26, 100, 300]) {
     it(`times 15 edits at ${lines} lines`, async () => {

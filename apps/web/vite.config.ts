@@ -37,6 +37,18 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 48 * 1024 * 1024,
         navigateFallback: "/index.html",
         cleanupOutdatedCaches: true,
+        // The fonts loaded on demand (CJK, PLAN decision 26) are the app's
+        // only .otf files: not precached — 23 MB most users never need —
+        // but kept from their first use, so a script works offline once it
+        // has been used. Their file names carry a content hash, so a cached
+        // one is never stale.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }: { url: URL }) => url.pathname.endsWith(".otf"),
+            handler: "CacheFirst",
+            options: { cacheName: "inevoice-fonts-on-demand", cacheableResponse: { statuses: [200] } },
+          },
+        ],
       },
     }),
   ],

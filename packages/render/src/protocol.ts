@@ -34,7 +34,17 @@ export interface PageSize {
 }
 
 export const ToRenderSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("init"), fonts: z.array(z.string()) }),
+  z.strictObject({
+    type: z.literal("init"),
+    /** The bundled fonts, by URL: the renderer cannot start without them. */
+    fonts: z.array(z.string()),
+    /**
+     * The fonts loaded on demand that this document needs, in fallback
+     * order. One that cannot be fetched (offline, never used before) is
+     * left out and named in `ready`: the renderer starts without it.
+     */
+    optionalFonts: z.array(z.strictObject({ url: z.string(), family: z.string() })),
+  }),
   z.strictObject({
     type: z.literal("render"),
     seq: z.int(),
@@ -74,7 +84,7 @@ export interface RenderTimings {
 }
 
 export type FromRender =
-  | { type: "ready"; timings: Record<string, number> }
+  | { type: "ready"; timings: Record<string, number>; /** URLs of the optional fonts that could not be fetched. */ failedFonts: string[] }
   | {
       type: "rendered";
       seq: number;
@@ -83,8 +93,10 @@ export type FromRender =
       diff: boolean;
       fields: FieldBox[];
       pages: PageSize[];
-      /** Characters no bundled font can draw, and the compiler's warnings. */
+      /** The compiler's warnings. */
       warnings: string[];
+      /** The characters none of the worker's fonts can print (each once). */
+      missing: string[];
       timings: RenderTimings;
     }
   | { type: "files"; id: number; files: Array<{ fileName: string; bytes: Uint8Array }> }

@@ -1,7 +1,8 @@
 /// <reference path="./assets.d.ts" />
 import type { Design, PageData } from "@inevoice/document";
 import { patchRoot } from "@myriaddreamin/typst.ts/dist/esm/render/svg/patch.mjs";
-import { BUNDLED_FONT_URLS } from "./fonts";
+import { BUNDLED_FONT_URLS, OPTIONAL_FONTS } from "./fonts";
+import { fontsToLoad, type OptionalFontId } from "./scripts";
 import type { FieldBox, FromRender, PageSize, RenderTimings, ToRender } from "./protocol";
 
 /**
@@ -32,7 +33,13 @@ export interface Rendered {
   diff: boolean;
   fields: FieldBox[];
   pages: PageSize[];
+  /** The compiler's warnings, and the characters no font the app has can print. */
   warnings: string[];
+  /**
+   * Some characters print as empty boxes in this render because their font
+   * is being loaded (PLAN decision 26): a whole render with it follows.
+   */
+  loadingFonts: boolean;
   timings: RenderTimings;
   /** When the oldest edit this render includes was made (`performance.now()`). */
   editedAt: number;
@@ -58,6 +65,8 @@ export interface RenderRequest {
   data: PageData;
   /** The page lost its SVG (remounted): send a whole one. */
   full?: boolean;
+  /** Whose Han characters this document's most likely are (`hanPreference`), to pick the font loaded for them. */
+  han?: OptionalFontId;
 }
 
 /** The part of `Worker` the client uses — a fake one in tests. */
@@ -70,6 +79,8 @@ export interface WorkerLike {
 
 export interface RenderClientOptions {
   fonts?: readonly string[];
+  /** The fonts loaded on demand (default: the app's CJK fonts). */
+  optionalFonts?: Partial<Record<OptionalFontId, { url: string; family: string }>>;
   softLimitMB?: number;
   hardLimitMB?: number;
   idleMs?: number;
@@ -80,6 +91,11 @@ export class RenderClient {
   readonly ready: Promise<Record<string, number>>;
   private readonly createWorker: () => WorkerLike;
   private readonly fonts: readonly string[];
+  private readonly optional: Partial<Record<OptionalFontId, { url: string; family: string }>>;
+  /** The optional fonts every worker from now on starts with, in fallback order. */
+  private loaded: OptionalFontId[] = [];
+  /** Those that could not be fetched: not asked for again by this client. */
+  private readonly failed = new Set<OptionalFontId>();
   private readonly soft: number;
   private readonly hard: number;
   private readonly idleMs: number;
@@ -98,7 +114,7 @@ export class RenderClient {
   private readonly listeners = new Set<(r: Rendered) => void>();
   private readonly errorListeners = new Set<(message: string) => void>();
   private readonly pdfs = new Map<number, { resolve: (files: ExportFile[]) => void; reject: (e: Error) => void }>();
-  private readonly sentAt = new Map<number, { editedAt: number; docKey: string }>();
+  private readonly sentAt = new Map<number, { editedAt: number; docKey: string; han: OptionalFontId | undefined }>();
   private pdfSeq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Workers started, the first included. */
@@ -107,6 +123,7 @@ export class RenderClient {
   constructor(createWorker: () => WorkerLike, options: RenderClientOptions = {}) {
     this.createWorker = createWorker;
     this.fonts = options.fonts ?? BUNDLED_FONT_URLS;
+    this.optional = options.optionalFonts ?? OPTIONAL_FONTS;
     this.soft = options.softLimitMB ?? 256;
     this.hard = options.hardLimitMB ?? 640;
     this.idleMs = options.idleMs ?? 2000;
@@ -193,7 +210,12 @@ export class RenderClient {
     worker.onmessage = (e: MessageEvent<FromRender>) => {
       if (worker !== this.worker) return; // a recycled worker's late message
       const m = e.data;
-      if (m.type === "ready") resolveReady(m.timings);
+      if (m.type === "ready") {
+        // A font out of reach is not asked for again; the page is told which characters stay unprinted.
+        for (const id of this.loaded) if (m.failedFonts.includes(this.optional[id]?.url ?? "")) this.failed.add(id);
+        this.loaded = this.loaded.filter((id) => !this.failed.has(id));
+        resolveReady(m.timings);
+      }
       else if (m.type === "rendered") this.rendered(m);
       else if (m.type === "files") {
         this.pdfs.get(m.id)?.resolve(m.files);
@@ -215,14 +237,22 @@ export class RenderClient {
       for (const p of this.pdfs.values()) p.reject(new Error(message));
       this.pdfs.clear();
     };
-    worker.postMessage({ type: "init", fonts: [...this.fonts] } satisfies ToRender);
+    worker.postMessage({
+      type: "init",
+      fonts: [...this.fonts],
+      // Only what the worker's schema names: it refuses a key it does not know.
+      optionalFonts: this.loaded.flatMap((id) => {
+        const f = this.optional[id];
+        return f ? [{ url: f.url, family: f.family }] : [];
+      }),
+    } satisfies ToRender);
   }
 
-  /** A fresh worker; the last request is rendered whole on it. */
-  private recycle(): void {
+  /** A fresh worker; the last request is rendered whole on it. False when it must wait (a PDF is being made). */
+  private recycle(): boolean {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
-    if (this.pdfs.size > 0) return; // never under a PDF being made; the next render tries again
+    if (this.pdfs.size > 0) return false; // never under a PDF being made; the next render tries again
     this.worker.terminate();
     for (const seq of this.sentAt.keys()) this.sentAt.delete(seq);
     this.inFlight = false;
@@ -232,6 +262,7 @@ export class RenderClient {
     void this.workerReady.then(() => {
       if (!this.inFlight) this.flush();
     });
+    return true;
   }
 
   private flush(): void {
@@ -240,7 +271,7 @@ export class RenderClient {
     this.next = undefined;
     this.inFlight = true;
     const seq = ++this.seq;
-    this.sentAt.set(seq, { editedAt: job.editedAt, docKey: job.request.docKey });
+    this.sentAt.set(seq, { editedAt: job.editedAt, docKey: job.request.docKey, han: job.request.han });
     this.last = { ...job.request, full: false };
     const { request } = job;
     const message: ToRender = {
@@ -260,7 +291,21 @@ export class RenderClient {
   private rendered(m: Extract<FromRender, { type: "rendered" }>): void {
     const sent = this.sentAt.get(m.seq);
     this.sentAt.delete(m.seq);
-    const r: Rendered = { ...m, editedAt: sent?.editedAt ?? performance.now(), docKey: sent?.docKey ?? "" };
+    // Characters no loaded font has: a font loaded on demand may (CJK). It
+    // is given to a fresh worker — the one way a running typst.ts takes a
+    // font — which renders this request again, whole; until then the page
+    // shows this render, boxes included, without a warning about them.
+    const known = new Set<OptionalFontId>([...this.loaded, ...this.failed]);
+    const need = fontsToLoad(m.missing, known, sent?.han).filter((id) => this.optional[id] !== undefined);
+    const loadingFonts = need.length > 0 && this.pdfs.size === 0;
+    const { missing, ...rest } = m;
+    const r: Rendered = {
+      ...rest,
+      warnings: loadingFonts || missing.length === 0 ? m.warnings : [...m.warnings, missingWarning(missing, this.failed.size > 0)],
+      loadingFonts,
+      editedAt: sent?.editedAt ?? performance.now(),
+      docKey: sent?.docKey ?? "",
+    };
     for (const l of this.listeners) {
       // One listener's failure must neither stop the others nor leave a
       // render "in flight" for ever (every later request would wait on it).
@@ -271,6 +316,11 @@ export class RenderClient {
           throw err;
         }, 0);
       }
+    }
+    if (loadingFonts) {
+      this.loaded = [...this.loaded, ...need];
+      this.recycle();
+      return;
     }
     if (m.timings.wasmMB > this.hard) {
       this.recycle();
@@ -293,6 +343,18 @@ export class RenderClient {
   private post(m: ToRender): void {
     this.worker.postMessage(m);
   }
+}
+
+/**
+ * What the user is told about characters that print as empty boxes.
+ * `fontOutOfReach`: a font loaded on demand could not be fetched, which is
+ * the likely reason for CJK text — and the user can do something about it.
+ */
+export function missingWarning(missing: readonly string[], fontOutOfReach = false): string {
+  const chars = missing.slice(0, 12).map((c) => `“${c}”`).join(" ") + (missing.length > 12 ? " …" : "");
+  return fontOutOfReach
+    ? `Some characters cannot be printed yet: ${chars}. Their font is downloaded the first time it is needed — connect to the internet and reopen this document.`
+    : `No font in Inevoice can print ${chars}`;
 }
 
 /**

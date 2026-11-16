@@ -29,5 +29,5 @@ export {
   type ViewMode,
   type ViewOptions,
 } from "./view";
-export { MAIN, TYPST_PROGRAM, typstFiles } from "./generate";
+export { FONTS_FILE, MAIN, TYPST_PROGRAM, typstFiles } from "./generate";
 export * from "./fixtures";

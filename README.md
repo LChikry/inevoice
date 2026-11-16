@@ -285,6 +285,13 @@ the part they protect — when a task removes one, it removes it here too.
     `KeyboardEvent.key` is the layout's letter: a handler that compares it
     with "z" lets Cmd/Ctrl+Z through to the field's own undo, which undoes
     text the engine already holds.
+46. **Fonts loaded on demand are named to Typst only once loaded.** The
+    program's fallback list ends with `/fonts.json`'s families, written by
+    the host from the fonts it was started with: naming a family it does
+    not have makes Typst warn on every render. A worker takes a font only
+    at start, so loading one means a fresh worker (`RenderClient`);
+    issuing makes the same choice (`font-plan.ts`), so the PDF prints what
+    the page showed.
 
 ### The database's name
 

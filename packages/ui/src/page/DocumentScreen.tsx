@@ -8,7 +8,7 @@ import {
 } from "@inevoice/core";
 import { recordView, STARTER_DESIGNS, starterDesign, type ClosedField } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
-import type { ExportRequest } from "@inevoice/render";
+import { hanPreference, type ExportRequest } from "@inevoice/render";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
@@ -57,6 +57,12 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
     () => recordView(doc, view.totals, { mode: editable ? "edit" : "print", ...(adding ? { open: new Set([adding]) } : {}) }),
     [doc, view.totals, editable, adding],
   );
+  // Whose Han characters these most likely are: the client's country, the
+  // business's, then the browser's languages (the font loaded for them).
+  const han = useMemo(
+    () => hanPreference([doc.buyer?.address.country, doc.seller.address.country], navigator.languages),
+    [doc.buyer?.address.country, doc.seller.address.country],
+  );
   const onFocusField = useCallback((id: string | undefined) => setAdding((cur) => (cur === id ? cur : undefined)), []);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [focusedLine, setFocusedLine] = useState<string | undefined>();
@@ -97,6 +103,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         design={design}
         data={data}
         fieldMap={fields}
+        {...(han ? { han } : {})}
         onWarnings={onWarnings}
         toolbar={(zoom) => (
           <ErrorBoundary region="the toolbar" id="toolbar">

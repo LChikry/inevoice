@@ -19,16 +19,18 @@ const name = `w${crypto.getRandomValues(new Uint32Array(2)).join("")}`.slice(0, 
 let renderer: ReturnType<typeof startRenderer> | undefined;
 function startRenderer() {
   return Promise.all([import("@inevoice/render/host"), import("@inevoice/document"), import("@inevoice/pdf")]).then(
-    async ([render, doc, pdf]) => ({ ...(await render.startBundledRenderer()), doc, pdf }),
+    ([render, doc, pdf]) => ({ render, pdfRenderer: render.createPdfRenderer(), doc, pdf }),
   );
 }
 const issueRenderer: IssueRenderer = {
   async render(document, totals, annexes) {
     renderer ??= startRenderer();
-    const { host, fonts, doc, pdf: files } = await renderer;
+    const { render, pdfRenderer, doc, pdf: files } = await renderer;
     const design = doc.starterDesign(document.designId);
     const { data } = doc.recordView(document, totals, { mode: "print" });
-    const pages = await host.pdf(JSON.stringify(design), JSON.stringify(data));
+    // The same font choice as the page made (the fonts loaded on demand).
+    const prefer = render.hanPreference([document.buyer?.address.country, document.seller.address.country], scope.navigator.languages);
+    const { pdf: pages, fonts } = await pdfRenderer.pdf(JSON.stringify(design), JSON.stringify(data), prefer);
     // Stored as sent: the document's pages, then its annexes, stamped.
     const sent = await files.sentPdf(new Uint8Array(pages), document.language, annexes);
     return {
@@ -36,8 +38,7 @@ const issueRenderer: IssueRenderer = {
       design: { designId: document.designId, design: JSON.parse(JSON.stringify(design)) },
       fonts: fonts.map((f) => ({
         bytes: new Uint8Array(f.bytes),
-        mediaType: "font/ttf" as const,
-        // Its source file's name — not the served URL's, which a build hashes.
+        mediaType: f.name.endsWith(".otf") ? ("font/otf" as const) : ("font/ttf" as const),
         originalName: f.name,
       })),
     };

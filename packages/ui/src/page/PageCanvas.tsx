@@ -1,5 +1,5 @@
 import type { Design, FieldMap, PageData } from "@inevoice/document";
-import { applySvg, pageOffsets, type FieldBox, type PageSize } from "@inevoice/render";
+import { applySvg, pageOffsets, type FieldBox, type OptionalFontId, type PageSize } from "@inevoice/render";
 import "@inevoice/render/base.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRenderClient } from "../render";
@@ -48,6 +48,8 @@ export interface PageCanvasProps {
   fieldMap: FieldMap;
   /** Shown over the pages: the field layer, the editor. Given the layout. */
   overlay?: (layout: Layout) => ReactNode;
+  /** Whose Han characters the document's most likely are: picks the font loaded for them. */
+  han?: OptionalFontId;
   /** Characters no font can print, compiler warnings: the caller shows them. */
   onWarnings?: (warnings: string[]) => void;
   /** The canvas's toolbar slot, for zoom controls. */
@@ -64,7 +66,7 @@ export interface ZoomControls {
   goToPage: (page: number) => void;
 }
 
-export function PageCanvas({ documentId, design, data, overlay, onWarnings, toolbar }: PageCanvasProps) {
+export function PageCanvas({ documentId, design, data, han, overlay, onWarnings, toolbar }: PageCanvasProps) {
   const client = useRenderClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -143,8 +145,8 @@ export function PageCanvas({ documentId, design, data, overlay, onWarnings, tool
   }, []);
 
   const request = useCallback(
-    (full = false) => client.render({ docKey: documentId, design, data, ...(full ? { full: true } : {}) }),
-    [client, documentId, design, data],
+    (full = false) => client.render({ docKey: documentId, design, data, ...(han ? { han } : {}), ...(full ? { full: true } : {}) }),
+    [client, documentId, design, data, han],
   );
 
   // Every change of the document or design is laid out again (latest only).

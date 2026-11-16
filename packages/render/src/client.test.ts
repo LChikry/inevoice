@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CLASSIC } from "@inevoice/document";
 import { RenderClient, type WorkerLike } from "./client";
-import type { FromRender, ToRender } from "./protocol";
+import { ToRenderSchema, type FromRender, type ToRender } from "./protocol";
 
 /** A worker that answers each render after `answer` is called, reporting `memory` MB. */
 class FakeWorker implements WorkerLike {
@@ -10,10 +10,19 @@ class FakeWorker implements WorkerLike {
   readonly sent: ToRender[] = [];
   terminated = false;
   memory = 50;
+  /** Characters this worker's fonts lack, reported with every render. */
+  missing: string[] = [];
+  /** Optional font URLs this worker cannot fetch. */
+  unreachable: string[] = [];
   postMessage(message: unknown): void {
-    const m = message as ToRender;
+    // Parsed as the real worker parses it: a message it would refuse fails the test
+    // (a key too many in `init` once passed here and stopped the renderer in the app).
+    const m: ToRender = ToRenderSchema.parse(message);
     this.sent.push(m);
-    if (m.type === "init") queueMicrotask(() => this.emit({ type: "ready", timings: {} }));
+    if (m.type === "init") {
+      const failedFonts = m.optionalFonts.map((f) => f.url).filter((u) => this.unreachable.includes(u));
+      queueMicrotask(() => this.emit({ type: "ready", timings: {}, failedFonts }));
+    }
   }
   terminate(): void {
     this.terminated = true;
@@ -30,6 +39,7 @@ class FakeWorker implements WorkerLike {
       fields: [],
       pages: [],
       warnings: [],
+      missing: this.missing,
       timings: { compile: 1, load: 0, svg: 0, query: 0, artifactBytes: 0, wasmMB: this.memory },
     });
   }
@@ -94,6 +104,92 @@ describe("RenderClient", () => {
     w.answer(renders[0]!.seq);
     await tick();
     expect(seen).toEqual([1, 1_000_000]);
+  });
+
+  const optionalFonts = {
+    jp: { url: "/jp.otf", family: "Noto Sans JP" },
+    sc: { url: "/sc.otf", family: "Noto Sans SC" },
+  };
+
+  it("loads the font a document's characters need: a fresh worker with it, the request rendered whole", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: ["/inter.ttf"], optionalFonts });
+    await client.ready;
+    const seen: Array<{ warnings: string[]; loadingFonts: boolean }> = [];
+    client.onRendered((r) => seen.push({ warnings: r.warnings, loadingFonts: r.loadingFonts }));
+    client.render({ ...req("日本語"), han: "jp" });
+    await tick();
+    workers[0]!.missing = ["日", "本", "語"];
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    await tick();
+    // No warning while the font is on its way.
+    expect(seen).toEqual([{ warnings: [], loadingFonts: true }]);
+    expect(workers[0]!.terminated).toBe(true);
+    expect(workers[1]!.sent[0]).toEqual({ type: "init", fonts: ["/inter.ttf"], optionalFonts: [optionalFonts.jp] });
+    expect(workers[1]!.renders()).toEqual([expect.objectContaining({ full: true })]);
+    workers[1]!.answer(workers[1]!.renders()[0]!.seq);
+    await tick();
+    expect(seen[1]).toEqual({ warnings: [], loadingFonts: false });
+    expect(workers).toHaveLength(2);
+  });
+
+  it("starts a worker with the app's own on-demand fonts (the default), in a message the worker accepts", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });
+    await client.ready;
+    client.render({ ...req("한글"), han: "jp" });
+    await tick();
+    workers[0]!.missing = ["한", "글"];
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    await tick();
+    const init = workers[1]!.sent[0]!;
+    expect(init.type === "init" && init.optionalFonts.map((f) => f.family)).toEqual(["Noto Sans KR"]);
+  });
+
+  it("says which characters no font has, once no font is left to load", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [], optionalFonts });
+    await client.ready;
+    const seen: string[][] = [];
+    client.onRendered((r) => seen.push(r.warnings));
+    client.render(req("🍵"));
+    await tick();
+    workers[0]!.missing = ["🍵"];
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    await tick();
+    expect(workers).toHaveLength(1);
+    expect(seen).toEqual([["No font in Inevoice can print “🍵”"]]);
+  });
+
+  it("starts without a font it cannot fetch, does not ask again, and says what to do", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(
+      () => {
+        const w = new FakeWorker();
+        w.unreachable = ["/jp.otf", "/sc.otf"];
+        w.missing = ["日"];
+        return (workers[workers.length] = w);
+      },
+      { fonts: [], optionalFonts },
+    );
+    await client.ready;
+    const seen: Array<{ warnings: string[]; loadingFonts: boolean }> = [];
+    client.onRendered((r) => seen.push({ warnings: r.warnings, loadingFonts: r.loadingFonts }));
+    client.render({ ...req("日"), han: "jp" });
+    for (let i = 0; i < 6; i++) {
+      await tick();
+      const w = workers[workers.length - 1]!;
+      const last = w.renders()[w.renders().length - 1];
+      if (last) w.answer(last.seq);
+    }
+    await tick();
+    // jp, then sc: each tried once, then no more workers.
+    expect(workers).toHaveLength(3);
+    expect(workers[2]!.sent[0]).toEqual({ type: "init", fonts: [], optionalFonts: [optionalFonts.sc] });
+    const final = seen[seen.length - 1]!;
+    expect(final.loadingFonts).toBe(false);
+    expect(final.warnings).toHaveLength(1);
+    expect(final.warnings[0]).toMatch(/cannot be printed yet: “日”.*connect to the internet/);
   });
 
   it("past the soft limit, waits for the page to be idle before recycling", async () => {

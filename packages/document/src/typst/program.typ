@@ -1,12 +1,16 @@
-// The one Typst program every design runs through. It reads two files the
-// generator writes — /design.json (theme and blocks) and /data.json (the
+// The one Typst program every design runs through. It reads the files the
+// generator writes — /design.json (theme and blocks), /data.json (the
 // record view: every string formatted, every editable value with a field
-// id) — and lays them out. Nothing here is generated: a design is data this
+// id) and /fonts.json (the families of the fonts loaded on demand) — and
+// lays them out. Nothing here is generated: a design is data this
 // program interprets, so no design and no user text is ever Typst source.
 
 #let data = json("/data.json")
 #let design = json("/design.json")
 #let th = design.theme
+// The families loaded for this document's scripts (CJK), in fallback order.
+// Only loaded ones are named: Typst warns of a family it does not have.
+#let extra-fonts = json("/fonts.json")
 
 #let color-of(role) = rgb(th.color.at(role))
 #let size-of(name) = th.size.at(name) * 1pt
@@ -14,7 +18,7 @@
 #let fonts(role) = {
   let family = if role == "heading" { th.font.heading } else { th.font.body }
   // Bundled fallbacks for scripts the design's font lacks (Arabic, Greek…).
-  (family, "Noto Sans", "Noto Sans Arabic")
+  (family, "Noto Sans", "Noto Sans Arabic", ..extra-fonts)
 }
 #let hair = 0.5pt + color-of("rule")
 #let editing = data.mode == "edit"

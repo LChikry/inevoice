@@ -36,15 +36,34 @@ async function handle(msg: ToRender): Promise<void> {
   if (msg.type === "init") {
     const t = performance.now();
     const fonts = await Promise.all(msg.fonts.map(async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer())));
+    // A font loaded on demand may be out of reach (offline, never used
+    // before): the renderer starts without it, and says which.
+    const optional = await Promise.all(
+      msg.optionalFonts.map(async (f) => {
+        try {
+          const res = await fetch(f.url);
+          if (!res.ok) throw new Error(String(res.status));
+          return { ...f, bytes: new Uint8Array(await res.arrayBuffer()) };
+        } catch {
+          return { ...f, bytes: undefined };
+        }
+      }),
+    );
+    const got = optional.filter((f): f is typeof f & { bytes: Uint8Array<ArrayBuffer> } => f.bytes !== undefined);
     const fontsMs = performance.now() - t;
     const started = await WasmRenderer.start({
       compilerModule: () => compilerWasm,
       rendererModule: () => rendererWasm,
-      fonts,
+      fonts: [...fonts, ...got.map((f) => f.bytes)],
+      fallbackFamilies: got.map((f) => f.family),
       memory: () => memories.reduce((sum, m) => sum + m.buffer.byteLength, 0) / 1048576,
     });
     host = started.host;
-    post({ type: "ready", timings: { fonts: fontsMs, ...started.timings } });
+    post({
+      type: "ready",
+      timings: { fonts: fontsMs, ...started.timings },
+      failedFonts: optional.filter((f) => f.bytes === undefined).map((f) => f.url),
+    });
     return;
   }
   if (!host) throw new Error("The renderer is not started");

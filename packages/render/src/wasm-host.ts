@@ -1,4 +1,4 @@
-import { MAIN, TYPST_PROGRAM } from "@inevoice/document";
+import { FONTS_FILE, MAIN, TYPST_PROGRAM } from "@inevoice/document";
 import {
   createTypstCompiler,
   createTypstRenderer,
@@ -48,6 +48,8 @@ export interface RenderOutput {
   fields: FieldBox[];
   pages: PageSize[];
   warnings: string[];
+  /** The characters in the data that none of the host's fonts can print. */
+  missing: string[];
   timings: RenderTimings;
 }
 
@@ -63,9 +65,17 @@ export class WasmRenderer {
   private docKey: string | undefined;
   private readonly encoder = new TextEncoder();
   private readonly memory: () => number;
+  private readonly fallbackFamilies: string;
 
-  private constructor(memory: () => number) {
+  private constructor(memory: () => number, fallbackFamilies: readonly string[]) {
     this.memory = memory;
+    this.fallbackFamilies = JSON.stringify(fallbackFamilies);
+  }
+
+  /** The fixed files: the program, and the families of the fonts loaded on demand. */
+  private prime(): void {
+    this.compiler.addSource(MAIN, TYPST_PROGRAM);
+    this.compiler.mapShadow(FONTS_FILE, this.encoder.encode(this.fallbackFamilies));
   }
 
   /** Starts both WASM modules with `fonts`; resolves with how long each step took. */
@@ -73,10 +83,15 @@ export class WasmRenderer {
     compilerModule: WasmModule;
     rendererModule: WasmModule;
     fonts: Uint8Array[];
+    /**
+     * The families, among `fonts`, of those loaded on demand (CJK): the
+     * program falls back to them after the bundled ones, in this order.
+     */
+    fallbackFamilies?: readonly string[];
     /** WASM memory held, MB (the caller knows how to read it). */
     memory?: () => number;
   }): Promise<{ host: WasmRenderer; timings: Record<string, number> }> {
-    const host = new WasmRenderer(options.memory ?? (() => 0));
+    const host = new WasmRenderer(options.memory ?? (() => 0), options.fallbackFamilies ?? []);
     const timings: Record<string, number> = {};
     let t = performance.now();
     host.coverage = new Coverage(options.fonts);
@@ -89,7 +104,7 @@ export class WasmRenderer {
     t = performance.now();
     await host.renderer.init({ getModule: options.rendererModule as never });
     timings["renderer"] = performance.now() - t;
-    host.compiler.addSource(MAIN, TYPST_PROGRAM);
+    host.prime();
     await host.newServer();
     await host.newSession();
     return { host, timings };
@@ -135,7 +150,7 @@ export class WasmRenderer {
       // Another document: drop what the last one cached.
       this.docKey = request.docKey;
       await this.compiler.reset();
-      this.compiler.addSource(MAIN, TYPST_PROGRAM);
+      this.prime();
       await this.newServer();
       await this.newSession();
     } else if (request.full) {
@@ -179,19 +194,27 @@ export class WasmRenderer {
     const query = performance.now() - t;
 
     const pages: PageSize[] = this.session.retrievePagesInfo().map((p) => ({ width: p.width, height: p.height }));
-    const missing = this.coverage.missing(stringsIn(JSON.parse(request.data)));
-    const warnings = [
-      ...diagnosticsOf(compiled.diagnostics),
-      ...(missing.length > 0 ? [`No bundled font can print ${missing.map((c) => `“${c}”`).join(" ")}`] : []),
-    ];
+    const missing = this.missing(request.data);
+    const warnings = diagnosticsOf(compiled.diagnostics);
     return {
       svg,
       diff,
       fields,
       pages,
       warnings,
+      missing,
       timings: { compile, load, svg: svgMs, query, artifactBytes: compiled.result.byteLength, wasmMB: this.memory() },
     };
+  }
+
+  /**
+   * The characters in `data` (a record view, JSON) that none of this host's
+   * fonts can print. Typst draws each as an empty box and says nothing, so
+   * the caller must: load a font that has them (`fontsToLoad`), or tell the
+   * user (`missingWarning`).
+   */
+  missing(data: string): string[] {
+    return this.coverage.missing(stringsIn(JSON.parse(data)));
   }
 
   /** The PDF of `design` and `data` (print mode): the same layout as the page. */

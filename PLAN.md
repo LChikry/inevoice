@@ -64,12 +64,7 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
 
 **Open, in the order they should be taken:**
-1. **CJK fonts** (owner approved, 2026-11-16). Japanese typed through a real
-   IME composes correctly and prints as tofu: no bundled font has the
-   glyphs (the "Check the page" warning says so). Decision 26: Noto Sans
-   JP, SC, TC and KR, one weight each (the region subsets, Regular), loaded
-   into the renderer only when a document needs one, cached for offline
-   use after first use — not precached.
+1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*
 2. **The owner's undo re-test.** In the IME test the owner pressed Cmd+Z
    twice after a Japanese and an Arabic title edit: the first cleared the
    Arabic title, the second restored both titles. One cause was found and
@@ -103,7 +98,7 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Next, in order:** CJK fonts → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+**Next, in order:** the owner's undo re-test (item 2) → SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -1297,6 +1292,32 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-16 — CJK fonts on demand (decision 26, from PV2's IME test).**
+  `packages/document/fonts/`: Noto Sans JP, SC, TC, KR, Regular, the region
+  subsets from notofonts/noto-cjk (OFL, `OFL-NotoSansCJK.txt`), 4.5–8.3 MB
+  each. `render/src/scripts.ts` decides which to load (`fontsToLoad`:
+  Hangul → KR, kana → JP, Han → the document's `hanPreference` — client's
+  country, business's, browser languages — then SC, TC, JP, KR while
+  characters stay missing); `RenderClient` gives the needed ones to a fresh
+  worker (the one way typst.ts takes a font) and renders whole on it, with
+  no tofu warning meanwhile (`loadingFonts`); a font that cannot be fetched
+  is not asked for again and the warning tells the user to connect once.
+  The program falls back to `/fonts.json`'s families (only loaded ones are
+  named). Issuing (`createPdfRenderer`, `font-plan.ts`) makes the same
+  choice and keeps in the issued record the fonts that printed something.
+  The service worker caches `.otf` on first use (CacheFirst), not in the
+  precache (still 44 entries, 37.8 MB). Tests: the choice (pure), the
+  real fonts' coverage, the WASM host printing 日本語 on the page and in
+  the PDF, the client's init message parsed by the worker's own schema
+  (a key too many once passed the fake worker and stopped the renderer in
+  the app — found live). *Verified live* (development build): the owner's
+  日本語 title from the IME test now prints in Noto Sans JP (screenshot),
+  Arabic unchanged, no warning, no console error. *Not verified:* the
+  service worker's cache of an `.otf` offline (production build), a
+  Korean or Chinese document in the browser (the tests cover them), the
+  issued PDF in the browser. Gate green (42 files, 574 tests); first
+  screen 164.8 kB gzip.
 
 - **2026-11-16 — PV1–PV3 closed.** *Decided by the owner:* edit-mode
   affordances take no room — **the Page view is the PDF**. An empty value

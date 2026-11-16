@@ -25,7 +25,7 @@ import { parseDecimal } from "@inevoice/core";
  * undoes; what issuing needs is checked when issuing.
  */
 export function SettingsScreen() {
-  const library = useQuery({ type: "library" });
+  const library = useQuery({ type: "directory" });
   const run = useCommand();
   const b = library?.businesses[0];
   if (!b) return null;

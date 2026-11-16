@@ -93,7 +93,10 @@ the part they protect — when a task removes one, it removes it here too.
    `structuredClone` are tolerated — they are global in Node ≥ 19 and in
    workers.)
 2. **Only the engine touches storage.** Views reach data through
-   `EngineClient` (`useQuery`, `useCommand`); the port guards the model's
+   `EngineClient` (`useQuery`, `useCommand`); a screen that needs clients or
+   the business asks for `directory`, never `register` — the register is
+   every document's summary (10,000 with a long history) and is resent
+   whenever any document changes, so only Home may subscribe to it; the port guards the model's
    rules itself (invariant 21), and which records a command writes is the
    engine's.
 3. *(Retired with v2, V1: TanStack Query.)*

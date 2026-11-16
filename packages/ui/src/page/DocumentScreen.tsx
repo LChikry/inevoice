@@ -396,7 +396,7 @@ function DocToolbar({
 
 function DetailsPanel({ doc, editable }: { doc: Document; editable: boolean }) {
   const run = useCommand();
-  const library = useQuery({ type: "library" });
+  const library = useQuery({ type: "directory" });
   const set = (path: string[], value: unknown) =>
     void run({ type: "editDocument", id: doc.id, edit: { op: "set", path, value: value as never } });
   const clients = [...(library?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name));

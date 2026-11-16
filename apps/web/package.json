@@ -14,6 +14,7 @@
     "@inevoice/core": "workspace:*",
     "@inevoice/document": "workspace:*",
     "@inevoice/engine": "workspace:*",
+    "@inevoice/formats": "workspace:*",
     "@inevoice/pdf": "workspace:*",
     "@inevoice/render": "workspace:*",
     "@inevoice/storage": "workspace:*",

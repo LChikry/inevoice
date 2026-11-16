@@ -159,10 +159,14 @@ async function setDocument(run: (c: Command) => Promise<unknown>, id: string, va
 declare global {
   // eslint-disable-next-line no-var
   var __seedFixture: (() => Promise<void>) | undefined;
+  // eslint-disable-next-line no-var
+  var __seedRegister: ((n?: number) => Promise<void>) | undefined;
 }
 
 /** Puts `__seedFixture()` on the window (development only). */
 export function installSeed(): void {
   globalThis.__seedFixture = seedNext;
-  console.info("[dev] run __seedFixture() to wipe the library and seed the worked example");
+  // Loaded on first use: it carries the archive writer and the issuing rules.
+  globalThis.__seedRegister = (n) => import("./registerSeed").then((m) => m.seedRegister(n));
+  console.info("[dev] run __seedFixture() to wipe the library and seed the worked example; then __seedRegister(10000) adds 10,000 documents for the register");
 }

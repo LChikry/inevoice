@@ -61,7 +61,9 @@ independent. Everything is on `main`; the gate is green (see the newest log
 entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
-on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2.
+on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3.
+**Evals** (`evals/`, `pnpm eval`) are part of the gate: every defect the
+owner sees in the running app gets one (CLAUDE.md › Verifying).
 
 **Open, in the order they should be taken:**
 1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*
@@ -93,7 +95,7 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Next, in order:** SV3–SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+**Next, in order:** SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -139,7 +141,7 @@ exactly as the PDF (README invariant 44).
 | **Phase 4 — Sheet view** | | | |
 | SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
 | SV2 | Typed custom columns and formulas | SV1 | done |
-| SV3 | The register: every invoice as a grid | SV1, M2 | todo |
+| SV3 | The register: every invoice as a grid | SV1, M2 | done |
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
 | **Phase 5 — design** | | | |
 | DS1 | Theme editor | P1, PV1 | todo |
@@ -1287,6 +1289,59 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-16 — SV3 closed: the register.** *Engine:* the `library`
+  query is split into `directory` (businesses, clients, documents per
+  client — every screen) and `register` (every document's summary — Home
+  only). Before, every screen subscribed to the whole library, so with
+  10,000 documents each keystroke in a draft sent 10,000 summaries to the
+  page; the directory is now the same object while a document is edited
+  (engine test). *Home is the register* (`app/register.ts`, pure and
+  tested; `app/Home.tsx`): columns number (with the invoice a credit note
+  corrects), client (with what the document is for), issued, due, state,
+  total, paid, balance; sort by any column (`aria-sort`, nothing-to-sort-by
+  last, ties newest first); filters by state (all, drafts, unpaid,
+  overdue, paid, credit notes), year and client, and a search over number,
+  client (saved and printed names), first line and credited number, with
+  case and accents folded ("lodz" finds "Łódź"); group by client
+  (unregistered last); per-currency totals of what is shown — invoiced,
+  credited, paid, outstanding, overdue — and the drafts counted apart;
+  rows virtualised against the window (`useWindowVirtualizer`), ↑ ↓
+  PageUp/PageDown Home End between rows; **N** makes a new draft — for the
+  client filtered on, if one is; filters, sort, grouping and scroll kept
+  for the tab when a document is opened and left. `formatDate` gains a
+  short form for dense lists (`7 Sep 2026`). Dev: `__seedRegister(n)`
+  (`apps/web/src/dev/registerSeed.ts`) adds n documents made by core's own
+  issuing rules — drafts, issued invoices paid, part paid, unpaid and
+  overdue, credit notes; two currencies; 60 clients — through the
+  engine's `importArchive`.
+  *Measured* (10,472 documents: 10,000 generated, their 470 credit notes,
+  the worked example). Before, development build: Home shown 14.1 s after
+  a reload, a search keystroke 346 ms. After — **production build**
+  (`build:perf`): cold reload to the register's rows committed **580 ms**
+  (budget 1.5 s; the pane was hidden at the time, so paint was not
+  timed — the browser's paint and Element Timing entries are not recorded
+  in a hidden pane; `elementtiming="register"` is on the count line for
+  A1); a state filter committed in **7 ms**, a sort of all rows by client
+  **26 ms** (budget 100 ms). In Node: 10,000 rows built 17.7 ms, filtered
+  0.9 ms, sorted 13.8 ms, totalled 1.0 ms (a test). Development build,
+  pane visible: search keystrokes 40–130 ms to the next frame. 30 rows in
+  the DOM at any time.
+  *Verified live* (development build): search "harbor" (747 of 10,472);
+  sort by balance (`aria-sort` descending); state "Overdue" (only overdue
+  rows); group by client; ↓ three rows and End to row 10,471 (scrolled
+  there, focused); N with a client filter made a draft for that client
+  and opened it; back on Home the filter and count were as left;
+  screenshot. *Review:* by the implementing agent against the task's
+  checks, not independent. *Not verified:* VoiceOver on the register;
+  4× throttled; a production search keystroke to paint. *Left:* sorting
+  by an amount compares minor units across currencies (no rates: a mixed
+  list is ordered by face value); credit notes are not netted against the
+  invoice they correct in "Outstanding" (they are shown as Credited);
+  the register's look awaits the impeccable critique (DS / A3); the
+  first screen's JS grew from 165.0 to 178.9 kB gzip (the virtualiser and
+  the register now load with Home; budget 200 kB) — A1 should find what
+  else came with it. Gate green (584 tests, 6 evals).
 
 - **2026-11-16 — Evals: the owner's defects kept fixed (owner's request).**
   The owner asked that the typing flash and the Cmd+Z behaviour become

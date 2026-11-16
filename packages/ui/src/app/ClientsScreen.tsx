@@ -9,13 +9,12 @@ import { TextInput } from "../fields";
  * leaves its documents as they are (they show as Unregistered).
  */
 export function ClientsScreen() {
-  const library = useQuery({ type: "library" });
+  const library = useQuery({ type: "directory" });
   const run = useCommand();
   const [open, setOpen] = useState<string | undefined>();
   if (!library) return null;
   const clients = [...library.clients].sort((a, b) => a.name.localeCompare(b.name));
-  const counts = new Map<string, number>();
-  for (const d of library.documents) if (d.clientId) counts.set(d.clientId, (counts.get(d.clientId) ?? 0) + 1);
+  const counts = new Map(Object.entries(library.documentCounts));
 
   const add = async () => {
     const id = crypto.randomUUID();

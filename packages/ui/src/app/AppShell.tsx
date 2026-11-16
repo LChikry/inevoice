@@ -33,7 +33,7 @@ export function AppShell({ base }: { base: string }) {
   useUndoShortcuts();
   const hash = useSyncExternalStore(subscribe, () => location.hash, () => "");
   const route = parseRoute(hash, base);
-  const library = useQuery({ type: "library" });
+  const library = useQuery({ type: "directory" });
   const navigate = (to: string) => {
     location.hash = to === "home" ? `${base}/` : `${base}/${to}`;
   };

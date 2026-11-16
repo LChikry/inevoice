@@ -64,7 +64,8 @@ import {
   type DocumentView,
   type History,
   type IssuePreview,
-  type Library,
+  type Directory,
+  type Register,
   type Query,
 } from "./queries";
 
@@ -1162,10 +1163,13 @@ export class Engine {
   /** A query's result and a key that changes whenever the result does. */
   private compute(client: string, query: Query): { value: unknown; key: string } {
     switch (query.type) {
-      case "library": {
-        const lib = this.library();
-        // Records are immutable: a list of the same objects is the same result.
-        return { value: lib, key: identityKey(lib) };
+      case "directory": {
+        const d = this.directory();
+        return { value: d, key: identityKey(d) };
+      }
+      case "register": {
+        const r = this.register();
+        return { value: r, key: identityKey(r) };
       }
       case "document": {
         const view = this.documentView(query.id);
@@ -1188,23 +1192,40 @@ export class Engine {
     }
   }
 
-  private libraryCache: { key: string; value: Library } | undefined;
+  private directoryCache: { key: string; value: Directory } | undefined;
 
-  private library(): Library {
+  /**
+   * The same object while nothing in it changed — an edit to a document
+   * leaves it alone (its counts move only when a document is added,
+   * deleted, or changes client), so subscribers are told nothing.
+   */
+  private directory(): Directory {
     const live = <T extends { deletedAt?: string }>(m: Map<string, T>) => [...m.values()].filter((r) => r.deletedAt === undefined);
+    const documentCounts: Record<string, number> = {};
+    for (const doc of this.records.documents.values()) {
+      if (doc.status === "draft" && doc.deletedAt !== undefined) continue;
+      const client = doc.buyer?.clientId;
+      if (client) documentCounts[client] = (documentCounts[client] ?? 0) + 1;
+    }
+    const value: Directory = { businesses: live(this.records.businesses), clients: live(this.records.clients), documentCounts };
+    const key = identityKey(value);
+    if (this.directoryCache?.key === key) return this.directoryCache.value;
+    this.directoryCache = { key, value };
+    return value;
+  }
+
+  private registerCache: { key: string; value: Register } | undefined;
+
+  private register(): Register {
     const documents: DocumentSummary[] = [];
     for (const doc of this.records.documents.values()) {
       if (doc.status === "draft" && doc.deletedAt !== undefined) continue;
       documents.push(this.summary(doc));
     }
-    const value: Library = {
-      businesses: live(this.records.businesses),
-      clients: live(this.records.clients),
-      documents,
-    };
+    const value: Register = { documents };
     const key = identityKey(value);
-    if (this.libraryCache?.key === key) return this.libraryCache.value;
-    this.libraryCache = { key, value };
+    if (this.registerCache?.key === key) return this.registerCache.value;
+    this.registerCache = { key, value };
     return value;
   }
 
@@ -1340,14 +1361,15 @@ function identityOf(o: object): number {
   }
   return n;
 }
-function identityKey(value: Library | DocumentView): string {
+function identityKey(value: Directory | Register | DocumentView): string {
   if ("businesses" in value) {
     return [
       value.businesses.map(identityOf).join(","),
       value.clients.map(identityOf).join(","),
-      value.documents.map(identityOf).join(","),
+      Object.entries(value.documentCounts).map(([id, n]) => `${id}:${n}`).join(","),
     ].join("|");
   }
+  if ("documents" in value) return value.documents.map(identityOf).join(",");
   return [identityOf(value.document), identityOf(value.payments), value.issuedPdf ?? ""].join("|");
 }
 

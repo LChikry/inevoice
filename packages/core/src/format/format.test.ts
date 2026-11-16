@@ -63,6 +63,11 @@ describe("dates and letters", () => {
   it("spells the month in the document's language", () => {
     expect(formatDate("2026-04-17", "en")).toBe("17 April 2026");
     expect(formatDate("2026-04-17", "fr")).toBe("17 avril 2026");
+    expect(formatDate("2026-09-07", "en", { short: true })).toBe("7 Sep 2026");
+    expect(formatDate("2026-05-07", "en", { short: true })).toBe("7 May 2026");
+    expect(formatDate("2026-06-01", "fr", { short: true })).toBe("1 juin 2026");
+    expect(formatDate("2026-07-01", "fr", { short: true })).toBe("1 juil. 2026");
+    expect(formatDate("2026-02-01", "fr", { short: true })).toBe("1 fév. 2026");
     expect(formatDate("nope", "en")).toBe("nope");
   });
 

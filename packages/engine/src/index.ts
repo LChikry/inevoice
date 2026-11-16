@@ -18,7 +18,8 @@ export {
   type DocumentView,
   type History,
   type IssuePreview,
-  type Library,
+  type Directory,
+  type Register,
   type Query,
   type QueryResult,
 } from "./queries";

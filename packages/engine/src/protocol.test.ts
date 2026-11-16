@@ -4,7 +4,7 @@ import { EngineClient } from "./client";
 import { Engine } from "./engine";
 import { serveAsLeader, serveEngine, type Locks } from "./host";
 import { FromEngineSchema, memoryHub, PROTOCOL_VERSION, ToEngineSchema } from "./protocol";
-import type { DocumentView, Library } from "./queries";
+import type { Directory, DocumentView, Register } from "./queries";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function until(check: () => boolean, ms = 1000): Promise<void> {
@@ -61,16 +61,18 @@ describe("the protocol", () => {
     const invalid: unknown[] = [];
     serveEngine(engine, hub.connect(), "e1", (m) => invalid.push(m));
     const view = new EngineClient(hub.connect(), { onInvalid: (m) => invalid.push(m) });
-    let library: Library | undefined;
-    view.subscribe({ type: "library" }, (v) => (library = v));
-    await until(() => library !== undefined);
+    let directory: Directory | undefined;
+    let register: Register | undefined;
+    view.subscribe({ type: "directory" }, (v) => (directory = v));
+    view.subscribe({ type: "register" }, (v) => (register = v));
+    await until(() => directory !== undefined && register !== undefined);
 
     const biz = await view.execute({ type: "createBusiness", legalName: "Atelier Nord" });
     expect(biz.ok).toBe(true);
-    await until(() => library!.businesses.length === 1);
+    await until(() => directory!.businesses.length === 1);
     const draft = await view.execute({ type: "createDraft", businessId: biz.ok ? (biz.value as string) : "" });
-    await until(() => library!.documents.length === 1);
-    expect(library!.documents[0]!.id).toBe(draft.ok && draft.value);
+    await until(() => register!.documents.length === 1);
+    expect(register!.documents[0]!.id).toBe(draft.ok && draft.value);
 
     // A bad command comes back as an error, not silence.
     const bad = await view.execute({ type: "editDocument", id: "nope", edit: { op: "addLine" } });

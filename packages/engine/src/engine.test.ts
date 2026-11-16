@@ -3,7 +3,7 @@ import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
 import type { Command, CommandResult } from "./commands";
 import { Engine, type IssueRenderer } from "./engine";
-import type { DocumentView, History, IssuePreview, Library } from "./queries";
+import type { Directory, DocumentView, History, IssuePreview, Register } from "./queries";
 
 const T0 = Date.parse("2026-11-06T09:00:00.000Z");
 
@@ -26,7 +26,8 @@ interface Harness {
   run(command: Command, client?: string): Promise<CommandResult>;
   ok(command: Command, client?: string): Promise<unknown>;
   doc(id: string): Document;
-  library(): Library;
+  /** The directory and the register together, as the tests read them. */
+  library(): Directory & Register;
 }
 
 async function harness(storage: StoragePort = new MemoryStorage({ deviceId: "dev-a" }), clock = { now: T0 }): Promise<Harness> {
@@ -51,7 +52,10 @@ async function harness(storage: StoragePort = new MemoryStorage({ deviceId: "dev
       return r.value;
     },
     doc: (id) => (engine.read("view", { type: "document", id }) as DocumentView).document,
-    library: () => engine.read("view", { type: "library" }) as Library,
+    library: () => ({
+      ...(engine.read("view", { type: "directory" }) as Directory),
+      ...(engine.read("view", { type: "register" }) as Register),
+    }),
   };
 }
 
@@ -400,6 +404,24 @@ describe("undo and redo", () => {
     await h.ok({ type: "undo" });
     expect(h.doc(draft).notes).toBe("Before");
     expect(h.doc(draft).footerText).toBe("Foot");
+  });
+
+  it("keeps the directory small and unchanged while a document is typed in, and counts each client's documents", async () => {
+    // SV3: every screen subscribes to the directory (businesses, clients);
+    // only Home subscribes to the register. With 10,000 documents, a
+    // library query that carried them all was resent on every keystroke.
+    const h = await harness();
+    const { client, draft } = await setUp(h);
+    const before = h.engine.read("view", { type: "directory" }) as Directory;
+    expect(Object.keys(before)).toEqual(["businesses", "clients", "documentCounts"]);
+    expect(before.documentCounts).toEqual({ [client]: 1 });
+    const register = h.engine.read("view", { type: "register" }) as Register;
+    h.clock.now += 5000;
+    await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["notes"], value: "typed" } });
+    expect(h.engine.read("view", { type: "directory" })).toBe(before);
+    expect(h.engine.read("view", { type: "register" })).not.toBe(register);
+    await h.ok({ type: "createDraft", businessId: before.businesses[0]!.id, clientId: client });
+    expect((h.engine.read("view", { type: "directory" }) as Directory).documentCounts).toEqual({ [client]: 2 });
   });
 
   it("keeps one history per view", async () => {

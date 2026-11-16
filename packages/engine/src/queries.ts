@@ -16,8 +16,13 @@ import { z } from "zod";
  * worker port or an IPC one.
  */
 export const QuerySchema = z.discriminatedUnion("type", [
-  /** Every live business, client and document summary: Home and the register. */
-  z.strictObject({ type: z.literal("library") }),
+  /**
+   * Every live business and client, and how many documents each client has:
+   * small, and unchanged while a document is edited — every screen reads it.
+   */
+  z.strictObject({ type: z.literal("directory") }),
+  /** Every document's summary: the register (Home). Large with a long history: only Home asks for it. */
+  z.strictObject({ type: z.literal("register") }),
   /** One document with its totals and payments; `null` when there is none. */
   z.strictObject({ type: z.literal("document"), id: IdSchema }),
   /** What issuing this draft would do: its number, or what stops it. */
@@ -52,9 +57,14 @@ export interface DocumentSummary {
   changedAt: number;
 }
 
-export interface Library {
+export interface Directory {
   businesses: Business[];
   clients: Client[];
+  /** Live documents (drafts, issued) per client id; a client with none is not listed. */
+  documentCounts: Record<string, number>;
+}
+
+export interface Register {
   documents: DocumentSummary[];
 }
 
@@ -78,9 +88,11 @@ export interface History {
   redoLabel?: string;
 }
 
-export type QueryResult<Q extends Query> = Q extends { type: "library" }
-  ? Library
-  : Q extends { type: "document" }
+export type QueryResult<Q extends Query> = Q extends { type: "directory" }
+  ? Directory
+  : Q extends { type: "register" }
+    ? Register
+    : Q extends { type: "document" }
     ? DocumentView | null
     : Q extends { type: "issuePreview" }
       ? IssuePreview | null

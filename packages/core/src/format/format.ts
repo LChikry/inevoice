@@ -107,12 +107,18 @@ const MONTHS: Record<Language, readonly string[]> = {
   fr: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
 };
 
-/** `2026-04-17` → `17 April 2026` / `17 avril 2026`; anything else as it is. */
-export function formatDate(date: IsoDate, language: Language): string {
+/**
+ * `2026-04-17` → `17 April 2026` / `17 avril 2026`; anything else as it is.
+ * `short`: the month in three letters (`17 Apr 2026`, `17 avr. 2026`), for
+ * the app's dense lists — never on a page.
+ */
+export function formatDate(date: IsoDate, language: Language, options: { short?: boolean } = {}): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof date === "string" ? date : "");
   if (!m) return typeof date === "string" ? date : "";
   const month = (language === "fr" ? MONTHS.fr : MONTHS.en)[Number(m[2]) - 1];
-  return month ? `${Number(m[3])} ${month} ${m[1]}` : date;
+  if (!month) return date;
+  const shown = !options.short || month.length <= 4 ? month : language === "fr" ? `${month.slice(0, month === "juillet" ? 4 : 3)}.` : month.slice(0, 3);
+  return `${Number(m[3])} ${shown} ${m[1]}`;
 }
 
 /** The fixed labels a page prints, per language. The app's own UI is English. */

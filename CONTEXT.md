@@ -198,9 +198,22 @@ queries. It runs off the UI thread — a worker on the web, one per origin
 `issue`, `undo`…), validated where it enters. Answered once its change is
 durable; a refused command changes nothing.
 
-**Query** — what a view asks the engine (`library`, `document`,
-`issuePreview`, `history`); a subscription, answered now and again whenever
-the result changes.
+**Query** — what a view asks the engine (`directory`, `register`,
+`document`, `issuePreview`, `history`); a subscription, answered now and
+again whenever the result changes.
+
+**Directory** — the businesses and clients, with each client's document
+count: the `directory` query, small, which every screen reads.
+
+**Register** — every document as a row: number, client, what it is for,
+dates, **state**, total, paid, balance — Home. Sorted by any column,
+filtered by state, year and client, searched, grouped by client, with what
+the rows shown add up to per currency (invoiced, credited, paid,
+outstanding, overdue). The `register` query; only Home reads it.
+
+**State** (of a document, in the register) — Draft; Credit note; Paid (no
+balance left); Overdue (money due and its due date past); Part paid;
+Unpaid. "Unpaid" as a filter means every invoice with money due.
 
 **Undo step** — what one Ctrl/Cmd+Z undoes: one command, or a run of edits
 to one field each within 1.5 s of the last (typing a word is one step).
@@ -339,7 +352,7 @@ fast keyboard entry, paste from a spreadsheet, typed custom columns and
 formulas. Both views edit the same record; an edit in one is undoable from the
 other. In the code since SV1 for a document's lines, opened beside the page
 ("Sheet"), with its **Columns** panel (SV2) for the document's custom
-columns; the register of every document is SV3's.
+columns; the **register** of every document is Home (SV3).
 
 **Jurisdiction pack** — one country's (or standard's) rules: required fields,
 numbering constraints, tax rules, and the structured formats it exchanges

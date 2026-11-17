@@ -61,7 +61,8 @@ independent. Everything is on `main`; the gate is green (see the newest log
 entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
-on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3.
+on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
+SV4. First-screen JS is 93.2 kB gzip since 2026-11-17 (README invariant 50).
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
 back — not every defect (CLAUDE.md › Verifying, the owner's rule).
@@ -96,7 +97,15 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Next, in order:** SV4 → DS1–DS4 → DT1–DT5 → A1–A3.
+**Also open (the owner asked on 2026-11-17 for these before DS1):** the
+register's open/filter timings were taken in a hidden pane (DOM commits,
+not paints) — retake them painted, in a visible pane; no run at 4× CPU
+throttling yet (SV1's grid, SV3's register) — Playwright can throttle
+through CDP (`Emulation.setCPUThrottlingRate`); VoiceOver on the register,
+"Add to the page" and the import dialog (needs the owner, or computer use
+with VoiceOver); item 3 above (300 lines while typing, the worker restart).
+
+**Next, in order:** the open items just above → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -143,7 +152,7 @@ exactly as the PDF (README invariant 44).
 | SV1 | Grid foundation for line items | M4 | in progress (built; 53.7 fps of 60; throttled and screen-reader runs open) |
 | SV2 | Typed custom columns and formulas | SV1 | done |
 | SV3 | The register: every invoice as a grid | SV1, M2 | done |
-| SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | todo |
+| SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | done |
 | **Phase 5 — design** | | | |
 | DS1 | Theme editor | P1, PV1 | todo |
 | DS2 | Layout editing: blocks, order, columns | DS1 | todo |
@@ -1290,6 +1299,56 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-17 — SV4 closed: paste, import from CSV/XLSX, export to CSV;
+  first-screen JS 183 → 93 kB.** Done alone by one agent (review not
+  independent). *Acceptance checks, written first:* the task's Done when; a
+  French Excel paste (`1.234,56`) reads right; an import is one undo step
+  and runs `applyDrivenFields` (via `editLines`); clients come in all or
+  none; nothing is guessed silently (each unreadable cell named); export =
+  what the register shows. *Formats* (`formats/src/table.ts`, `xlsx.ts`):
+  CSV parse (RFC 4180), delimiter / decimal mark / date order / encoding
+  sniffed (BOM, else strict UTF-8, else Windows-1252 — decoded by our own
+  table: Node's TextDecoder reads it as Latin-1, € lost); `normalizeNumber`
+  takes grouping only in threes (`1,5` with a point is refused, never 15);
+  the first sheet of an .xlsx read on our zip container with a small XML
+  scanner (shared strings, rich text, date and percent styles, 1904 dates,
+  15 significant digits) — no spreadsheet library (the maintained ones are
+  300 kB+ or not on npm); `writeCsv` (README invariant 49). *Engine:*
+  `importClients` (one changeset, one undo step, each record parsed).
+  *UI:* `sheet/importTable.ts` (pure: mapping guessed from EN/FR headings,
+  lines and clients planned, `linesEdit` fills a new draft's blank line
+  first), `ImportDialog` (settings correctable, mapping, a preview showing
+  values as the grid will read them, unread cells and left-out rows named,
+  Import button kept in view), `ExportCsv` (asks comma or semicolon layout,
+  this computer's first — the owner's Excel is French), Sheet bar
+  Import…/Export CSV, Clients Import…, Home Export CSV. Paste now reads the
+  range's numbers and dates by its own cells (README invariant 48). A custom
+  date column's codec reads ISO only (other text made the whole edit
+  refused). *Measured:* 10,000-row CSV (643 kB) read 33 ms + planned 49 ms
+  (dev build, visible pane — one-off, on choosing a file). *Checked live*
+  (dev, browser pane): French Windows-1252 CSV → 3 lines, one unreadable
+  cell named, page totals right; one Cmd+Z removes the import, redo brings
+  it back; French client list → 3 added, 3 left out with reasons, one undo
+  removes all; French paste; register export = the 10,473 rows shown, BOM,
+  `;` and decimal commas; lines export. *In Excel (French, macOS):* the
+  semicolon file splits into columns; a 24-digit RIB, `00123` and a SIRET
+  stay whole (as text, behind an invisible tab); `=1+1`, `@SUM(1)`, `-1+2`,
+  `+33 6…`, `=HYPERLINK(…)` show as text, not run; numbers are numbers;
+  accents intact. *Bundle:* the first screen carried Dexie, immer and the
+  engine because our packages did not declare `sideEffects: false` (README
+  invariant 50); with it, 183.2 → 93.2 kB gzip (SV3's 14 kB growth was
+  `@tanstack/virtual-core`, which the register needs — no longer the
+  issue). Production build smoke-tested (register, document page, PDF
+  rendered 40 kB, Issue dialog, Sheet, both import dialogs, Clients,
+  Business; no console errors); evals 6/6. *Not verified:* a real
+  Excel-written .xlsx (only hand-built workbooks in tests — the owner can
+  try one); Excel on Windows and in English (the comma layout); Numbers
+  and Google Sheets. *Once:* the IME-undo eval hung 8.8 min (its 90 s
+  timeout not honoured — a CDP call stuck) in one full run; it passed
+  alone and in the next full run (25 s). *Follow-ups:* importing into a
+  new custom column (today a file's column maps only to existing ones);
+  the clients' import notice stays after an undo.
 
 - **2026-11-16 — SV3 closed: the register.** *Engine:* the `library`
   query is split into `directory` (businesses, clients, documents per

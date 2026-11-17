@@ -244,6 +244,9 @@ importers:
       '@inevoice/engine':
         specifier: workspace:*
         version: link:../engine
+      '@inevoice/formats':
+        specifier: workspace:*
+        version: link:../formats
       '@inevoice/render':
         specifier: workspace:*
         version: link:../render

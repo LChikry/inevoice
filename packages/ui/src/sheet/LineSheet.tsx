@@ -4,8 +4,13 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { historyKey, useCommand } from "../engine";
 import { ErrorBoundary } from "../errors";
+import { sniffDateOrder, sniffDecimalMark } from "@inevoice/formats/table";
 import { ColumnsPanel } from "./ColumnsPanel";
 import { sheetColumns, type SheetColumn } from "./columns";
+import { ExportCsv } from "./ExportCsv";
+import { linesTable } from "./exportTable";
+import { ImportDialog } from "./ImportDialog";
+import { readCell } from "./importTable";
 import { afterCommit, clampSelection, inRange, intentOf, rangeOf, type Key, type Range, type Selection } from "./grid";
 import { parseTsv, toTsv } from "./tsv";
 
@@ -24,6 +29,11 @@ import { parseTsv, toTsv } from "./tsv";
  * step per cell, the engine coalescing them); Escape puts back the value
  * the cell had. A paste, a fill down or a range cleared is one command
  * (`editLines`) and one undo step; a paste past the last line adds lines.
+ * A pasted range's numbers are read with the decimal mark its own cells
+ * show (`1 234,50` from a French Excel, `1,234.50` from an American one).
+ *
+ * Above the grid (SV4): Import… (lines from a CSV or Excel file, one undo
+ * step) and Export CSV (the lines as the grid shows them).
  */
 const ROW_H = 32;
 const HEADER_H = 30;
@@ -47,6 +57,7 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
   const [status, setStatus] = useState("");
   // The Columns panel (SV2), open above the grid; remembered for the visit.
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
   const sel = clampSelection(selection, size);
   const range = rangeOf(sel);
   const focusRowRef = useRef(0);
@@ -219,6 +230,10 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
     e.preventDefault();
     const rows = parseTsv(e.clipboardData.getData("text/plain"));
     if (rows.length === 0) return;
+    // How the range writes its numbers and dates, by its own cells; when none tells, as typing reads them.
+    const flat = rows.flat();
+    const decimalMark = sniffDecimalMark(flat) ?? ".";
+    const reading = { decimalMark, dateOrder: sniffDateOrder(flat) ?? (decimalMark === "," ? "dmy" : "mdy") } as const;
     const top = range.top;
     const left = range.left;
     const cells: Array<{ row: number; col: number; value: unknown }> = [];
@@ -229,7 +244,7 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
         const column = columns[col];
         if (!column) return;
         if (!column.edit) return; // a computed column (Amount): what was pasted there is not data
-        const value = column.edit.read(text);
+        const value = readCell(column, text, reading);
         if (value === undefined) unread.push(`${column.label} “${text}”`);
         else cells.push({ row: top + r, col, value });
       }),
@@ -275,12 +290,36 @@ export function LineSheet({ documentId, view, editable }: { documentId: string; 
 
   return (
     <section className="sheet" aria-label="Lines as a sheet">
-      {editable ? (
-        <div className="sheet-bar">
-          <button type="button" className="btn btn-quiet" aria-expanded={columnsOpen} onClick={() => setColumnsOpen((o) => !o)}>
-            Columns{doc.columns.length > 0 ? ` (${doc.columns.length})` : ""}
-          </button>
-        </div>
+      <div className="sheet-bar">
+        {editable ? (
+          <>
+            <button type="button" className="btn btn-quiet" aria-expanded={columnsOpen} onClick={() => setColumnsOpen((o) => !o)}>
+              Columns{doc.columns.length > 0 ? ` (${doc.columns.length})` : ""}
+            </button>
+            <button type="button" className="btn btn-quiet" aria-haspopup="dialog" onClick={() => setImporting(true)} title="Add lines from a CSV file or an Excel workbook">
+              Import…
+            </button>
+          </>
+        ) : null}
+        <ExportCsv
+          fileName={`${doc.number ?? `Draft ${doc.issueDate}`} lines.csv`}
+          disabled={lines.length === 0}
+          table={() => linesTable(doc, lines, view.totals, columns)}
+        />
+      </div>
+      {importing ? (
+        <ErrorBoundary region="the import" id="import">
+          <ImportDialog
+            kind="lines"
+            documentId={documentId}
+            view={view}
+            onDone={(message) => {
+              setStatus(message);
+              requestAnimationFrame(() => gridRef.current?.focus());
+            }}
+            onClose={() => setImporting(false)}
+          />
+        </ErrorBoundary>
       ) : null}
       {editable && columnsOpen ? (
         <ErrorBoundary region="the columns" id="columns">

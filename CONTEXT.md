@@ -211,6 +211,22 @@ filtered by state, year and client, searched, grouped by client, with what
 the rows shown add up to per currency (invoiced, credited, paid,
 outstanding, overdue). The `register` query; only Home reads it.
 
+**Import** (lines, clients) — rows of a CSV file or an Excel workbook
+read into a document's lines or into saved clients, after the user has
+seen how the file is read (its text encoding, delimiter, decimal mark,
+date order, headings row) and which column fills which field, and a
+preview of the rows as they will come in. A cell that cannot be read is
+named and left empty; a client with no name, or one already saved under
+that name, is left out and listed. One command, one undo step. Not to be
+confused with importing a backup or an `.invoice` package (M5), which
+merges whole records.
+
+**CSV layout** — how an exported CSV is written for the spreadsheet that
+will open it: commas and `1234.50` (Excel in English, Numbers, Google
+Sheets), or semicolons and `1234,50` (Excel in French, German and most of
+Europe). The export asks, this computer's first. CSV is for interchange,
+never storage (PLAN decision 5).
+
 **State** (of a document, in the register) — Draft; Credit note; Paid (no
 balance left); Overdue (money due and its due date past); Part paid;
 Unpaid. "Unpaid" as a filter means every invoice with money due.

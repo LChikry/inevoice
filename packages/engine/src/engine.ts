@@ -370,6 +370,8 @@ export class Engine {
         return this.editRecord(client, commandId, "clients", c.id, c.edit, "Edit client");
       case "deleteClient":
         return this.tombstone(client, commandId, "clients", c.id, "Delete client");
+      case "importClients":
+        return this.importClients(client, commandId, c);
       case "createDraft":
         return this.createDraft(client, commandId, c);
       case "editDocument":
@@ -549,6 +551,29 @@ export class Engine {
     this.validate("clients", record);
     return this.created(client, commandId, "clients", record, "Create client").then((r) =>
       r.ok ? { ok: true, value: id } : r,
+    );
+  }
+
+  /** Many new clients in one changeset and one undo step, each made and checked as `createClient` makes one. */
+  private importClients(
+    client: string,
+    commandId: string,
+    c: Extract<Command, { type: "importClients" }>,
+  ): Promise<CommandResult> {
+    const at = new Date(this.now()).toISOString();
+    const seen = new Set<string>();
+    const changes = c.clients.map((input) => {
+      if (this.records.clients.has(input.id) || seen.has(input.id)) throw refuse("refused", `Two clients cannot share the id ${input.id}`);
+      seen.add(input.id);
+      const record: Client = { ...input, createdAt: at, lastChange: { hlc: this.clock, deviceId: this.deviceId } };
+      this.validate("clients", record);
+      const forward: Patch[] = [{ op: "replace", path: [], value: record as never }];
+      const inverse: Patch[] = [{ op: "add", path: ["deletedAt"], value: at }];
+      return { table: "clients" as const, id: input.id, forward, inverse, record };
+    });
+    const n = changes.length;
+    return this.commit(client, commandId, "importClients", changes, { label: `Import ${n} client${n === 1 ? "" : "s"}` }).then((r) =>
+      r.ok ? { ok: true, value: n } : r,
     );
   }
 

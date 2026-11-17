@@ -8,6 +8,7 @@ export {
   type Command,
   type CommandError,
   type CommandResult,
+  type ClientInput,
   type CommandType,
   type DocumentEdit,
   type PathStep,

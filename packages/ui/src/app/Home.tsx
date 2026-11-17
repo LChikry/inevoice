@@ -2,6 +2,7 @@ import { formatDate, formatMoney, type CurrencyCode } from "@inevoice/core";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useCommand, useQuery } from "../engine";
+import { ExportCsv } from "../sheet/ExportCsv";
 import { LibraryFiles } from "./LibraryFiles";
 import {
   filterRows,
@@ -164,6 +165,14 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
       <header className="home-head">
         <h1>Documents</h1>
         <LibraryFiles />
+        {register.documents.length > 0 ? (
+          <ExportCsv
+            fileName={`Inevoice documents ${today}.csv`}
+            label="Export CSV"
+            disabled={shown.length === 0}
+            table={async () => (await import("../sheet/exportTable")).registerTable(shown)}
+          />
+        ) : null}
         <button
           type="button"
           className="btn btn-primary"

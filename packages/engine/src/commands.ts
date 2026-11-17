@@ -1,5 +1,11 @@
 import {
+  AddressSchema,
   AnnexSchema,
+  contactShape,
+  CurrencyCodeSchema,
+  LanguageSchema,
+  reachable,
+  TaxIdListSchema,
   COLUMN_TYPES,
   ColumnDefinitionSchema,
   IdSchema,
@@ -125,6 +131,23 @@ const AssetInputSchema = z.strictObject({
   bytes: z.instanceof(Uint8Array),
 });
 
+/**
+ * A client to import (SV4): a saved client's own fields, its id made by the
+ * caller; the engine stamps its creation. The record made is parsed by the
+ * client schema too, like any other.
+ */
+const ClientInputSchema = z.strictObject({
+  id: IdSchema,
+  name: NonBlankSchema,
+  addresses: z.array(z.strictObject({ id: IdSchema, label: NonBlankSchema.exactOptional(), address: AddressSchema })),
+  contacts: z.array(reachable(z.strictObject({ id: IdSchema, ...contactShape }))),
+  taxIds: TaxIdListSchema,
+  website: NonBlankSchema.exactOptional(),
+  defaultCurrency: CurrencyCodeSchema.exactOptional(),
+  defaultLanguage: LanguageSchema.exactOptional(),
+});
+export type ClientInput = z.infer<typeof ClientInputSchema>;
+
 export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("createBusiness"),
@@ -135,6 +158,12 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("createClient"), id: IdSchema.optional(), name: z.string().optional() }),
   z.strictObject({ type: z.literal("editClient"), id: IdSchema, edit: SetSchema }),
   z.strictObject({ type: z.literal("deleteClient"), id: IdSchema }),
+  /**
+   * Many clients at once, from a spreadsheet (SV4): all of them or none,
+   * one change and one undo step. An id already in the library is refused.
+   * Answers how many were added.
+   */
+  z.strictObject({ type: z.literal("importClients"), clients: z.array(ClientInputSchema).min(1).max(10_000) }),
   z.strictObject({
     type: z.literal("createDraft"),
     businessId: IdSchema,

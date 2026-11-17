@@ -62,7 +62,8 @@ packages/storage     the storage port: port.ts, rules.ts (every rule, once),
 packages/engine      the engine: commands, op log, undo, subscriptions,
                      issuing, archives; the view↔engine protocol, EngineClient
 packages/formats     what leaves and comes back: the backup and the .invoice
-                     package (its own small zip container)
+                     package (its own small zip container); CSV read and
+                     written, and the first sheet of an .xlsx (table.ts, xlsx.ts)
 packages/document    the design model, the record view, the Typst program,
                      starter designs, bundled OFL fonts (fonts/)
 packages/render      the render module: typst.ts (WASM) host, its worker,
@@ -72,7 +73,8 @@ packages/pdf         PDF files from Typst pages: annexes stamped and merged,
 packages/ui          the views (React), talking only to the engine: app/
                      (shell, Home, clients, business, backup), page/ (the Page
                      view: canvas, in-place editor, line tools, annexes, issue),
-                     sheet/ (the Sheet view: grid, keyboard, Columns panel)
+                     sheet/ (the Sheet view: grid, keyboard, Columns panel,
+                     import from CSV/XLSX and export to CSV)
 apps/web             the application: Root, the engine and render workers,
                      names, the dev seed
 spikes/typst         rendering-engine spike (not built; see its README)
@@ -303,6 +305,33 @@ the part they protect — when a task removes one, it removes it here too.
     the ends of a 300-line document). And a patch rewrites the root's
     `style`: sized later (a React effect), a frame paints the page at its
     intrinsic size — a flash on every keystroke.
+
+48. **Text from another program is read with that program's locale, never
+    the app's.** A paste or an imported file writes `1 234,50` or
+    `1,234.50`, `17/04/2026` or `04/17/2026`: such text goes through
+    `readCell` (`sheet/importTable.ts`), which makes it canonical with the
+    decimal mark and date order the cells themselves show (sniffed, and in
+    the import dialog correctable) before a column's codec reads it. A
+    column's `edit.kind` says which cells need it — a new typed column must
+    set it. `normalizeNumber` takes a grouping mark only in threes, so
+    `1,5` read with a decimal point is refused, never fifteen.
+49. **A CSV the app writes is safe to open and keeps identifiers whole.**
+    Everything written goes through `writeCsv` (`formats/table.ts`): UTF-8
+    with a BOM, a cell that would start a formula (`= + - @`, tab, CR)
+    behind an apostrophe, a run of digits of 12 or more or with a leading
+    zero behind a tab (Excel then keeps a 24-digit RIB as text), numbers
+    in the chosen layout's decimal mark (`CSV_LAYOUTS`: French Excel wants
+    `;` and `1234,50`). Checked in Excel (French, macOS) on 2026-11-17. An
+    import of many records is one command: lines are one `editLines`,
+    clients one `importClients` — all or nothing, one undo step.
+50. **`core`, `document`, `engine`, `storage` and `formats` declare
+    `"sideEffects": false`, so a module in them must do nothing when
+    imported** — no registration, no global, no polyfill at the top level.
+    The bundler then keeps only what is used: the main thread imports
+    `EngineClient` from the engine's index, which also exports `Engine` →
+    `@inevoice/storage` → Dexie; without the flag all of it rode on the
+    first screen (183 kB gzip; 93 kB with it, 2026-11-17). Code that must
+    run on import belongs in `apps/web` or `ui`, which keep side effects.
 
 ### The database's name
 

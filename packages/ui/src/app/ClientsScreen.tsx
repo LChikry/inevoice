@@ -1,7 +1,11 @@
 import { COUNTRY_CODES, countryName, type Client } from "@inevoice/core";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useCommand, useQuery } from "../engine";
+import { ErrorBoundary } from "../errors";
 import { TextInput } from "../fields";
+
+// The import dialog and its readers load when it is opened: not on the first screen.
+const ImportDialog = lazy(() => import("../sheet/ImportDialog").then((m) => ({ default: m.ImportDialog })));
 
 /**
  * Saved clients. A document copies a client's details when it is linked, so
@@ -12,6 +16,8 @@ export function ClientsScreen() {
   const library = useQuery({ type: "directory" });
   const run = useCommand();
   const [open, setOpen] = useState<string | undefined>();
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState<string | undefined>();
   if (!library) return null;
   const clients = [...library.clients].sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map(Object.entries(library.documentCounts));
@@ -26,14 +32,32 @@ export function ClientsScreen() {
     <div className="clients">
       <header className="home-head">
         <h1>Clients</h1>
+        <button type="button" className="btn btn-quiet" aria-haspopup="dialog" onClick={() => setImporting(true)} title="Add clients from a CSV file or an Excel workbook">
+          Import…
+        </button>
         <button type="button" className="btn btn-primary" onClick={() => void add()}>
           New client
         </button>
       </header>
+      {importing ? (
+        <ErrorBoundary region="the import" id="import-clients">
+          <Suspense fallback={null}>
+            <ImportDialog kind="clients" savedNames={clients.map((c) => c.name)} onDone={setNotice} onClose={() => setImporting(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
+      {notice ? (
+        <p className="import-report" role="status">
+          {notice}{" "}
+          <button type="button" className="btn btn-quiet" onClick={() => setNotice(undefined)}>
+            Dismiss
+          </button>
+        </p>
+      ) : null}
       {clients.length === 0 ? (
         <div className="screen-empty">
           <h2>No saved clients</h2>
-          <p>Save the companies you bill, and a new invoice fills in their details in one step.</p>
+          <p>Save the companies you bill, and a new invoice fills in their details in one step. Already have them in a spreadsheet? Import it.</p>
         </div>
       ) : (
         <ul className="client-list">

@@ -36,6 +36,12 @@ export interface SheetColumn {
   error?: (line: Line) => string | undefined;
   edit?: {
     path: PathStep[];
+    /**
+     * What the cell holds, for text from elsewhere (a paste, an imported
+     * file) whose numbers and dates are written the way that file's locale
+     * writes them: those are made canonical before `read`.
+     */
+    kind: "text" | "number" | "date" | "duration" | "unit";
     /** The stored value at `path` in `line`. */
     get: (line: Line) => unknown;
     /** The value typed or pasted text means, or `undefined` when it is none (the cell keeps its value). */
@@ -81,7 +87,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       width: 260,
       align: "left",
       show: (l) => l.title,
-      edit: { path: ["title"], get: (l) => l.title, read: (t) => text.read(t), text: (l) => l.title, cleared: "" },
+      edit: { path: ["title"], kind: "text", get: (l) => l.title, read: (t) => text.read(t), text: (l) => l.title, cleared: "" },
     },
     {
       id: "description",
@@ -91,6 +97,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       show: (l) => (l.description ?? "").replace(/\s*\n\s*/g, " ⏎ "),
       edit: {
         path: ["description"],
+        kind: "text",
         get: (l) => l.description,
         read: (t) => (t.trim() === "" ? null : t),
         text: (l) => l.description ?? "",
@@ -104,7 +111,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       align: "right",
       show: (l) => quantity.show(l.quantity),
       ...drivenBy("quantity"),
-      edit: { path: ["quantity"], get: (l) => l.quantity, read: (t) => quantity.read(t), text: (l) => quantity.show(l.quantity), cleared: "0" },
+      edit: { path: ["quantity"], kind: "number", get: (l) => l.quantity, read: (t) => quantity.read(t), text: (l) => quantity.show(l.quantity), cleared: "0" },
     },
     {
       id: "unit",
@@ -112,7 +119,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       width: 80,
       align: "left",
       show: (l) => unitLabel(l.unit, language) || l.unit,
-      edit: { path: ["unit"], get: (l) => l.unit, read: (t) => readUnit(t, language), text: (l) => unitLabel(l.unit, language) || l.unit, cleared: "C62" },
+      edit: { path: ["unit"], kind: "unit", get: (l) => l.unit, read: (t) => readUnit(t, language), text: (l) => unitLabel(l.unit, language) || l.unit, cleared: "C62" },
     },
     {
       id: "unitPrice",
@@ -121,7 +128,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       align: "right",
       show: (l) => money.show(l.unitPrice),
       ...drivenBy("unitPrice"),
-      edit: { path: ["unitPrice"], get: (l) => l.unitPrice, read: (t) => money.read(t), text: (l) => money.show(l.unitPrice), cleared: 0 },
+      edit: { path: ["unitPrice"], kind: "number", get: (l) => l.unitPrice, read: (t) => money.read(t), text: (l) => money.show(l.unitPrice), cleared: 0 },
     },
     {
       id: "tax",
@@ -129,7 +136,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       width: 70,
       align: "right",
       show: (l) => percent.show(l.tax.rate),
-      edit: { path: ["tax", "rate"], get: (l) => l.tax.rate, read: (t) => percent.read(t), text: (l) => percent.show(l.tax.rate), cleared: "0" },
+      edit: { path: ["tax", "rate"], kind: "number", get: (l) => l.tax.rate, read: (t) => percent.read(t), text: (l) => percent.show(l.tax.rate), cleared: "0" },
     },
   ];
   for (const c of doc.columns) {
@@ -163,6 +170,7 @@ export function sheetColumns(doc: Doc, totals: DocumentTotals): SheetColumn[] {
       show: (l) => custom.show(l.custom[c.id] ?? null),
       edit: {
         path: ["custom", c.id],
+        kind: c.type === "text" ? "text" : c.type === "date" ? "date" : c.type === "duration" ? "duration" : "number",
         get: (l) => l.custom[c.id],
         read: (t) => custom.read(t),
         text: (l) => custom.show(l.custom[c.id] ?? null),

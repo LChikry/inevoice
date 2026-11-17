@@ -4,8 +4,11 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./table": "./src/table.ts",
+    "./xlsx": "./src/xlsx.ts"
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",

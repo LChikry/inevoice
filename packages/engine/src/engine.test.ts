@@ -234,6 +234,47 @@ describe("many cells at once (editLines)", () => {
   });
 });
 
+describe("importing clients (SV4)", () => {
+  const acme = { id: "c-acme", name: "Acme SAS", addresses: [{ id: "a1", address: { lines: ["1 rue de la Paix"], city: "Paris", country: "FR" as const } }], contacts: [{ id: "k1", email: "ap@acme.fr" }], taxIds: [{ scheme: "vat" as const, value: "FR12345678901" }] };
+  const globex = { id: "c-globex", name: "Globex Inc.", addresses: [], contacts: [], taxIds: [] };
+
+  it("adds every client as one change, which one undo takes back and redo restores", async () => {
+    const h = await harness();
+    await setUp(h);
+    const before = h.library().clients.length;
+    expect(await h.ok({ type: "importClients", clients: [acme, globex] })).toBe(2);
+    expect(h.library().clients.map((c) => c.name)).toEqual(expect.arrayContaining(["Acme SAS", "Globex Inc."]));
+    const saved = h.library().clients.find((c) => c.id === "c-acme")!;
+    expect(saved.addresses[0]!.address.city).toBe("Paris");
+    expect(saved.createdAt).toBe("2026-11-06T09:00:00.000Z");
+    expect((h.engine.read("view", { type: "history" }) as History).undoLabel).toBe("Import 2 clients");
+    await h.ok({ type: "undo" });
+    expect(h.library().clients).toHaveLength(before);
+    await h.ok({ type: "redo" });
+    expect(h.library().clients).toHaveLength(before + 2);
+    // Durable: a new engine on the same storage reads them.
+    const again = await harness(h.storage, h.clock);
+    expect(again.library().clients.filter((c) => c.id.startsWith("c-"))).toHaveLength(2);
+  });
+
+  it("refuses all of them for one that the model refuses, or an id already taken", async () => {
+    const h = await harness();
+    await setUp(h);
+    const before = h.library().clients;
+    for (const clients of [
+      [acme, { ...globex, contacts: [{ id: "k" }] }], // a contact with no way to reach anyone
+      [acme, { ...globex, name: "  " }],
+      [acme, { ...globex, id: "c-acme" }],
+    ]) {
+      const r = await h.run({ type: "importClients", clients: clients as never });
+      expect(r.ok).toBe(false);
+      expect(h.library().clients).toEqual(before);
+    }
+    await h.ok({ type: "importClients", clients: [acme] });
+    expect((await h.run({ type: "importClients", clients: [acme] })).ok).toBe(false);
+  });
+});
+
 describe("computed columns (SV2)", () => {
   it("keep a driven price in step with the cells it is computed from, in the same undo step", async () => {
     const h = await harness();

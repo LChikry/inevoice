@@ -30,6 +30,10 @@ export function codec(target: FieldTarget, currency: CurrencyCode): { show: (v: 
           },
         };
       }
+      if (target.columnType === "date") {
+        // An ISO date, as the date input gives it; other text is not a date yet (the cell keeps its value).
+        return { show: (v) => (typeof v === "string" ? v : ""), read: (t) => (t.trim() === "" ? null : /^\d{4}-\d{2}-\d{2}$/.test(t.trim()) ? t.trim() : undefined) };
+      }
       return { show: (v) => (typeof v === "string" ? v : ""), read: (t) => (t === "" ? null : t) };
     default:
       return { show: (v) => (typeof v === "string" ? v : ""), read: (t) => t };

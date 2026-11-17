@@ -13,8 +13,8 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 const name = `w${crypto.getRandomValues(new Uint32Array(2)).join("")}`.slice(0, 40);
 
 /**
- * Issuing renders the PDF here, from the same design and record view as the
- * page. Typst (WASM, fonts) loads on the first issue only, and stays.
+ * Issuing renders the PDF here, from the same design (the engine's, the
+ * draft's own) and record view as the page. Typst (WASM, fonts) loads on the first issue only, and stays.
  */
 let renderer: ReturnType<typeof startRenderer> | undefined;
 function startRenderer() {
@@ -23,10 +23,9 @@ function startRenderer() {
   );
 }
 const issueRenderer: IssueRenderer = {
-  async render(document, totals, annexes) {
+  async render(document, totals, annexes, design) {
     renderer ??= startRenderer();
     const { render, pdfRenderer, doc, pdf: files } = await renderer;
-    const design = doc.starterDesign(document.designId);
     const { data } = doc.recordView(document, totals, { mode: "print" });
     // The same font choice as the page made (the fonts loaded on demand).
     const prefer = render.hanPreference([document.buyer?.address.country, document.seller.address.country], scope.navigator.languages);

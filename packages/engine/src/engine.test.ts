@@ -3,19 +3,23 @@ import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
 import type { Command, CommandResult } from "./commands";
 import { Engine, type IssueRenderer } from "./engine";
-import type { Directory, DocumentView, History, IssuePreview, Register } from "./queries";
+import type { Designs, Directory, DocumentView, History, IssuePreview, Register } from "./queries";
 
 const T0 = Date.parse("2026-11-06T09:00:00.000Z");
 
 /** The annexes each issue handed the renderer, in order. */
 const renderedAnnexes: Array<Array<{ title: string; fileName: string; text: string }>> = [];
 
-/** A fake PDF renderer: deterministic bytes per document number. */
+/** The design each issue was rendered in, as the engine handed it over. */
+const renderedDesigns: Array<{ id: string; accent: string }> = [];
+
+/** A fake PDF renderer: deterministic bytes per document number; the design it was given, frozen. */
 const renderer: IssueRenderer = {
-  async render(document, _totals, annexes) {
+  async render(document, _totals, annexes, design) {
     renderedAnnexes.push(annexes.map((a) => ({ title: a.title, fileName: a.fileName, text: new TextDecoder().decode(a.bytes) })));
+    renderedDesigns.push({ id: design.id, accent: design.theme.color.accent });
     const pdf = new TextEncoder().encode(`%PDF-1.7 ${document.number} ${document.id}`) as Uint8Array<ArrayBuffer>;
-    return { pdf, design: { designId: document.designId, design: { v: 1 } }, fonts: [] };
+    return { pdf, design: { designId: document.designId, design: JSON.parse(JSON.stringify(design)) }, fonts: [] };
   },
 };
 
@@ -756,5 +760,134 @@ describe("backups and .invoice packages (M5)", () => {
     };
     expect(other.doc(second).status).toBe("issued");
     expect(report.notices.join(" ")).toMatch(/issued elsewhere as ACME-26-0002/);
+  });
+});
+
+describe("designs (DS1, PLAN decision 27)", () => {
+  const accent = (path: string[] = ["theme", "color", "accent"]) => path;
+  const view = (h: Harness, id: string) => h.engine.read("view", { type: "document", id }) as DocumentView;
+  const designs = (h: Harness) => (h.engine.read("view", { type: "designs" }) as Designs).designs;
+
+  it("shows a draft in its starter design until it is edited", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    expect(view(h, draft).design).toMatchObject({ id: "classic", name: "Classic" });
+    expect(designs(h)).toEqual([]);
+  });
+
+  it("copies a starter on the first change and points the draft at the copy: one undo step takes both back", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "#1d4ed8" } });
+    const copyId = h.doc(draft).designId;
+    expect(copyId).not.toBe("classic");
+    expect(view(h, draft).design).toMatchObject({ id: copyId, name: "Classic (edited)", theme: { color: { accent: "#1d4ed8" } } });
+    expect(designs(h)).toEqual([{ id: copyId, name: "Classic (edited)", usedBy: 1 }]);
+    expect(await h.storage.get("designs", copyId)).toMatchObject({ name: "Classic (edited)" });
+
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).designId).toBe("classic");
+    expect(view(h, draft).design!.theme.color.accent).toBe("#111111");
+    expect(designs(h)).toEqual([]);
+    expect(await h.storage.get("designs", copyId)).toMatchObject({ deletedAt: expect.any(String) });
+
+    await h.ok({ type: "redo" });
+    expect(h.doc(draft).designId).toBe(copyId);
+    expect(view(h, draft).design!.theme.color.accent).toBe("#1d4ed8");
+  });
+
+  it("makes one undo step of a control dragged: the copy and every change after it while they come close", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    for (const v of ["#222222", "#333333", "#444444"]) {
+      await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: v } });
+      h.clock.now += 200;
+    }
+    expect(view(h, draft).design!.theme.color.accent).toBe("#444444");
+    h.clock.now += 5000;
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["theme", "density"], value: 1.2 } });
+    await h.ok({ type: "undo" });
+    expect(view(h, draft).design!.theme).toMatchObject({ density: 1, color: { accent: "#444444" } });
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).designId).toBe("classic");
+    expect(await h.run({ type: "undo" })).toMatchObject({ ok: true }); // the draft's own edits are next
+  });
+
+  it("restyles every draft on a saved design, and says how many use it", async () => {
+    const h = await harness();
+    const { biz, client, draft } = await setUp(h);
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["theme", "density"], value: 0.8 } });
+    const id = h.doc(draft).designId;
+    const other = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    await h.ok({ type: "editDocument", id: other, edit: { op: "set", path: ["designId"], value: id } });
+    expect(designs(h)).toEqual([{ id, name: "Classic (edited)", usedBy: 2 }]);
+    await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: ["name"], value: "House style" } });
+    await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: ["theme", "color", "accent"], value: "#0f766e" } });
+    expect(h.doc(other).designId).toBe(id); // a saved design is edited in place, not copied again
+    expect(view(h, draft).design).toMatchObject({ name: "House style", theme: { density: 0.8, color: { accent: "#0f766e" } } });
+  });
+
+  it("names a second copy of the same starter apart from the first", async () => {
+    const h = await harness();
+    const { biz, client, draft } = await setUp(h);
+    const other = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["theme", "density"], value: 0.8 } });
+    await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: ["theme", "density"], value: 1.2 } });
+    expect(designs(h).map((d) => d.name).sort()).toEqual(["Classic (edited 2)", "Classic (edited)"]);
+  });
+
+  it("edits only a design's name, theme, margins and page footer; refuses what the schema refuses, writing nothing", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    for (const path of [["id"], ["version"], ["blocks"], ["createdAt"], ["deletedAt"]]) {
+      expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path, value: "x" } })).toMatchObject({ ok: false });
+    }
+    expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "blue" } })).toMatchObject({
+      ok: false,
+      error: { code: "refused" },
+    });
+    expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["margins", "top"], value: 2 } })).toMatchObject({ ok: false });
+    expect(h.doc(draft).designId).toBe("classic");
+    expect(await h.storage.listDesigns({ includeDeleted: true })).toEqual([]);
+  });
+
+  it("issues a draft in its own design, and shows an issued document in the design it was issued in", async () => {
+    const h = await harness();
+    const { draft, biz, client } = await setUp(h);
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "#9f1239" } });
+    const id = h.doc(draft).designId;
+    renderedDesigns.length = 0;
+    await h.ok({ type: "issue", id: draft, acceptWarnings: false });
+    expect(renderedDesigns).toEqual([{ id, accent: "#9f1239" }]);
+    // The design changes afterwards (through another draft that uses it)…
+    const other = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    await h.ok({ type: "editDocument", id: other, edit: { op: "set", path: ["designId"], value: id } });
+    await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: accent(), value: "#166534" } });
+    // …and the issued document keeps the look it was sent in, once its record is read.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view(h, draft).design!.theme.color.accent).toBe("#9f1239");
+    expect(view(h, other).design!.theme.color.accent).toBe("#166534");
+    expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "#111111" } })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("keeps saved designs across a restart, in backups, and in the .invoice package of a draft that uses one", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    await h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "#6d28d9" } });
+    const id = h.doc(draft).designId;
+    const again = await Engine.open({ storage: h.storage, appVersion: "0.1.0", issueRenderer: renderer });
+    expect((again.read("view", { type: "document", id: draft }) as DocumentView).design!.theme.color.accent).toBe("#6d28d9");
+
+    const backup = await harness(new MemoryStorage({ deviceId: "dev-f" }));
+    const report = (await backup.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob })) as { problems: unknown[] };
+    expect(report.problems).toEqual([]);
+    expect(view(backup, draft).design).toMatchObject({ id, theme: { color: { accent: "#6d28d9" } } });
+
+    const pkg = await harness(new MemoryStorage({ deviceId: "dev-g" }));
+    await pkg.ok({ type: "importArchive", file: (await h.ok({ type: "exportDocument", id: draft })) as Blob });
+    expect(view(pkg, draft).design).toMatchObject({ id, theme: { color: { accent: "#6d28d9" } } });
+    expect(designs(pkg)).toHaveLength(1);
   });
 });

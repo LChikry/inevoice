@@ -12,6 +12,7 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core";
+import type { DesignRecord } from "@inevoice/document/design";
 import { ChangeFeed } from "./feed";
 import {
   TABLES,
@@ -117,6 +118,10 @@ export class MemoryStorage implements StoragePort {
 
   async listClients(options: { includeDeleted?: boolean } = {}): Promise<Client[]> {
     return this.live<Client>("clients", options.includeDeleted);
+  }
+
+  async listDesigns(options: { includeDeleted?: boolean } = {}): Promise<DesignRecord[]> {
+    return this.live<DesignRecord>("designs", options.includeDeleted);
   }
 
   async listDocuments(query: DocumentQuery = {}): Promise<Document[]> {

@@ -5,6 +5,7 @@ import {
   business,
   bytesOf,
   client,
+  design,
   draft,
   issued,
   issuedRecord,
@@ -1089,6 +1090,35 @@ describe.each(adapters)("%s", (_name, make) => {
       await put({ op: "put", table: "clients", record: client("c1", { website: "acme.example" }) });
       await put({ op: "put", table: "clients", record: client("c1", { name: "Acme SA" }) });
       expect(await store.get("clients", "c1")).toEqual(client("c1", { name: "Acme SA" }));
+    });
+  });
+
+  describe("designs (PLAN decision 27)", () => {
+    it("are stored, read back and listed in id order, without the tombstoned unless asked", async () => {
+      await put(
+        { op: "put", table: "designs", record: design("des2", { name: "B" }) },
+        { op: "put", table: "designs", record: design("des1") },
+        { op: "put", table: "designs", record: design("des3", { deletedAt: NOW }) },
+      );
+      expect(await store.get("designs", "des1")).toEqual(design("des1"));
+      expect((await store.listDesigns()).map((d) => d.id)).toEqual(["des1", "des2"]);
+      expect((await store.listDesigns({ includeDeleted: true })).map((d) => d.id)).toEqual(["des1", "des2", "des3"]);
+    });
+
+    it("are parsed by the design schema: a colour that is not #rrggbb, a starter's id, are refused", async () => {
+      const bad = design();
+      bad.theme = { ...bad.theme, color: { ...bad.theme.color, accent: "red" } };
+      expect(codes(await refusal(store, { writes: [{ op: "put", table: "designs", record: bad }] }))).toEqual(["schema"]);
+      expect(codes(await refusal(store, { writes: [{ op: "put", table: "designs", record: design("classic") }] }))).toEqual(["schema"]);
+      expect(await store.listDesigns({ includeDeleted: true })).toEqual([]);
+    });
+
+    it("are deleted by tombstone only: a draft that names one keeps its look", async () => {
+      await put({ op: "put", table: "designs", record: design() });
+      expect(codes(await refusal(store, { writes: [{ op: "delete", table: "designs", id: "des1" }] }))).toEqual(["tombstoneOnly"]);
+      const later = stamp(Date.parse(NOW) + 1000);
+      await put({ op: "tombstone", table: "designs", id: "des1", deletedAt: "2026-10-28T10:00:00.000Z", lastChange: later });
+      expect(await store.get("designs", "des1")).toMatchObject({ deletedAt: "2026-10-28T10:00:00.000Z", lastChange: later });
     });
   });
 

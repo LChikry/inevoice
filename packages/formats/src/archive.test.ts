@@ -22,6 +22,7 @@ async function library(): Promise<ArchiveContents> {
     documents: [ls001({ annexHashes: [survey.asset.hash, sheet.asset.hash] })],
     payments: LS001_PAYMENTS,
     issuedRecords: [],
+    designs: [],
     assets: [survey, sheet, survey],
   };
 }

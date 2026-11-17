@@ -270,7 +270,8 @@
     let label = text(size: size, weight: weight, fill: fill, r.label)
     let amount = text(size: size, weight: weight, fill: fill, r.amount)
     if strong {
-      cells.push(grid.hline(stroke: 1pt + color-of("ink")))
+      // The accent's: it marks the amount due with the figure (a starter's accent is its ink).
+      cells.push(grid.hline(stroke: 1pt + color-of("accent")))
     }
     let pad = if strong { 6pt } else { 3pt }
     cells.push(grid.cell(inset: (y: pad), label))
@@ -317,7 +318,7 @@
 #let render-block(b) = {
   let k = b.kind
   if k == "title" {
-    let s = resolve(b.at("style", default: none), base: (size: "title", weight: 600, font: "heading"))
+    let s = resolve(b.at("style", default: none), base: (size: "title", weight: 600, font: "heading", color: "accent"))
     align(align-of(b.at("align", default: "left")), text(tracking: -0.5pt, styled(s, data.title)))
   } else if k == "meta" {
     meta-block(b)

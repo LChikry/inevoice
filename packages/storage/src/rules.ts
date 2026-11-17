@@ -15,6 +15,7 @@ import {
   type IssuedRecordData,
   type Payment,
 } from "@inevoice/core";
+import { DesignRecordSchema } from "@inevoice/document/design";
 import {
   ChangesetRejected,
   TABLES,
@@ -149,9 +150,10 @@ const SCHEMAS: Record<Table, Schema> = {
   issuedRecords: IssuedRecordSchema,
   operations: OperationSchema,
   assets: AssetSchema,
+  designs: DesignRecordSchema,
 };
 
-const TOMBSTONED: ReadonlySet<string> = new Set(["businesses", "clients", "documents", "payments"]);
+const TOMBSTONED: ReadonlySet<string> = new Set(["businesses", "clients", "documents", "payments", "designs"]);
 
 /**
  * The writes to make for `changeset`, given what is `stored` and the hashes

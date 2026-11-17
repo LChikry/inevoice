@@ -35,6 +35,7 @@ export const STORES = {
   issuedRecords: "issuedRecords",
   operations: "operations",
   assets: "assets",
+  designs: "designs",
 } as const satisfies Record<Table, string>;
 
 /** Asset bytes, apart from their metadata so that no read of `assets` loads a PDF. */
@@ -53,13 +54,14 @@ export const NUMBER_KEY = "[businessId+number]";
 
 /**
  * The database, unopened, reached by store name (`STORES`) rather than
- * through typed table properties. Version 1: until the first public alpha a
- * change to this schema may start the database afresh rather than migrate
- * it (PLAN decision 18) — say so in the change that does.
+ * through typed table properties. Until the first public alpha a change to
+ * this schema may start the database afresh rather than migrate it (PLAN
+ * decision 18) — say so in the change that does. Version 2 (DS1) only adds
+ * the `designs` store, which Dexie does on open with nothing to move.
  */
 export function libraryDB(name: string): Dexie {
   const db = new Dexie(name);
-  db.version(1).stores({
+  db.version(2).stores({
     [STORES.businesses]: "id",
     [STORES.clients]: "id",
     [STORES.documents]: `id, buyer.clientId, status, issueDate, &${SEQUENCE_KEY}, &${NUMBER_KEY}`,
@@ -67,6 +69,7 @@ export function libraryDB(name: string): Dexie {
     [STORES.issuedRecords]: "document.id",
     [STORES.operations]: `id, ${OPERATION_ORDER}`,
     [STORES.assets]: "hash",
+    [STORES.designs]: "id",
     [BYTES_STORE]: "hash",
     [META_STORE]: "key",
   });

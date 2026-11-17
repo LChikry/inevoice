@@ -58,21 +58,24 @@ packages/core        the data model and domain functions: record/ (business,
                      checks, credit notes), format/ (money, dates, labels),
                      formula/ (the formula language, computed columns)
 packages/storage     the storage port: port.ts, rules.ts (every rule, once),
-                     memory and IndexedDB adapters, one contract suite
+                     memory and IndexedDB adapters, one contract suite; the
+                     tables include the user's saved designs (DS1)
 packages/engine      the engine: commands, op log, undo, subscriptions,
                      issuing, archives; the view↔engine protocol, EngineClient
 packages/formats     what leaves and comes back: the backup and the .invoice
                      package (its own small zip container); CSV read and
                      written, and the first sheet of an .xlsx (table.ts, xlsx.ts)
-packages/document    the design model, the record view, the Typst program,
-                     starter designs, bundled OFL fonts (fonts/)
+packages/document    the design model and saved-design records, the record view,
+                     the Typst program, starter designs, the theme editor's
+                     curated options and contrast checks, bundled OFL fonts (fonts/)
 packages/render      the render module: typst.ts (WASM) host, its worker,
                      RenderClient (latest-only, worker recycling), SVG patching
 packages/pdf         PDF files from Typst pages: annexes stamped and merged,
                      the PDF as sent, cut back into parts (pdf-lib)
 packages/ui          the views (React), talking only to the engine: app/
                      (shell, Home, clients, business, backup), page/ (the Page
-                     view: canvas, in-place editor, line tools, annexes, issue),
+                     view: canvas, in-place editor, line tools, annexes, issue,
+                     the Design tab — the theme editor),
                      sheet/ (the Sheet view: grid, keyboard, Columns panel,
                      import from CSV/XLSX and export to CSV)
 apps/web             the application: Root, the engine and render workers,
@@ -80,8 +83,10 @@ apps/web             the application: Root, the engine and render workers,
 spikes/typst         rendering-engine spike (not built; see its README)
 ```
 
-Dependencies point one way: `core` knows nothing of the others; `storage`,
-`document` and `formats` depend on `core`; `engine` on those; `ui` talks to
+Dependencies point one way: `core` knows nothing of the others; `document`
+depends on `core`; `storage` on `core` and the design model
+(`@inevoice/document/design`: it parses saved designs, and imports nothing
+else of `document`); `formats` on `core` and `document`; `engine` on those; `ui` talks to
 the engine and the renderer; `apps/web` wires them.
 
 ## Invariants of the current code
@@ -183,11 +188,29 @@ the part they protect — when a task removes one, it removes it here too.
     program is a second truth.
 29. **Starter design ids, bundled font family names and every value a
     design can hold are stored** (documents name designs; issued records
-    freeze them): append, never rename or remove — or bump
-    `DESIGN_VERSION` and read the older shape.
+    freeze them; saved designs hold them): append, never rename or remove —
+    or bump `DESIGN_VERSION` and read the older shape. A new starter's id
+    goes into `STARTER_DESIGN_IDS` too (a saved design may never take one),
+    and a new family into `FONT_FAMILIES`, `BUNDLED_FONTS` (render) and the
+    preview list in `DesignPanel.tsx`, in 400–700, or a pairing using it
+    prints in a fallback.
 30. **Text boxes run ascender to descender** (`top-edge`, `bottom-edge` in
     the program). The Page view lays inputs over field boxes; with Typst's
     default edges they would be cap-height tall.
+
+51. **A view or a worker never picks a design: the engine does.** The page,
+    the PDF export and issuing take the design from the engine — a draft's
+    from `DocumentView.design` (`resolveDesign`: the saved design, else
+    the starter), an issued document's from its snapshot, and the issue
+    renderer gets it as `render`'s `design` argument. A call to
+    `starterDesign(doc.designId)` in a view or a worker compiles and shows
+    the starter instead of the user's design (it did, before DS1).
+52. **Every bundled design family is in every render worker.** A worker
+    takes fonts only at start (invariant 46), so changing a design's fonts
+    is one render only because each worker already has them all
+    (`BUNDLED_FONTS`: six families and Noto Sans Arabic, 400–700, 9.1 MB of
+    TTF; precached). Moving a family to on-demand loading would make a font
+    change a new worker — seconds, not one render.
 
 ### The render module (`packages/render`)
 
@@ -390,6 +413,12 @@ in jsdom: `packages/render/src/patch.test.ts`, because the property it guards
   typing, field boxes on their text across a 300-line document, one undo
   step for an IME composition, Cmd/Ctrl+Z from a non-Latin layout, two
   fields undone one at a time.
+- **`pnpm perf`** (`evals/*.perf.ts`, not in the gate) measures the
+  budgets on the production build in Chrome, plain and at 4× CPU, and
+  writes them to `evals/.perf/`: `budgets.perf.ts` (register, Sheet view,
+  typing at 300 lines), `design.perf.ts` (each theme-editor control on
+  LS-001). The CPU throttle seems to slow the page's thread more than the
+  render worker's: 4× hardly moves the compile-bound times measured so far.
 - `packages/storage/src/contract.test.ts` is the port's contract: every
   case runs against every adapter in its `adapters` list, through
   `StoragePort` alone — a new adapter (SQLite, DT2) is added there. Each

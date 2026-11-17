@@ -12,6 +12,6 @@ export {
   type RenderRequest,
   type WorkerLike,
 } from "./client";
-export { BUNDLED_FONT_URLS } from "./fonts";
+export { BUNDLED_FONT_URLS, BUNDLED_FONTS } from "./fonts";
 export { hanPreference, type OptionalFontId } from "./scripts";
 export type { FieldBox, PageSize, RenderTimings } from "./protocol";

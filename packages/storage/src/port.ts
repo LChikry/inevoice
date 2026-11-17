@@ -14,6 +14,7 @@ import type {
   Operation,
   Payment,
 } from "@inevoice/core";
+import type { DesignRecord } from "@inevoice/document/design";
 
 /**
  * The storage port for the v3 model: everything the engine (task M4) may
@@ -32,7 +33,8 @@ import type {
  *   asset a record names stored already or in the same changeset; every
  *   write touching a payment or a document checked against the amount bound
  *   with all of that document's live payments; businesses, clients, drafts
- *   and payments tombstoned, never removed.
+ *   and payments tombstoned, never removed; saved designs parsed by the
+ *   design schema, never holding a starter's id, and tombstoned too.
  * - **Every problem reported**, deterministically: a refused changeset
  *   rejects with `ChangesetRejected`, whose `problems` name each write's
  *   record and why — first the problems of each write on its own, in write
@@ -79,6 +81,8 @@ export interface StoragePort {
   listDocuments(query?: DocumentQuery): Promise<Document[]>;
   /** One series' issued documents in one fiscal year, by sequence. */
   listIssued(businessId: Id, series: Id, fiscalYear: number): Promise<IssuedDocument[]>;
+  /** In id order: a user's saved designs (the starters are code, never stored). */
+  listDesigns(options?: { includeDeleted?: boolean }): Promise<DesignRecord[]>;
   /** A document's payments — every payment when no document is named — by date, then id. */
   listPayments(documentId?: Id, options?: { includeDeleted?: boolean }): Promise<Payment[]>;
   /**
@@ -133,6 +137,8 @@ export interface Tables {
   operations: Operation;
   /** An asset's metadata. Its bytes are apart, so no list of assets ever loads them. */
   assets: Asset;
+  /** A user's saved designs (PLAN decision 27). */
+  designs: DesignRecord;
 }
 
 export type Table = keyof Tables;
@@ -145,10 +151,11 @@ export const TABLES = [
   "issuedRecords",
   "operations",
   "assets",
+  "designs",
 ] as const satisfies readonly Table[];
 
 /** The tables whose records are deleted by tombstone (`deletedAt`), never removed. */
-export type TombstonedTable = "businesses" | "clients" | "documents" | "payments";
+export type TombstonedTable = "businesses" | "clients" | "documents" | "payments" | "designs";
 
 type RecordTable = Exclude<Table, "assets">;
 

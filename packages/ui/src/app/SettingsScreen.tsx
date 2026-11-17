@@ -26,6 +26,8 @@ import { parseDecimal } from "@inevoice/core";
  */
 export function SettingsScreen() {
   const library = useQuery({ type: "directory" });
+  // New drafts start in this design; a saved one (DS1) as well as a starter.
+  const savedDesigns = useQuery({ type: "designs" })?.designs ?? [];
   const run = useCommand();
   const b = library?.businesses[0];
   if (!b) return null;
@@ -160,11 +162,22 @@ export function SettingsScreen() {
           <label className="field">
             <span>Design</span>
             <select value={b.defaults.designId} onChange={(e) => set(["defaults", "designId"], e.target.value)}>
-              {STARTER_DESIGNS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              <optgroup label="Starters">
+                {STARTER_DESIGNS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </optgroup>
+              {savedDesigns.length > 0 ? (
+                <optgroup label="Your designs">
+                  {savedDesigns.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
             </select>
           </label>
           <label className="field">

@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-16)
+## Hand-off — where the work stands (2026-11-17, after DS1)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -62,7 +62,7 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4. First-screen JS is 140.8 kB gzip (the entry and the chunks it
+SV4, DS1. First-screen JS is 140.8 kB gzip (the entry and the chunks it
 preloads) since 2026-11-17 (README invariant 50); the gate holds it.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
@@ -81,10 +81,11 @@ back — not every defect (CLAUDE.md › Verifying, the owner's rule).
 5. **The unit is not on the page:** neither starter design prints a unit
    column, so a line's unit is edited only in the Sheet view. DS2 (columns)
    should offer it.
-6. The `impeccable` critique of the Page view, the Sheet view and the new
-   "Add to the page" list has not been run — with DS1, on the whole UI.
-7. Arabic text prints lighter than the Latin around it (Noto Sans Arabic
-   has 400 and 700 only, titles ask for 500/600) — DS1's font choices.
+6. The `impeccable` critique ran on DS1's Design tab and the side panel
+   (2026-11-17, 30/40; kept in the side-session notes folder, not the
+   repo); the Sheet view, the register and the import dialog are still
+   uncritiqued. Its P1s are DS2's (below).
+7. *(Done 2026-11-17, DS1: Noto Sans Arabic now in 400–700.)*
 
 **Browser-pane caution.** When the Claude window is not on screen the pane
 runs as a background page: no animation frames, throttled timers. Timing
@@ -104,7 +105,19 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
 
-**DS1, found before starting it (2026-11-17).** Designs exist only as code:
+**DS2, found while closing DS1 (2026-11-17).** (1) The accent reaches only
+the title and the amount due with its rule, where the owner's references
+colour the table header and band the totals: DS2's block styles should
+draw on accent and fill (a filled table header, banded totals) and offer
+them in the Design tab. (2) A font pairing can add a page: LS-001 is 2
+pages in Inter, 3 in Elegant and Editorial — Source Sans 3's line box
+(ascender to descender, README 30) is ~18 % taller; set the leading per
+family and run the pagination series in every pairing (DS4's tests). (3)
+The unit column (item 5). (4) Saved designs have no list, delete,
+duplicate or "apply to all drafts" yet — DS4's gallery (the engine has no
+`deleteDesign` command: it has no caller until then).
+
+**DS1, as it was found before starting it (2026-11-17; done, see the log).** Designs existed only as code:
 a document stores `designId`, and `starterDesign(doc.designId)`
 (`packages/document/src/starters.ts`) is called by the Page view
 (`DocumentScreen.tsx`: the page and the PDF export) and at issue. A theme
@@ -123,7 +136,9 @@ bundled (precached: README invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** the open items just above → DS1–DS4 → DT1–DT5 → A1–A3.
+**Next, in order:** DS2 → DS3 → DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
+design change compiles the whole document, ~75 ms of the ~100 ms a theme
+control takes — `evals/design.perf.ts`).
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -172,7 +187,7 @@ exactly as the PDF (README invariant 44).
 | SV3 | The register: every invoice as a grid | SV1, M2 | done |
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | done |
 | **Phase 5 — design** | | | |
-| DS1 | Theme editor | P1, PV1 | todo |
+| DS1 | Theme editor | P1, PV1 | done (design changes ~100 ms median, over 100 ms p95 for fonts/tones: A1) |
 | DS2 | Layout editing: blocks, order, columns | DS1 | todo |
 | DS3 | Images, logo, signature, payment QR | DS2 | todo |
 | DS4 | Design gallery | DS3 | todo |
@@ -463,6 +478,33 @@ it, write it here as an amendment.
     picks one face per family, so each slice would be a family of its own,
     over a hundred fallbacks deep); variable fonts (Typst sets only their
     default instance).
+
+27. **A user's designs are records of their own; a draft references one,
+    and editing a starter copies it** (2026-11-17, DS1). A `designs` table
+    beside the others in the storage port (memory, IndexedDB, later SQLite),
+    holding `DesignRecord`s: the design as data (`DesignSchema`, the model
+    P1 gave a shape) plus `createdAt`, `lastChange` and a tombstone, parsed
+    by `DesignRecordSchema` where the data lives (`rules.ts`), whose id is
+    never a starter's. Starter designs stay code, never stored, so a fix to
+    one reaches every draft on it. A draft's `designId` names either; the
+    engine resolves it (`resolveDesign`: a saved design, live or
+    tombstoned, else the starter, else Classic) and hands the design to the
+    page with the document (`DocumentView.design`) and to issuing — an
+    issued document shows its frozen snapshot. The theme editor edits the
+    draft's design through one command (`editDesign`, with the draft): on a
+    starter, the first change creates a copy ("Classic (edited)"), points
+    the draft at it and applies the change, as **one undo step**, and the
+    changes that follow on the same control join that step while they come
+    within the coalescing window, as typing does. Editing a saved design
+    restyles every draft on it (core's `design.ts`: a draft references its
+    design on purpose); the panel says how many. Designs go into backups
+    and, the one a document uses, into its `.invoice` package, merged by
+    last writer wins like the other records. Rejected: a design embedded in
+    each document (no "my design" shared by drafts, and DS4's gallery could
+    not apply one); a theme override on the document over a starter (two
+    sources of one look, and DS2's layout edits would need a third); storing
+    the starters as records (a fix to one would never reach the drafts that
+    use it).
 
 ## Open decisions — Owner
 
@@ -1317,6 +1359,82 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-17 — DS1 closed: saved designs as records, the theme
+  editor.** Done alone (review not independent). *Acceptance checks,
+  written first:* each control (fonts, accent, neutrals, spacing, paper,
+  margins) changes the page and undoes; editing a starter copies it, the
+  copy and the change one undo step, a drag one step; contrast warnings
+  for text under WCAG AA, with a fix; the PDF export and issuing use the
+  draft's design; an issued document keeps its snapshot after the design
+  changes; designs survive a restart, a backup and an `.invoice` package;
+  storage refuses a bad design, a starter's id, a delete; new fonts print
+  without warnings, CJK fallbacks kept; three themes on LS-001; the
+  `impeccable` critique run. *Storage* (decision 27): a `designs` table
+  (`DesignRecordSchema` in `rules.ts`, tombstoned, never a starter id;
+  IndexedDB schema version 2 adds the store — existing test libraries keep
+  their data, nothing moved); 3 contract cases × 2 adapters. *Engine:*
+  `editDesign` (copy-on-first-change of a starter or a deleted design,
+  "Classic (edited)", "(edited 2)"…; only name/theme/margins/pageFooter),
+  a `designs` query (live designs, drafts on each), `DocumentView.design`
+  (a draft's resolved design; an issued document's snapshot, read with its
+  PDF hash), issuing given the design; undo coalescing now joins a change
+  to the step that created its record (the copy); backups and packages
+  carry designs. 8 engine tests (one proved by putting the old coalescing
+  rule back: it fails). *Design model:* `contrast.ts` (WCAG ratio, which
+  text prints where, `fixContrast` mixing toward black or white just
+  enough), `options.ts` (6 font pairings, 4 tones, 10 accents, 3 margin
+  presets — each tone with each accent passes AA, tested). The starters'
+  muted grey #777777 read 4.48:1 on white, under AA: now #6e6e6e (5.1:1);
+  the title and the rule above the amount due take the accent (a
+  starter's accent is its ink: no visible change). *Fonts:* Source Serif
+  4, Source Sans 3, Playfair Display, IBM Plex Sans (OFL, 400–700, from
+  `@expo-google-fonts`' TTFs, licences beside them) and Noto Sans Arabic
+  500/600 — bundled and precached (README 52); the hand-off's "Arabic
+  prints lighter" is fixed (test: an Arabic name at 600 embeds
+  NotoSansArabic-SemiBold, and fails without the file). A render test per
+  pairing (no font warning, the families embedded; it fails with
+  "unknown font family" when a family's files are missing). Precache 44 →
+  73 entries, 37.8 → 42.5 MB. *UI:* the side panel's Details | Design
+  tabs (arrow keys, remembered); `DesignPanel` (pairings previewed in
+  their own faces under separate names, swatches, tones, each colour,
+  contrast warning with "Make … readable", density slider, paper, margin
+  presets and mm fields); Settings lists saved designs as defaults.
+  *Verified live* (dev build, browser pane, LS-001): a pairing makes
+  "Classic (edited)" and sets Playfair/Source Sans; tone and accent
+  apply; three Cmd+Z undo accent, tone, then pairing with the copy (back
+  on Classic, the copy gone from the list), three redos restore all; a
+  slider drag is one undo step; pale labels (#bbbbbb) warn "1.9:1 … needs
+  4.5:1" on page and shading, the fix sets #6e6e6e and the warning goes;
+  wide and custom (30 mm) margins; the exported PDF (read back with pdf.js)
+  is set in PlayfairDisplay-SemiBold and SourceSans3, A4, annexes after;
+  a duplicate issued in the design keeps its navy title after the design
+  turned rust and a reload; no console error. Three themes shown on LS-001
+  (Elegant + rust + wide; Editorial + cool + teal; Technical + soft +
+  blue + narrow + compact). One reading of "Used by 3 drafts" from a
+  0.6×-scale screenshot did not reproduce: storage and the operation log
+  hold two drafts on that design, and the text read 2 every time after.
+  *Measured* (`evals/design.perf.ts`, production build, headless Chrome,
+  input → just past the paint, LS-001; 1× / 4×): accent median 103 / 116,
+  p95 103 / 132; pairing 97 / 115, p95 157 / 195; tone 98 / 115, p95 153
+  / 118; density 100 / 46, p95 118 / 67; margins 46 / 111, p95 110 / 115.
+  **Over the 100 ms p95 for fonts and tones:** a design change lays the
+  whole document out again (~75 ms compile, measured in the page) — for
+  A1. (The harness first reported 1.95 s for margins: its first click
+  chose the preset already chosen and was timed to the next change; fixed.)
+  In the dev build the pane measured 124–212 ms. *Critique* (`impeccable`,
+  single context, 30/40; notes folder): P1s — the accent reaches too
+  little of the page, and a pairing can add a page (LS-001: 2 pages in
+  Inter, 3 in Elegant and Editorial: Source Sans 3's taller line box) —
+  both moved to DS2 (hand-off); the colour inputs' names were their hex
+  values (fixed). *Not done:* a design list with delete/duplicate (DS4);
+  user fonts on desktop (DT); VoiceOver on the Design tab (the owner's:
+  Tab into the Design tab, arrows across the pairings and swatches, check
+  each is announced by name and state). *Bundle:* the Design tab loads
+  lazily (as the Sheet view does): with it on the first screen that grew
+  140.8 → 146.9 kB gzip; lazy, 143.5 kB (the design schema the page
+  already imports grew, the tabs, Settings' design list). Gate green: 691
+  tests, typecheck, build, evals 6/6 and the size check.
 
 - **2026-11-17 — The owner's open items: a perf harness, a warm spare
   render worker, a size check in the gate.** Done alone (review not

@@ -38,6 +38,7 @@ it("writes the evals' fixture library", async () => {
       documents: [doc, long],
       payments: LS001_PAYMENTS,
       issuedRecords: [],
+      designs: [],
       assets: [survey, timesheet],
     },
     { appVersion: "0.0.0", createdAt: "2026-11-16T00:00:00.000Z" },

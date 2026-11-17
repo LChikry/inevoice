@@ -7,6 +7,7 @@ import {
   type IssueProblem,
   type Payment,
 } from "@inevoice/core";
+import type { Design } from "@inevoice/document";
 import { z } from "zod";
 
 /**
@@ -27,6 +28,8 @@ export const QuerySchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), id: IdSchema }),
   /** What issuing this draft would do: its number, or what stops it. */
   z.strictObject({ type: z.literal("issuePreview"), id: IdSchema }),
+  /** The user's saved designs, live ones, and how many drafts use each. Small: the theme editor and Settings read it. */
+  z.strictObject({ type: z.literal("designs") }),
   /** Whether the asking view can undo or redo, and what. */
   z.strictObject({ type: z.literal("history") }),
 ]);
@@ -74,6 +77,24 @@ export interface DocumentView {
   payments: Payment[];
   /** For an issued document: the hash of the PDF that was sent. */
   issuedPdf?: string;
+  /**
+   * The design it is shown in: a draft's, as it is now (saved or starter);
+   * an issued document's, as it was issued (its record's snapshot) — absent
+   * only while that record is being read.
+   */
+  design?: Design;
+}
+
+export interface DesignSummary {
+  id: string;
+  name: string;
+  /** Live drafts shown in it. */
+  usedBy: number;
+}
+
+export interface Designs {
+  /** By name. */
+  designs: DesignSummary[];
 }
 
 export type IssuePreview =
@@ -96,6 +117,8 @@ export type QueryResult<Q extends Query> = Q extends { type: "directory" }
     ? DocumentView | null
     : Q extends { type: "issuePreview" }
       ? IssuePreview | null
+      : Q extends { type: "designs" }
+        ? Designs
       : Q extends { type: "history" }
         ? History
         : never;

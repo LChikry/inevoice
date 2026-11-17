@@ -4,7 +4,7 @@ import { DESIGN_VERSION, type Block, type Design, type Theme } from "./design";
  * The starter designs, as data. `classic` and `columns` reproduce v2's two
  * presets (header/A + parties/A, and header/B + parties/B, each with
  * items/A, totals/A, footer/A) with v2's tokens: A4 margins 48/48/56/48 pt,
- * Inter, ink #111, muted #777, hairlines #ddd, 7/8.5/10/13/26/14 pt.
+ * Inter, ink #111, muted #777 (now #6e6e6e: DS1, for contrast), hairlines #ddd, 7/8.5/10/13/26/14 pt.
  *
  * Their ids are stable names stored on documents (`designId`): never rename
  * one. A gallery adds designs; it never changes these in place — a change
@@ -16,7 +16,9 @@ export const BASE_THEME: Theme = {
   font: { body: "Inter", heading: "Inter" },
   color: {
     ink: "#111111",
-    muted: "#777777",
+    // v2's #777777 read 4.48:1 on white, just under WCAG AA's 4.5:1 for
+    // the small labels it prints; #6e6e6e reads 5.1:1, and 4.6:1 on the fill.
+    muted: "#6e6e6e",
     accent: "#111111",
     rule: "#dddddd",
     fill: "#f4f4f2",

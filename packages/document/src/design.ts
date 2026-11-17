@@ -1,4 +1,11 @@
-import { DesignIdSchema, RESERVED_KEYS, type DesignId } from "@inevoice/core";
+import {
+  ClockStampSchema,
+  DesignIdSchema,
+  IsoDateTimeSchema,
+  RESERVED_KEYS,
+  type ClockStamp,
+  type DesignId,
+} from "@inevoice/core";
 import { z } from "zod";
 
 /**
@@ -21,8 +28,20 @@ export const DESIGN_VERSION = 1;
 const ColorSchema = z.string().regex(/^#[0-9a-f]{6}$/, { error: "A colour is #rrggbb, lower case" });
 export type Color = string;
 
-/** Font families the app bundles (OFL). The renderer falls back to Noto for scripts they lack. */
-export const FONT_FAMILIES = ["Inter", "Noto Sans"] as const;
+/**
+ * Font families the app bundles (OFL), as Typst knows them — each in four
+ * weights, 400 to 700, so no style asks for a weight its family lacks. The
+ * renderer falls back to Noto for scripts they lack. Stored in designs and
+ * frozen in issued records: append, never rename or remove (README 29).
+ */
+export const FONT_FAMILIES = [
+  "Inter",
+  "Noto Sans",
+  "Source Serif 4",
+  "Source Sans 3",
+  "Playfair Display",
+  "IBM Plex Sans",
+] as const;
 export type FontFamily = (typeof FONT_FAMILIES)[number];
 
 const pt = (min: number, max: number) => z.number().min(min).max(max);
@@ -188,6 +207,37 @@ export const DesignSchema = z.strictObject({
   /** Printed at the foot of every page. */
   pageFooter: z.strictObject({ pageNumbers: z.boolean() }),
 });
+
+/**
+ * The starter designs' ids (`starters.ts` holds the designs). A saved
+ * design never takes one, so a draft's `designId` names one design or the
+ * other. Append only: documents store them.
+ */
+export const STARTER_DESIGN_IDS = ["classic", "columns"] as const;
+const STARTERS: ReadonlySet<string> = new Set(STARTER_DESIGN_IDS);
+
+/**
+ * A user's design, saved (PLAN decision 27): a design and what every record
+ * carries — when it was made, the clock stamp of its last change, and a
+ * tombstone once deleted (a draft that still names it keeps its look). A
+ * draft references it by id: changing it restyles every draft that uses it.
+ */
+export const DesignRecordSchema = DesignSchema.extend({
+  createdAt: IsoDateTimeSchema,
+  lastChange: ClockStampSchema,
+  deletedAt: IsoDateTimeSchema.exactOptional(),
+}).refine((d) => !STARTERS.has(d.id), { error: "A saved design never takes a starter design's id", path: ["id"] });
+
+export interface DesignRecord extends Design {
+  createdAt: string;
+  lastChange: ClockStamp;
+  deletedAt?: string;
+}
+
+/** Whether `id` names a starter design rather than a saved one. */
+export function isStarterId(id: string): boolean {
+  return STARTERS.has(id);
+}
 
 export interface Design {
   version: typeof DESIGN_VERSION;

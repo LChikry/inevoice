@@ -129,7 +129,9 @@ The only record ever removed outright, and only once no record names it
 
 **Design reference** / **design snapshot** — a document names its design by
 id, so changing the design restyles every draft that uses it. Issuing freezes
-a snapshot of it, which is opaque to core until the design model exists (P1).
+a snapshot of it — opaque JSON to core, a `Design` to `packages/document` —
+and an issued document is shown in that snapshot, whatever the design
+became since.
 
 **PDF as sent** — the one file issuing stores: the document's pages, then
 each annex's, its first page stamped with the annex's banner ("Annex A —
@@ -343,6 +345,21 @@ payment, notes, text, image, rule, spacer, group, columns) bound to the
 record. Replaces slots and variants. Starter designs ship as data
 (`classic`, `columns`). *In the code since P1* (`packages/document`); a
 design snapshot's `design` is one.
+
+**Starter design** / **saved design** — a starter is code, the same in every
+library, never stored and never changed by a user. A saved design ("your
+design") is a record of the user's own (`designs`, PLAN decision 27), made
+when a starter is first changed from the **theme editor** — "Classic
+(edited)" — and edited in place after that; deleting one tombstones it, and
+a draft that still names it keeps its look. *In the code since DS1.*
+
+**Theme editor** — the side panel's **Design** tab beside the Page view: the
+draft's design, its **font pairing** (a heading and a body family chosen to
+go together, from the bundled OFL families), **accent** (the title and the
+amount due), **tone** (ink, labels, lines and shading that belong together),
+spacing (**density**), paper and margins (in millimetres). Every change shows
+on the page at once and undoes; a colour too faint for print (under WCAG
+AA) is named with its ratio and a one-click fix. *In the code since DS1.*
 
 **Record view** — a document as a page is laid out from it: every string
 formatted, every editable value a **field** with an id. In print mode an

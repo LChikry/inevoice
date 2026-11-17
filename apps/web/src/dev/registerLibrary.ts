@@ -157,6 +157,7 @@ export async function registerLibrary(
       documents,
       payments,
       issuedRecords,
+      designs: [],
       assets: [{ asset: pdfAsset, bytes: async () => new Blob([pdf]) }],
     },
     { appVersion: "0.0.0", createdAt: at },

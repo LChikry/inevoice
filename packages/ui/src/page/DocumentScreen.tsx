@@ -6,7 +6,7 @@ import {
   type CurrencyCode,
   type Document,
 } from "@inevoice/core";
-import { recordView, STARTER_DESIGNS, starterDesign, type ClosedField } from "@inevoice/document";
+import { recordView, type ClosedField, type Design } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
 import { hanPreference, type ExportRequest } from "@inevoice/render";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
@@ -16,6 +16,8 @@ import { saveFile } from "../save";
 import { ErrorBoundary } from "../errors";
 // The Sheet view loads when first opened: it is not on the first screen.
 const LineSheet = lazy(() => import("../sheet/LineSheet").then((m) => ({ default: m.LineSheet })));
+// So is the Design tab (6 kB gzip: the theme editor, its options and contrast checks).
+const DesignPanel = lazy(() => import("./DesignPanel").then((m) => ({ default: m.DesignPanel })));
 import { AnnexPanel } from "./AnnexPanel";
 import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
@@ -42,13 +44,42 @@ export function DocumentScreen({ documentId, onNavigate }: { documentId: string;
       </div>
     );
   }
-  return <DocumentOpen key={documentId} documentId={documentId} view={view} onNavigate={onNavigate} />;
+  // An issued document's design is the one it was issued in, read with its record: a moment.
+  if (view.design === undefined) return <p className="screen-note">Opening…</p>;
+  return <DocumentOpen key={documentId} documentId={documentId} view={view} design={view.design} onNavigate={onNavigate} />;
 }
 
-function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; view: DocumentView; onNavigate: (to: string) => void }) {
+type SideTab = "details" | "design";
+
+function DocumentOpen({
+  documentId,
+  view,
+  design,
+  onNavigate,
+}: {
+  documentId: string;
+  view: DocumentView;
+  design: Design;
+  onNavigate: (to: string) => void;
+}) {
   const doc = view.document;
   const editable = doc.status === "draft";
-  const design = useMemo(() => starterDesign(doc.designId), [doc.designId]);
+  // The side panel's tab, remembered across documents.
+  const [tab, setTab] = useState<SideTab>(() => {
+    try {
+      return localStorage.getItem("inevoice.sideTab") === "design" ? "design" : "details";
+    } catch {
+      return "details";
+    }
+  });
+  const chooseTab = (next: SideTab) => {
+    setTab(next);
+    try {
+      localStorage.setItem("inevoice.sideTab", next);
+    } catch {
+      // Not kept (private mode): the choice holds for this visit.
+    }
+  };
   // The empty optional field being added from "Add to the page", shown
   // while the user is in it; put away when they leave it empty (the Page
   // view is the PDF, so an empty optional field takes no room otherwise).
@@ -111,6 +142,7 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
             title={title}
             doc={doc}
             view={view}
+            design={design}
             zoom={zoom}
             onBack={() => onNavigate("home")}
             onIssue={() => setIssuing(true)}
@@ -164,7 +196,8 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
           </Suspense>
         </ErrorBoundary>
       ) : null}
-      <aside className="doc-side" aria-label="Document details">
+      <aside className="doc-side" aria-label="Document details and design">
+        <SideTabs tab={tab} onChange={chooseTab} />
         {notice ? (
           <p className="side-notice" role="status">
             {notice}
@@ -180,6 +213,16 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
             </ul>
           </section>
         ) : null}
+        {tab === "design" ? (
+          <div role="tabpanel" id="side-design" aria-labelledby="side-tab-design">
+            <ErrorBoundary region="the design" id="design">
+              <Suspense fallback={<div className="design-panel" aria-busy="true" />}>
+                <DesignPanel doc={doc} design={design} editable={editable} />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        ) : (
+        <div role="tabpanel" id="side-details" aria-labelledby="side-tab-details">
         {editable && closed.length > 0 ? (
           <ErrorBoundary region="the list of fields to add" id="add-fields">
             <AddToPage
@@ -200,6 +243,8 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
         <ErrorBoundary region="the payments" id="payments">
           <PaymentsPanel view={view} />
         </ErrorBoundary>
+        </div>
+        )}
       </aside>
       {issuing && doc.status === "draft" ? (
         <ErrorBoundary region="the issue dialog" id="issue">
@@ -217,10 +262,49 @@ function DocumentOpen({ documentId, view, onNavigate }: { documentId: string; vi
   );
 }
 
+/** The side panel's two tabs: arrow keys move between them (the tabs pattern). */
+function SideTabs({ tab, onChange }: { tab: SideTab; onChange: (t: SideTab) => void }) {
+  const tabs: Array<[SideTab, string]> = [
+    ["details", "Details"],
+    ["design", "Design"],
+  ];
+  return (
+    <div
+      className="side-tabs"
+      role="tablist"
+      aria-label="Side panel"
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const next = tab === "details" ? "design" : "details";
+        onChange(next);
+        document.getElementById(`side-tab-${next}`)?.focus();
+      }}
+    >
+      {tabs.map(([id, label]) => (
+        <button
+          key={id}
+          id={`side-tab-${id}`}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          aria-controls={`side-${id}`}
+          tabIndex={tab === id ? 0 : -1}
+          className="side-tab"
+          onClick={() => onChange(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function DocToolbar({
   title,
   doc,
   view,
+  design,
   zoom,
   onBack,
   onIssue,
@@ -232,6 +316,7 @@ function DocToolbar({
   title: string;
   doc: Document;
   view: DocumentView;
+  design: Design;
   zoom: ZoomControls;
   onBack: () => void;
   onIssue: () => void;
@@ -269,7 +354,7 @@ function DocToolbar({
         source = { kind: "issued", sent: new Uint8Array(stored.bytes) };
         baseName = doc.number;
       } else {
-        source = { kind: "draft", design: starterDesign(doc.designId), data: recordView(doc, view.totals, { mode: "print" }).data };
+        source = { kind: "draft", design, data: recordView(doc, view.totals, { mode: "print" }).data };
         baseName = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}`;
       }
       const files = await renderer.files({ source, annexes, language: doc.language, mode, baseName });
@@ -434,25 +519,6 @@ function DetailsPanel({ doc, editable }: { doc: Document; editable: boolean }) {
           <select disabled={!editable} value={doc.language} onChange={(e) => set(["language"], e.target.value)}>
             <option value="en">English</option>
             <option value="fr">Français</option>
-          </select>
-        </label>
-      </div>
-      <div className="field-row">
-        <label className="field">
-          <span>Design</span>
-          <select disabled={!editable} value={doc.designId} onChange={(e) => set(["designId"], e.target.value)}>
-            {STARTER_DESIGNS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>Paper</span>
-          <select disabled={!editable} value={doc.paperSize} onChange={(e) => set(["paperSize"], e.target.value)}>
-            <option value="a4">A4</option>
-            <option value="letter">US Letter</option>
           </select>
         </label>
       </div>

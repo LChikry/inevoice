@@ -181,6 +181,15 @@ export const CommandSchema = z.discriminatedUnion("type", [
      */
     continues: z.literal(true).optional(),
   }),
+  /**
+   * Change the design a draft is shown in (DS1, PLAN decision 27): `path`
+   * is within the design — its `name`, `theme`, `margins` or `pageFooter`.
+   * On a starter design, the first change makes a copy, points the draft at
+   * it and changes the copy, as one undo step; on a saved design, the
+   * change restyles every draft that uses it. A control's changes in quick
+   * succession (a slider dragged) join one undo step, as typing does.
+   */
+  z.strictObject({ type: z.literal("editDesign"), documentId: IdSchema, edit: SetSchema }),
   z.strictObject({ type: z.literal("duplicateDocument"), id: IdSchema, newId: IdSchema.optional() }),
   z.strictObject({ type: z.literal("deleteDraft"), id: IdSchema }),
   /** Issue a draft. Its warnings must have been shown: `acceptWarnings` says they were. */

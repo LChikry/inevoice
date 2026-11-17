@@ -14,6 +14,8 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core";
+// Test-only: the starter a saved design is copied from (index, not ./design: starters live beside).
+import { CLASSIC, type DesignRecord } from "@inevoice/document";
 import type { Write } from "./port";
 
 /**
@@ -180,4 +182,16 @@ export async function issueWrites(doc: DraftInvoice, sequence: number): Promise<
     { op: "put", table: "documents", record: document },
     { op: "put", table: "issuedRecords", record: issuedRecord(document, pdf.asset.hash) },
   ];
+}
+
+/** A saved design: Classic, copied and named. */
+export function design(id = "des1", overrides: Partial<DesignRecord> = {}): DesignRecord {
+  return {
+    ...structuredClone(CLASSIC),
+    id,
+    name: "Classic (edited)",
+    createdAt: NOW,
+    lastChange: STAMP,
+    ...overrides,
+  };
 }

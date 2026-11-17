@@ -31,6 +31,14 @@ import {
   type Patch,
   type Payment,
 } from "@inevoice/core";
+import {
+  copyName,
+  DesignRecordSchema,
+  parseDesign,
+  starterDesign,
+  type Design,
+  type DesignRecord,
+} from "@inevoice/document";
 import { readArchive, writeArchive } from "@inevoice/formats";
 import { ChangesetRejected, type StoragePort, type Write } from "@inevoice/storage";
 import { documentContents, libraryContents, planImport, type ImportPlan } from "./archives";
@@ -61,6 +69,7 @@ import {
 import {
   QuerySchema,
   type DocumentSummary,
+  type Designs,
   type DocumentView,
   type History,
   type IssuePreview,
@@ -94,6 +103,8 @@ export interface IssueRenderer {
     document: IssuedDocument,
     totals: DocumentTotals,
     annexes: IssueAnnex[],
+    /** The design to set it in: the draft's, as the page showed it. Frozen as given. */
+    design: Design,
   ): Promise<{
     pdf: Uint8Array<ArrayBuffer>;
     design: DesignSnapshot;
@@ -134,15 +145,19 @@ export interface EngineOptions {
 
 export type Notice = { kind: "restamped"; count: number; message: string };
 
-type RecordTable = "businesses" | "clients" | "documents" | "payments";
-type RecordOf = { businesses: Business; clients: Client; documents: Document; payments: Payment };
+type RecordTable = "businesses" | "clients" | "documents" | "payments" | "designs";
+type RecordOf = { businesses: Business; clients: Client; documents: Document; payments: Payment; designs: DesignRecord };
 
 const SCHEMAS = {
   businesses: BusinessSchema,
   clients: ClientSchema,
   documents: DocumentSchema,
   payments: PaymentSchema,
+  designs: DesignRecordSchema,
 } as const;
+
+/** What a design edit may change; its blocks are DS2's, the rest the record's own. */
+const DESIGN_FIELDS: ReadonlySet<string> = new Set(["name", "theme", "margins", "pageFooter"]);
 
 /** One record's part of a command: the patches that made it and undo it. */
 interface RecordChange {
@@ -197,10 +212,18 @@ export class Engine {
     clients: new Map(),
     documents: new Map(),
     payments: new Map(),
+    designs: new Map(),
   };
   /** Payments by document, live ones only. */
   private paymentsByDoc = new Map<string, Payment[]>();
   private readonly issuedPdfs = new Map<string, string>();
+  /**
+   * The design each issued document was issued in, read with its PDF's
+   * hash; `null` once the read is over without one (a snapshot this build
+   * cannot read, a record that could not be read): it then shows in the
+   * design its id names today rather than wait for ever.
+   */
+  private readonly issuedDesigns = new Map<string, Design | null>();
   private readonly summaries = new Map<string, { doc: Document; paid: Payment[] | undefined; summary: DocumentSummary }>();
   private clock: Hlc = { ms: 0, counter: 0 };
   private deviceId = "";
@@ -230,18 +253,20 @@ export class Engine {
 
   private async load(): Promise<void> {
     const s = this.storage;
-    const [deviceId, businesses, clients, documents, payments] = await Promise.all([
+    const [deviceId, businesses, clients, documents, payments, designs] = await Promise.all([
       s.deviceId(),
       s.listBusinesses({ includeDeleted: true }),
       s.listClients({ includeDeleted: true }),
       s.listDocuments({ includeDeleted: true }),
       s.listPayments(undefined, { includeDeleted: true }),
+      s.listDesigns({ includeDeleted: true }),
     ]);
     this.deviceId = deviceId;
     for (const b of businesses) this.records.businesses.set(b.id, freeze(b, true));
     for (const c of clients) this.records.clients.set(c.id, freeze(c, true));
     for (const d of documents) this.records.documents.set(d.id, freeze(d, true));
     for (const p of payments) this.records.payments.set(p.id, freeze(p, true));
+    for (const d of designs) this.records.designs.set(d.id, freeze(d, true));
     this.reindexPayments();
     await this.settleClock();
   }
@@ -257,7 +282,7 @@ export class Engine {
     const wall = this.now();
     this.clock = tickHlc({ ms: 0, counter: 0 }, wall);
     const ahead: Array<{ table: RecordTable; record: { id: string; lastChange: ClockStamp } }> = [];
-    for (const table of ["businesses", "clients", "documents", "payments"] as const) {
+    for (const table of ["businesses", "clients", "documents", "payments", "designs"] as const) {
       for (const record of this.records[table].values()) {
         const received = receiveHlc(this.clock, record.lastChange.hlc, wall);
         if (received.ok) this.clock = received.clock;
@@ -376,6 +401,8 @@ export class Engine {
         return this.createDraft(client, commandId, c);
       case "editDocument":
         return this.editDocument(client, commandId, c.id, c.edit, c.continues === true);
+      case "editDesign":
+        return this.editDesign(client, commandId, c);
       case "duplicateDocument":
         return this.duplicateDocument(client, commandId, c.id, c.newId);
       case "deleteDraft": {
@@ -448,7 +475,7 @@ export class Engine {
     client: string,
     commandId: string,
     kind: string,
-    changes: Array<RecordChange & { record: Business | Client | Document | Payment }>,
+    changes: Array<RecordChange & { record: Business | Client | Document | Payment | DesignRecord }>,
     undo: { label: string; coalesce?: string; continues?: true } | undefined,
     extra: Write[] = [],
   ): Promise<CommandResult> {
@@ -746,6 +773,83 @@ export class Engine {
     });
   }
 
+  /**
+   * A change to the design `c.documentId` is shown in (PLAN decision 27).
+   * A starter design — or a saved one deleted since — is copied first: the
+   * copy is created, the draft pointed at it and the change applied to it,
+   * in one changeset and one undo step. Applied synchronously, like every
+   * command: the next change of a control dragged finds the draft on its
+   * copy already and edits it in place.
+   */
+  private editDesign(client: string, commandId: string, c: Extract<Command, { type: "editDesign" }>): Promise<CommandResult> {
+    const doc = this.get("documents", c.documentId);
+    if (doc.status === "issued") throw refuse("refused", "An issued document keeps the design it was issued in");
+    if (doc.deletedAt !== undefined) throw refuse("notFound", "That draft was deleted");
+    const head = c.edit.path[0];
+    if (typeof head !== "string" || !DESIGN_FIELDS.has(head)) {
+      throw refuse("refused", "A design edit changes its name, theme, margins or page footer");
+    }
+    const edit = (draft: Draft<DesignRecord>) => {
+      const path = resolvePath(draft, c.edit.path);
+      setAt(draft as object, path, c.edit.value);
+    };
+    const coalesce = (id: string) => `designs/${id}/${JSON.stringify(c.edit.path)}`;
+    const saved = this.records.designs.get(doc.designId);
+    if (saved && saved.deletedAt === undefined) {
+      const made = this.produce("designs", saved, edit);
+      if (!made) return Promise.resolve({ ok: true });
+      this.validate("designs", made.next);
+      return this.commit(client, commandId, "editDesign", [{ table: "designs", id: saved.id, ...made, record: made.next }], {
+        label: "Edit design",
+        coalesce: coalesce(saved.id),
+      });
+    }
+    const from = this.resolveDesign(doc.designId);
+    const id = this.newId();
+    const taken = [...this.records.designs.values()].filter((d) => d.deletedAt === undefined).map((d) => d.name);
+    const copy: DesignRecord = {
+      ...structuredClone(from),
+      id,
+      name: copyName(from.name, taken),
+      createdAt: new Date(this.now()).toISOString(),
+      lastChange: this.currentStamp(),
+    };
+    const made = this.produce("designs", copy, edit);
+    const record = made ? made.next : copy;
+    this.validate("designs", record);
+    const pointed = this.produce("documents", doc, (draft) => {
+      draft.designId = id;
+    })!;
+    this.validate("documents", pointed.next);
+    return this.commit(
+      client,
+      commandId,
+      "editDesign",
+      [
+        {
+          table: "designs",
+          id,
+          // Created whole, so undoing the step tombstones it (as for any record made here).
+          forward: [{ op: "replace", path: [], value: record as never }],
+          inverse: [{ op: "add", path: ["deletedAt"], value: new Date(this.now()).toISOString() }],
+          record,
+        },
+        { table: "documents", id: doc.id, ...pointed, record: pointed.next },
+      ],
+      { label: "Edit design", coalesce: coalesce(id) },
+    );
+  }
+
+  /**
+   * The design `id` names: a saved design (a deleted one too: a draft on it
+   * keeps its look), else the starter of that id, else Classic — a design
+   * not here yet (sync, an import in progress) shows in Classic until it is.
+   */
+  private resolveDesign(id: string): Design {
+    const saved = this.records.designs.get(id);
+    return saved ? designOf(saved) : starterDesign(id);
+  }
+
   private async recordPayment(
     client: string,
     commandId: string,
@@ -886,7 +990,7 @@ export class Engine {
       const issued = plan.document;
       const payments = this.paymentsByDoc.get(id) ?? [];
       const totals = computeTotals(issued, payments);
-      const rendered = await this.issueRenderer.render(issued, totals, await this.annexFiles(issued));
+      const rendered = await this.issueRenderer.render(issued, totals, await this.annexFiles(issued), this.resolveDesign(issued.designId));
       // Edited while it rendered: what was rendered is not what would be issued.
       if (this.records.documents.get(id) !== doc) continue;
 
@@ -955,6 +1059,8 @@ export class Engine {
       this.records.documents.set(id, freeze(issued, true));
       if (plan.business) this.records.businesses.set(plan.business.id, freeze(plan.business, true));
       this.issuedPdfs.set(id, pdfAsset.hash);
+      const frozen = parseDesign(record.record.design.design);
+      this.issuedDesigns.set(id, frozen.ok ? frozen.design : null);
       // An issued document is never changed again: no undo step can reach it.
       for (const entries of this.history.values()) {
         const touches = (e: UndoEntry) => e.changes.some((ch) => ch.table === "documents" && ch.id === id);
@@ -1079,16 +1185,22 @@ export class Engine {
   private pushUndo(client: string, entry: UndoEntry): void {
     const s = this.stacks(client);
     const last = s.undo[s.undo.length - 1];
-    if (
+    // The step before takes this one when both change one control: the
+    // same record (and, for a design copied from a starter, the step that
+    // made the copy — the copy is the record this one changes).
+    const [b] = entry.changes;
+    const into =
       entry.coalesce !== undefined &&
       last?.coalesce === entry.coalesce &&
       (entry.continues === true || entry.at - last.at < COALESCE_MS) &&
-      last.changes.length === 1 &&
       entry.changes.length === 1
-    ) {
-      const [a] = last.changes;
-      const [b] = entry.changes;
-      last.changes = [{ ...a!, forward: [...a!.forward, ...b!.forward], inverse: [...b!.inverse, ...a!.inverse] }];
+        ? last.changes.findIndex((c) => c.table === b!.table && c.id === b!.id)
+        : -1;
+    if (last && into >= 0) {
+      const a = last.changes[into]!;
+      last.changes = last.changes.map((c, i) =>
+        i === into ? { ...a, forward: [...a.forward, ...b!.forward], inverse: [...b!.inverse, ...a.inverse] } : c,
+      );
       last.at = entry.at;
     } else {
       s.undo.push(entry);
@@ -1204,6 +1316,10 @@ export class Engine {
         const p = this.previewIssue(query.id);
         return { value: p, key: JSON.stringify(p) };
       }
+      case "designs": {
+        const d = this.designs();
+        return { value: d, key: JSON.stringify(d) };
+      }
       case "history": {
         const s = this.stacks(client);
         const h: History = {
@@ -1237,6 +1353,19 @@ export class Engine {
     if (this.directoryCache?.key === key) return this.directoryCache.value;
     this.directoryCache = { key, value };
     return value;
+  }
+
+  private designs(): Designs {
+    const usedBy = new Map<string, number>();
+    for (const doc of this.records.documents.values()) {
+      if (doc.status !== "draft" || doc.deletedAt !== undefined) continue;
+      usedBy.set(doc.designId, (usedBy.get(doc.designId) ?? 0) + 1);
+    }
+    const designs = [...this.records.designs.values()]
+      .filter((d) => d.deletedAt === undefined)
+      .map((d) => ({ id: d.id, name: d.name, usedBy: usedBy.get(d.id) ?? 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+    return { designs };
   }
 
   private registerCache: { key: string; value: Register } | undefined;
@@ -1283,7 +1412,10 @@ export class Engine {
     return summary;
   }
 
-  private documentViews = new Map<string, { doc: Document; paid: Payment[] | undefined; pdf: string | undefined; view: DocumentView }>();
+  private documentViews = new Map<
+    string,
+    { doc: Document; paid: Payment[] | undefined; pdf: string | undefined; design: Design | undefined; view: DocumentView }
+  >();
 
   private documentView(id: string): DocumentView | null {
     const doc = this.records.documents.get(id);
@@ -1291,15 +1423,25 @@ export class Engine {
     const paid = this.paymentsByDoc.get(id);
     const pdf = this.issuedPdfs.get(id);
     if (doc.status === "issued" && pdf === undefined) void this.loadIssuedPdf(id);
+    // An issued document shows the design it was issued in, once its record
+    // is read; a draft the one it names now.
+    const frozen = this.issuedDesigns.get(id);
+    const design =
+      doc.status !== "issued"
+        ? this.resolveDesign(doc.designId)
+        : frozen !== undefined
+          ? (frozen ?? this.resolveDesign(doc.designId))
+          : undefined;
     const cached = this.documentViews.get(id);
-    if (cached && cached.doc === doc && cached.paid === paid && cached.pdf === pdf) return cached.view;
+    if (cached && cached.doc === doc && cached.paid === paid && cached.pdf === pdf && cached.design === design) return cached.view;
     const view: DocumentView = {
       document: doc,
       totals: computeTotals(doc, paid ?? []),
       payments: paid ?? [],
       ...(pdf ? { issuedPdf: pdf } : {}),
+      ...(design ? { design } : {}),
     };
-    this.documentViews.set(id, { doc, paid, pdf, view });
+    this.documentViews.set(id, { doc, paid, pdf, design, view });
     return view;
   }
 
@@ -1308,12 +1450,22 @@ export class Engine {
     this.issuedPdfs.set(id, "");
     try {
       const record = await this.storage.get("issuedRecords", id);
-      if (record) {
-        this.issuedPdfs.set(id, record.pdf);
-        this.notify();
-      }
+      // A snapshot this build cannot read as a design (written before
+      // designs had a shape) shows in the design its id names today.
+      const frozen = record ? parseDesign(record.design.design) : undefined;
+      this.issuedDesigns.set(id, frozen?.ok ? frozen.design : null);
+      if (record) this.issuedPdfs.set(id, record.pdf);
+      this.notify();
     } catch {
-      this.issuedPdfs.delete(id);
+      // Meanwhile it shows, in the design its id names today; read again a
+      // second later (the next look at it), not at once — storage failing
+      // for good must not become a loop.
+      this.issuedDesigns.set(id, null);
+      setTimeout(() => {
+        this.issuedPdfs.delete(id);
+        this.notify();
+      }, 1000);
+      this.notify();
     }
   }
 
@@ -1368,6 +1520,22 @@ function toPatches(patches: ImmerPatch[]): Patch[] {
   );
 }
 
+/**
+ * A saved design as the page and the PDF take it: the design alone, without
+ * the record's stamps — the same object while the record is, so a view
+ * keyed on it re-renders only when the design changed.
+ */
+const designs = new WeakMap<DesignRecord, Design>();
+function designOf(record: DesignRecord): Design {
+  let d = designs.get(record);
+  if (!d) {
+    const { createdAt: _c, lastChange: _l, deletedAt: _d, ...design } = record;
+    d = design;
+    designs.set(record, d);
+  }
+  return d;
+}
+
 function stripRecord(c: RecordChange & { record?: unknown }): RecordChange {
   return { table: c.table, id: c.id, forward: c.forward, inverse: c.inverse };
 }
@@ -1395,7 +1563,7 @@ function identityKey(value: Directory | Register | DocumentView): string {
     ].join("|");
   }
   if ("documents" in value) return value.documents.map(identityOf).join(",");
-  return [identityOf(value.document), identityOf(value.payments), value.issuedPdf ?? ""].join("|");
+  return [identityOf(value.document), identityOf(value.payments), value.issuedPdf ?? "", value.design ? identityOf(value.design) : ""].join("|");
 }
 
 export type { Id };

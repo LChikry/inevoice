@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parseDesign, type Design } from "./design";
 import { FIXTURE_IDS, ls001, LS001_PAYMENTS } from "./fixtures";
 import { MAIN, typstFiles } from "./generate";
+import { FONT_PAIRINGS } from "./options";
 import { CLASSIC, COLUMNS, STARTER_DESIGNS } from "./starters";
 import { recordView, type ViewMode } from "./view";
 
@@ -84,6 +85,39 @@ describe("the starter designs", () => {
       writeFileSync(join(out, `ls-001-${design.id}.pdf`), pdf(design, doc));
     });
   }
+
+  // DS1's font pairings: each family bundled in the weights the program asks
+  // for, so Typst neither warns of an unknown family nor falls back silently.
+  const POSTSCRIPT: Record<string, string> = {
+    Inter: "Inter",
+    "Noto Sans": "NotoSans-",
+    "Source Serif 4": "SourceSerif4",
+    "Source Sans 3": "SourceSans3",
+    "Playfair Display": "PlayfairDisplay",
+    "IBM Plex Sans": "IBMPlexSans",
+  };
+  for (const pairing of FONT_PAIRINGS) {
+    it(`sets LS-001 in the ${pairing.name} pairing (${pairing.heading} / ${pairing.body}), no font warning`, () => {
+      const design: Design = { ...CLASSIC, theme: { ...CLASSIC.theme, font: { heading: pairing.heading, body: pairing.body } } };
+      const doc = ls001();
+      render(design, doc);
+      const res = compiler.compile({ mainFilePath: `${ROOT}${MAIN}` });
+      const warnings = (res.takeWarnings() as unknown as { shortDiagnostics?: Array<{ message: string }> } | null)?.shortDiagnostics ?? [];
+      expect(warnings.map((w) => w.message)).toEqual([]);
+      const bytes = pdf(design, doc).toString("latin1");
+      for (const family of new Set([pairing.heading, pairing.body])) expect(bytes).toContain(POSTSCRIPT[family]!);
+      writeFileSync(join(out, `ls-001-fonts-${pairing.id}.pdf`), pdf(design, doc));
+    });
+  }
+
+  it("sets an Arabic name as heavy as a Latin one: Noto Sans Arabic in 600, not 400 or 700", () => {
+    // Classic prints the client's name at 600 (the hand-off's "Arabic prints lighter").
+    const doc = ls001();
+    doc.buyer = { ...doc.buyer!, name: "شركة الأطلس Atlas" };
+    const bytes = pdf(CLASSIC, doc).toString("latin1");
+    expect(bytes).toContain("NotoSansArabic-SemiBold");
+    expect(bytes).toContain("Inter-SemiBold");
+  });
 
   it("prints user text as text: Typst markup in a title is not run", () => {
     const doc = ls001();

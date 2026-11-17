@@ -12,6 +12,7 @@ import {
   type Operation,
   type Payment,
 } from "@inevoice/core";
+import type { DesignRecord } from "@inevoice/document/design";
 import {
   ALL_STORES,
   BYTES_STORE,
@@ -133,6 +134,10 @@ export class IndexedDbStorage implements StoragePort {
 
   async listClients(options: { includeDeleted?: boolean } = {}): Promise<Client[]> {
     return this.live<Client>(STORES.clients, options.includeDeleted);
+  }
+
+  async listDesigns(options: { includeDeleted?: boolean } = {}): Promise<DesignRecord[]> {
+    return this.live<DesignRecord>(STORES.designs, options.includeDeleted);
   }
 
   async listDocuments(query: DocumentQuery = {}): Promise<Document[]> {

@@ -15,6 +15,8 @@ export {
 } from "./commands";
 export {
   QuerySchema,
+  type Designs,
+  type DesignSummary,
   type DocumentSummary,
   type DocumentView,
   type History,

@@ -14,6 +14,7 @@ import {
   type IssuedRecord,
   type Payment,
 } from "@inevoice/core";
+import { DesignRecordSchema, type DesignRecord } from "@inevoice/document/design";
 import { z } from "zod";
 import { readZip, writeZip, type ZipInput } from "./zip";
 
@@ -28,7 +29,9 @@ import { readZip, writeZip, type ZipInput } from "./zip";
  *
  * Inside: `manifest.json` (what this is, which format version, which build
  * made it), one JSON entry per record (`businesses/<id>.json`,
- * `clients/…`, `documents/…`, `payments/…`, `issued/<document id>.json`),
+ * `clients/…`, `documents/…`, `payments/…`, `designs/…` (a user's saved
+ * designs; a package holds the one its document uses, if it is one),
+ * `issued/<document id>.json`),
  * and each asset once, by hash: its metadata at `assets/<hash>.json`, its
  * bytes at `assets/<hash>`, stored as they are (PDFs and fonts compress
  * little; deflating them would cost time for nothing).
@@ -59,6 +62,7 @@ export interface ArchiveRecords {
   documents: Document[];
   payments: Payment[];
   issuedRecords: IssuedRecord[];
+  designs: DesignRecord[];
 }
 
 /** What to write: the records, and each asset they name with a way to read its bytes. */
@@ -100,6 +104,7 @@ export async function writeArchive(
   for (const d of contents.documents) inputs.push({ name: `documents/${d.id}.json`, data: json(d) });
   for (const p of contents.payments) inputs.push({ name: `payments/${p.id}.json`, data: json(p) });
   for (const r of contents.issuedRecords) inputs.push({ name: `issued/${r.document.id}.json`, data: json(r) });
+  for (const d of contents.designs) inputs.push({ name: `designs/${d.id}.json`, data: json(d) });
   const seen = new Set<string>();
   for (const { asset, bytes } of contents.assets) {
     if (seen.has(asset.hash)) continue;
@@ -151,7 +156,8 @@ export async function readArchive(file: Blob): Promise<ArchiveRead> {
   }
   texts.delete("manifest.json");
 
-  const records: ArchiveRecords = { businesses: [], clients: [], documents: [], payments: [], issuedRecords: [] };
+  // An archive written before designs were records has no designs/ folder: none to read.
+  const records: ArchiveRecords = { businesses: [], clients: [], documents: [], payments: [], issuedRecords: [], designs: [] };
   const assetMeta = new Map<string, Asset>();
   for (const [name, text] of [...texts].sort(([a], [b]) => a.localeCompare(b))) {
     const parsed = parseJson(text);
@@ -179,6 +185,9 @@ export async function readArchive(file: Blob): Promise<ArchiveRead> {
         break;
       case "payments":
         check(PaymentSchema, records.payments);
+        break;
+      case "designs":
+        check(DesignRecordSchema as unknown as z.ZodType<DesignRecord>, records.designs);
         break;
       case "issued": {
         const r = parseIssuedRecord(parsed.value);

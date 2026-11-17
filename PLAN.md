@@ -62,7 +62,8 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4. First-screen JS is 93.2 kB gzip since 2026-11-17 (README invariant 50).
+SV4. First-screen JS is 140.8 kB gzip (the entry and the chunks it
+preloads) since 2026-11-17 (README invariant 50); the gate holds it.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
 back — not every defect (CLAUDE.md › Verifying, the owner's rule).
@@ -71,11 +72,10 @@ back — not every defect (CLAUDE.md › Verifying, the owner's rule).
 1. *(Done 2026-11-16: CJK fonts on demand, decision 26 — see the log.)*
 2. *(Done 2026-11-16: undo after an IME edit, the typing flash and the
    field boxes' drift — see the log; the owner confirmed the undo.)*
-3. **300 lines while typing.** Edit → pixels is 148 ms median at 300 lines
-   (compile is ~107 ms of it), and the render worker passes its 640 MB
-   limit about every 50 keystrokes there (~9 MB an edit), which shows as a
-   ~1.5 s wait for the page (the typed text itself shows at once). For A1:
-   the options in P2's log, and a cheaper recycle (a warm spare worker).
+3. **300 lines while typing.** *(The ~1.5 s wait at each worker restart is
+   gone since 2026-11-17: a warm spare takes over — README invariant 32.)*
+   Edit → pixels is 133 ms median, p95 248 ms at 300 lines (harness, 1×);
+   at 4× throttling 242 ms median, p95 859 ms. For A1: the compile.
 4. Opening a 300-line document costs two long tasks (174 and 189 ms) —
    decision 23's first paint. For A1.
 5. **The unit is not on the page:** neither starter design prints a unit
@@ -97,13 +97,31 @@ on a performance build — `pnpm --filter @inevoice/web build:perf`, then the
 worker keeps serving the previous build to an open tab: unregister it and
 clear the caches before measuring a new one.
 
-**Also open (the owner asked on 2026-11-17 for these before DS1):** the
-register's open/filter timings were taken in a hidden pane (DOM commits,
-not paints) — retake them painted, in a visible pane; no run at 4× CPU
-throttling yet (SV1's grid, SV3's register) — Playwright can throttle
-through CDP (`Emulation.setCPUThrottlingRate`); VoiceOver on the register,
-"Add to the page" and the import dialog (needs the owner, or computer use
-with VoiceOver); item 3 above (300 lines while typing, the worker restart).
+**Also open (the owner asked on 2026-11-17 for these before DS1):** most
+were done on 2026-11-17 (see the log: the perf harness, the warm spare).
+Left: VoiceOver on the register, "Add to the page" and the import dialog
+(the owner's); at 4× throttling, typing at 300 lines still waits over
+500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
+timing in headless Chrome (below).
+
+**DS1, found before starting it (2026-11-17).** Designs exist only as code:
+a document stores `designId`, and `starterDesign(doc.designId)`
+(`packages/document/src/starters.ts`) is called by the Page view
+(`DocumentScreen.tsx`: the page and the PDF export) and at issue. A theme
+editor whose changes undo and restyle the drafts that use the design (core's
+`design.ts` says a draft *references* its design, on purpose) needs saved
+designs as records: a `designs` table in the storage port (memory and
+IndexedDB, the contract suite, `rules.ts`), in the backup and `.invoice`
+package (M5's `archive.ts`), engine commands (create from a starter, edit a
+theme value — coalesced like typing —, rename, delete), a `design` query,
+and the view reading the document's design through it instead of
+`starterDesign`. Editing a starter makes a copy ("Classic (edited)") and
+points the document at it, in one undo step. Contrast: WCAG AA between ink /
+muted / accent and the page (and the fill). Fonts: only "Inter" and "Noto
+Sans" are bundled (`FONT_FAMILIES`) — a pairing needs more OFL families,
+bundled (precached: README invariant 40) or on demand like the CJK ones
+(decision 26), and the CJK fallbacks must stay after any choice. Write the
+storage change as a decision in this file first.
 
 **Next, in order:** the open items just above → DS1–DS4 → DT1–DT5 → A1–A3.
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
@@ -1300,8 +1318,50 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-17 — The owner's open items: a perf harness, a warm spare
+  render worker, a size check in the gate.** Done alone (review not
+  independent). *Harness* (`pnpm perf` in `evals/`, not in the gate):
+  Playwright on the production build in Chrome, a fixture of 10,000
+  register documents plus 300- and 1,000-line drafts
+  (`evals/perf.fixture.ts`, built by `registerLibrary`, now shared with
+  `__seedRegister`), restored through the app (24 s), each budget plain
+  and at 4× CPU (`Emulation.setCPUThrottlingRate`); input timestamp →
+  just past the paint; results in `evals/.perf/`. *Measured* (Apple
+  Silicon, headless Chrome; 1× / 4×): register cold open, its count line
+  painted (Element Timing) **368 / 532 ms** (budget 1.5 s); state filter
+  **14 / 35 ms** median, p95 27 / 62 (budget 100); sort **20 / 69 ms**;
+  Sheet view scrolling 1,000 lines **53.4 / 39.2 fps** (frame p95 17 ms
+  both; a single long first frame of 0.6 / 2.7 s when scrolling starts —
+  for A1); typing at 300 lines, key → page **133 / 242 ms** median, p95
+  248 / 859, worst 269 / 886, over 500 ms 0 / 7 of 120. *Search:* in the
+  visible pane (production build, real keys) a keystroke that changes the
+  result paints in **13–17 ms**; the harness reports ~330 ms because, in
+  headless Chrome, the deferred result commits only when the next key
+  arrives (300 ms later) — not yet explained, so not a measurement (A1).
+  *Warm spare* (`RenderClient`, README 32): past the soft limit a second
+  worker starts, renders the last request once unseen, and takes over at
+  the hard limit or when typing pauses. Before (same harness): 4 / 8 waits
+  over 500 ms, worst **1,555 / 2,131 ms**, 88 of 120 keystrokes reaching
+  the page; after: 0 / 7, worst **269 / 886 ms**, 120 of 120. Live
+  (visible pane, production build, 300 lines): 72 keystrokes, worst 292 ms,
+  none over 500 ms, while three render workers were started (the first, a
+  spare, the next spare — one swap mid-typing). Tested first: four client
+  tests (the warm-up shown to no one, the idle swap, the hard-limit swap
+  with a late warm-up answer, a spare without a newly loaded font dropped).
+  Also tried: `compiler.reset()` every 25 edits — the heap grows the same
+  (Node, 300 lines, ~26 MB an edit either way), so it is not a fix.
+  Memory: the spare holds its own (~150 MB at 300 lines) from the soft
+  limit to the swap. *Size check* (`evals/bundle.check.ts`, in the gate):
+  the first screen — entry and preloaded chunks — under 150 kB gzip
+  (140.8 now). *Corrected:* SV4's entry first said the first screen fell
+  to 93 kB; counting preloaded chunks it is 176.6 → 140.8 kB. *Not done:*
+  VoiceOver (the owner's). *For A1:* set the budgets from these numbers;
+  the scroll's first long frame; the 4× typing waits; the headless
+  search timing; memory (the 640 MB hard limit plus a spare is above
+  CLAUDE.md's 400 MB desktop budget).
+
 - **2026-11-17 — SV4 closed: paste, import from CSV/XLSX, export to CSV;
-  first-screen JS 183 → 93 kB.** Done alone by one agent (review not
+  first-screen JS 177 → 141 kB.** Done alone by one agent (review not
   independent). *Acceptance checks, written first:* the task's Done when; a
   French Excel paste (`1.234,56`) reads right; an import is one undo step
   and runs `applyDrivenFields` (via `editLines`); clients come in all or
@@ -1337,9 +1397,11 @@ measured, what could not be verified, follow-ups.
   `+33 6…`, `=HYPERLINK(…)` show as text, not run; numbers are numbers;
   accents intact. *Bundle:* the first screen carried Dexie, immer and the
   engine because our packages did not declare `sideEffects: false` (README
-  invariant 50); with it, 183.2 → 93.2 kB gzip (SV3's 14 kB growth was
-  `@tanstack/virtual-core`, which the register needs — no longer the
-  issue). Production build smoke-tested (register, document page, PDF
+  invariant 50); with it, the first screen went from 176.6 to 140.8 kB
+  gzip, counting the chunks `index.html` preloads (the entry alone fell
+  from 183 to 93 kB, but some shared code moved into preloaded chunks: this
+  entry first said "93 kB", corrected the same day). SV3's 14 kB growth
+  was `@tanstack/virtual-core`, which the register needs. Production build smoke-tested (register, document page, PDF
   rendered 40 kB, Issue dialog, Sheet, both import dialogs, Clients,
   Business; no console errors); evals 6/6. *Not verified:* a real
   Excel-written .xlsx (only hand-built workbooks in tests — the owner can

@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "fixture": "vitest run --config vitest.config.ts",
-    "eval": "pnpm fixture && playwright test --config playwright.config.ts"
+    "eval": "pnpm fixture && playwright test --config playwright.config.ts",
+    "perf": "vitest run --config vitest.perf.config.ts && playwright test --config perf.config.ts"
   },
   "devDependencies": {
     "@inevoice/core": "workspace:*",

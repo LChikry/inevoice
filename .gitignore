@@ -10,3 +10,4 @@ coverage/
 evals/.fixtures/
 evals/test-results/
 evals/playwright-report/
+evals/.perf/

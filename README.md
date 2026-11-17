@@ -197,8 +197,12 @@ the part they protect — when a task removes one, it removes it here too.
     selection layer prints over the glyphs. A whole SVG comes only from a
     fresh session (`full`, another document, a new worker).
 32. **The render worker is disposable.** typst.ts never frees Typst's memo
-    caches, so `RenderClient` replaces the worker when its WASM memory
-    passes the limits; nothing may live only in the worker.
+    caches (`compiler.reset()` does not either: measured 2026-11-17, the
+    heap grows the same), so `RenderClient` replaces the worker when its
+    WASM memory passes the limits — by a spare it started and warmed past
+    the soft limit, so the swap is one whole render, not a cold start.
+    Nothing may live only in the worker, and a message to a worker must
+    be one a spare can be given again (`spawn`'s `init`).
 33. **Per-row and per-field Typst functions capture only small values.** A
     closure is memoised with its captures; one capturing `data` hashes the
     whole document per call and misses the cache on every edit.
@@ -330,8 +334,10 @@ the part they protect — when a task removes one, it removes it here too.
     The bundler then keeps only what is used: the main thread imports
     `EngineClient` from the engine's index, which also exports `Engine` →
     `@inevoice/storage` → Dexie; without the flag all of it rode on the
-    first screen (183 kB gzip; 93 kB with it, 2026-11-17). Code that must
-    run on import belongs in `apps/web` or `ui`, which keep side effects.
+    first screen (176.6 kB gzip with the chunks it preloads; 140.8 kB with
+    it, 2026-11-17). Code that must run on import belongs in `apps/web` or
+    `ui`, which keep side effects. `evals/bundle.check.ts` holds the size
+    in the gate.
 
 ### The database's name
 

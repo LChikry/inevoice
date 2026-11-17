@@ -187,6 +187,7 @@ pnpm test         # vitest, node-only: packages/*/src and apps/*/src **/*.test.t
 pnpm typecheck
 pnpm build
 pnpm eval         # evals/: the browser regression checks, on the build above
+pnpm perf         # evals/: the budgets measured, plain and 4× throttled (not in the gate)
 ```
 
 **The gate:** `pnpm test && pnpm typecheck && pnpm build && pnpm eval` passes

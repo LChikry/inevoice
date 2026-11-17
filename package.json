@@ -9,7 +9,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p apps/web && pnpm -r --parallel exec tsc --noEmit",
-    "eval": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm --filter @inevoice/evals eval"
+    "eval": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm --filter @inevoice/evals eval",
+    "perf": "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm --filter @inevoice/evals perf"
   },
   "devDependencies": {
     "typescript": "7.0.2",

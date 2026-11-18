@@ -157,7 +157,7 @@ const SCHEMAS = {
 } as const;
 
 /** What a design edit may change; its blocks are DS2's, the rest the record's own. */
-const DESIGN_FIELDS: ReadonlySet<string> = new Set(["name", "theme", "margins", "pageFooter"]);
+const DESIGN_FIELDS: ReadonlySet<string> = new Set(["name", "theme", "margins", "pageFooter", "sections"]);
 
 /** One record's part of a command: the patches that made it and undo it. */
 interface RecordChange {
@@ -787,21 +787,27 @@ export class Engine {
     if (doc.deletedAt !== undefined) throw refuse("notFound", "That draft was deleted");
     const head = c.edit.path[0];
     if (typeof head !== "string" || !DESIGN_FIELDS.has(head)) {
-      throw refuse("refused", "A design edit changes its name, theme, margins or page footer");
+      throw refuse("refused", "A design edit changes its name, theme, margins, page footer or sections");
     }
     const edit = (draft: Draft<DesignRecord>) => {
       const path = resolvePath(draft, c.edit.path);
       setAt(draft as object, path, c.edit.value);
     };
-    const coalesce = (id: string) => `designs/${id}/${JSON.stringify(c.edit.path)}`;
+    // A value dragged or typed (a slider's number, a colour, a name) joins
+    // the step before it on the same path, as typing does; a choice made in
+    // one click (a pairing, a tone, a layout move, a toggle) is its own step,
+    // so Ctrl/Cmd+Z takes back exactly the last thing the user did.
+    const gradual = typeof c.edit.value === "number" || typeof c.edit.value === "string";
+    const coalesce = (id: string) => (gradual ? `designs/${id}/${JSON.stringify(c.edit.path)}` : undefined);
     const saved = this.records.designs.get(doc.designId);
     if (saved && saved.deletedAt === undefined) {
       const made = this.produce("designs", saved, edit);
       if (!made) return Promise.resolve({ ok: true });
       this.validate("designs", made.next);
+      const joins = coalesce(saved.id);
       return this.commit(client, commandId, "editDesign", [{ table: "designs", id: saved.id, ...made, record: made.next }], {
         label: "Edit design",
-        coalesce: coalesce(saved.id),
+        ...(joins ? { coalesce: joins } : {}),
       });
     }
     const from = this.resolveDesign(doc.designId);
@@ -836,7 +842,7 @@ export class Engine {
         },
         { table: "documents", id: doc.id, ...pointed, record: pointed.next },
       ],
-      { label: "Edit design", coalesce: coalesce(id) },
+      { label: "Edit design", ...(coalesce(id) ? { coalesce: coalesce(id)! } : {}) },
     );
   }
 

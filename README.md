@@ -191,12 +191,18 @@ the part they protect — when a task removes one, it removes it here too.
     freeze them; saved designs hold them): append, never rename or remove —
     or bump `DESIGN_VERSION` and read the older shape. A new starter's id
     goes into `STARTER_DESIGN_IDS` too (a saved design may never take one),
-    and a new family into `FONT_FAMILIES`, `BUNDLED_FONTS` (render) and the
-    preview list in `DesignPanel.tsx`, in 400–700, or a pairing using it
-    prints in a fallback.
-30. **Text boxes run ascender to descender** (`top-edge`, `bottom-edge` in
-    the program). The Page view lays inputs over field boxes; with Typst's
-    default edges they would be cap-height tall.
+    and a new family into `FONT_FAMILIES`, `BUNDLED_FONTS` (render), the
+    preview list in `DesignPanel.tsx` and the program's `frame-metrics`
+    (invariant 30), in 400–700, or a pairing using it prints in a fallback.
+30. **Every family's text box is Inter's: ascender to descender, 1.21 em**
+    (`frame-of` in the program sets `top-edge` and `bottom-edge`). The Page
+    view lays inputs over field boxes; with Typst's default edges they would
+    be cap-height tall. A family with a taller box is centred in Inter's, so
+    a font pairing never moves a line or adds a page (before DS2 every
+    other pairing set LS-001 on 3 pages, not 2). Each family's ascender and
+    descender are in `frame-metrics`: a family missing there takes Inter's
+    and its lines grow again — `render.test.ts` runs the pagination series
+    in every pairing against Inter's page counts.
 
 51. **A view or a worker never picks a design: the engine does.** The page,
     the PDF export and issuing take the design from the engine — a draft's
@@ -211,6 +217,17 @@ the part they protect — when a task removes one, it removes it here too.
     (`BUNDLED_FONTS`: six families and Noto Sans Arabic, 400–700, 9.1 MB of
     TTF; precached). Moving a family to on-demand loading would make a font
     change a new worker — seconds, not one render.
+53. **A design always prints the title, the number, both parties, the lines
+    and the totals, and has one lines table and one totals block.**
+    `DesignSchema` refuses a design that hides or drops one (DS2), so the
+    engine refuses the edit and storage the record; the layout editor offers
+    "Hide" only where `canHide` holds. The page editor places "Add line" by
+    the one table's end (`items.end`).
+54. **A design edit coalesces only a number or a string.** `editDesign`
+    joins a value dragged or typed (a slider, a colour, a name) to the step
+    before it on the same path; any other value — an object, an array, a
+    boolean: a pairing, a tone, a layout move, a toggle — is its own undo
+    step, so a quick second move is never undone with the first.
 
 ### The render module (`packages/render`)
 

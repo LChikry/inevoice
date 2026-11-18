@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-17, after DS1)
+## Hand-off — where the work stands (2026-11-18, after DS2)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -62,8 +62,8 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4, DS1. First-screen JS is 140.8 kB gzip (the entry and the chunks it
-preloads) since 2026-11-17 (README invariant 50); the gate holds it.
+SV4, DS1, DS2. First-screen JS is 143.9 kB gzip (the entry and the chunks it
+preloads; README invariant 50); the gate holds it under 150.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
 back — not every defect (CLAUDE.md › Verifying, the owner's rule).
@@ -78,9 +78,8 @@ back — not every defect (CLAUDE.md › Verifying, the owner's rule).
    at 4× throttling 242 ms median, p95 859 ms. For A1: the compile.
 4. Opening a 300-line document costs two long tasks (174 and 189 ms) —
    decision 23's first paint. For A1.
-5. **The unit is not on the page:** neither starter design prints a unit
-   column, so a line's unit is edited only in the Sheet view. DS2 (columns)
-   should offer it.
+5. *(Done 2026-11-18, DS2: the unit column is a choice in the Design tab's
+   "Lines and totals"; the starters still leave it off.)*
 6. The `impeccable` critique ran on DS1's Design tab and the side panel
    (2026-11-17, 30/40; kept in the side-session notes folder, not the
    repo); the Sheet view, the register and the import dialog are still
@@ -105,7 +104,18 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
 
-**DS2, found while closing DS1 (2026-11-17).** (1) The accent reaches only
+**Left by DS2 (2026-11-18; see its log entry).** (1) Nothing links a
+panel row to the page: hovering or focusing a section or block should
+outline its region there — the program can report section boxes as it
+reports field boxes — and on-page dragging with guides would start from
+that (DS2 built the drags and their snapping in the panel). (2) The Design
+tab is long (six groups) and a block row carries up to five icon buttons
+(critique, 29/40, notes folder). (3) Saved designs still have no list,
+delete, duplicate or "apply to all drafts" (DS4). (4) The pagination
+series now runs in every pairing for both starters; DS4's eight designs
+join it.
+
+**DS2, found while closing DS1 (2026-11-17; done, see the log).** (1) The accent reaches only
 the title and the amount due with its rule, where the owner's references
 colour the table header and band the totals: DS2's block styles should
 draw on accent and fill (a filled table header, banded totals) and offer
@@ -136,7 +146,7 @@ bundled (precached: README invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** DS2 → DS3 → DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
+**Next, in order:** DS3 → DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
 design change compiles the whole document, ~75 ms of the ~100 ms a theme
 control takes — `evals/design.perf.ts`).
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
@@ -188,7 +198,7 @@ exactly as the PDF (README invariant 44).
 | SV4 | Paste and CSV/XLSX import, CSV export | SV1, M5 | done |
 | **Phase 5 — design** | | | |
 | DS1 | Theme editor | P1, PV1 | done (design changes ~100 ms median, over 100 ms p95 for fonts/tones: A1) |
-| DS2 | Layout editing: blocks, order, columns | DS1 | todo |
+| DS2 | Layout editing: blocks, order, columns | DS1 | done (on-page dragging with guides: see the log) |
 | DS3 | Images, logo, signature, payment QR | DS2 | todo |
 | DS4 | Design gallery | DS3 | todo |
 | **Phase 6 — desktop** | | | |
@@ -505,6 +515,27 @@ it, write it here as an amendment.
     sources of one look, and DS2's layout edits would need a third); storing
     the starters as records (a fix to one would never reach the drafts that
     use it).
+
+28. **A design's layout is sections: rows of one to three columns of leaf
+    blocks** (2026-11-18, DS2). P1's model was a tree — groups and columns
+    nested to any depth, spacers between — which a program reads easily and
+    a person cannot edit: "move the number under the client" has no single
+    place in a tree. DS2 flattens it to what a layout editor offers and what
+    the owner's references are made of: a list of sections (room above, a
+    line, shading, keep together, push to the foot), each one to three
+    columns (shares, or points for a starter's fixed column) of blocks that
+    hold no blocks. Every edit is the sections array or one section by id
+    through `editDesign`, checked whole by `DesignSchema` (no section id
+    twice; the title, the number, both parties, the lines and the totals
+    always printed — README 53). The layout editor's operations are pure
+    functions (`document/src/layout.ts`), tested without a browser; the
+    panel only calls them. Design version 2; no version-1 data was kept
+    (alpha). Rejected: editing the tree in place (paths into nested groups,
+    no stable names, a UI of nested lists); free positioning on a canvas
+    (invariant 44 holds only because Typst flows the page — absolute boxes
+    would overlap as text grows, the opposite of "hard to make ugly"); a
+    fourth column (an A4 page has no room for four columns of party
+    details at a readable size).
 
 ## Open decisions — Owner
 
@@ -1120,6 +1151,26 @@ alignment; per-block style overrides within theme limits; snap and guides.
 Keyboard-accessible equivalents for every drag.
 **Done when.** LS-001 rearranged into a different layout entirely through the
 UI, exported, and the PDF matches the screen; screenshots.
+**Acceptance checks (written 2026-11-18, before implementing).** (1) A
+design is a list of **sections**, each a row of one to three columns of
+blocks; sections and blocks reorder (drag, and buttons for the keyboard),
+show and hide, and blocks move between columns and sections; a section
+switches between one, two and three columns, its split snapping to even
+fractions. (2) Every change is one undo step — a slider dragged is one
+too — and a starter is copied first, as in DS1. (3) Storage and the
+engine refuse a design that hides or drops the title, the number, either
+party, the items or the totals, and one with two sections of one id. (4)
+The items table's header can be shaded or filled with the accent, its rows
+lined or banded, its unit column shown; the amount due can sit on a shaded
+or an accent band; text on the accent prints white, and the contrast
+check holds the accent to 4.5:1 once it is used that way. (5) The item
+column keeps at least a third of the table however many custom columns
+are added. (6) A font pairing never adds a page: every pairing lays
+LS-001 out on as many pages as Inter, and the pagination series passes
+in every pairing. (7) Alignment and text style (size, weight, colour role)
+per block, within the theme's roles. (8) LS-001 rearranged through the UI
+into a different layout, exported, the PDF read back matching the screen;
+screenshots; no console error.
 
 ### DS3 — Images, logo, signature, payment QR
 
@@ -1359,6 +1410,89 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-18 — DS2 closed: the layout editor; the accent reaches the
+  table and the amount due; a font pairing never adds a page.** Done alone
+  (review not independent). *Acceptance checks:* written first, in DS2's
+  task text (1–8). *Model* (decision 28, design version 2 — the database
+  starts afresh: version-1 designs and snapshots in a test library no
+  longer parse; `__seedFixture()` reseeds): `sections`, each one to three
+  columns of leaf blocks (`group`, `columns`, `spacer`, `rule` are gone;
+  room above, `push`, the divider, shading, padding, keep-together are the
+  section's); `hidden` on sections and blocks; the items block's `rows`
+  (lines | banded) and `header` (none | shaded | accent), the totals'
+  `due` band; `DesignSchema` refuses a design that leaves off the title,
+  the number, a party, the lines or the totals, a second lines table or
+  totals, and two sections of one id (README 53). `layout.ts`: the
+  editor's operations as pure functions (move a section; a block within its
+  column, across columns and sections; step a block with the keyboard;
+  column count; a split snapping to 25/33/40/50/60/67/75 % within 3; hide
+  with `canHide`; add and remove an empty section), 14 tests.
+  *Program:* sections; the accent-filled header prints white labels; a
+  filled cell is stroked in its own colour (seams showed between header
+  cells in the pane); the amount-due band is exactly the ruled row's height
+  (a taller band moved LS-001's footer to page 3 — caught by a test) and,
+  with a band, every totals row is inset like it (the band first wrapped
+  "Balance due"); the item column keeps a third of the table, the others
+  narrowing together (8 custom columns tested); **every family's text box
+  is Inter's** (README 30): before, every non-Inter pairing set LS-001 on 3
+  pages (the hand-off said Elegant and Editorial; all five did), now 2, a
+  field as tall and as high on the page in every pairing; the pagination
+  series runs in 6 pairings × 2 starters against Inter's page counts.
+  *Contrast:* `accentUse(design)` — a filled header asks 4.5:1 of the
+  accent (small white labels), a shaded amount due or accent text in a
+  shaded section checks the accent on the fill, a block styled in the
+  accent at a small size asks 4.5:1; the fix button uses it. *Engine:*
+  `editDesign` takes `sections` (whole, or one by `{ id }`); only a number
+  or a string coalesces (README 54) — tested by two quick moves on one
+  path, proved by putting the old rule back (fails: one undo took both).
+  *UI:* the Design tab's "Lines and totals" (header, rows, the five
+  optional columns — the unit among them —, descriptions, the amount due,
+  the totals' side) and "Layout" (`LayoutPanel.tsx`): sections named by
+  what they show, each with a drag handle, ↑/↓ and show/hide; opened, its
+  columns (one/two/three), split slider with the detents marked (or width
+  presets for three), each column's blocks with a handle, ←/↑/↓/→,
+  show/hide and their own settings (alignment; size, weight and colour
+  role; meta layout and rows; party label and detail size; payment layout
+  and columns), room above, line above, padding, shaded, keep on one page,
+  at the page's foot; add a section, remove an empty one. Focus follows a
+  moved row (its new section opens), and a live region says where it went;
+  a required block's "Hide" is focusable and says why (`aria-disabled`).
+  *Verified live* (dev build, browser pane, LS-001): accent header, banded
+  rows, the unit column (descriptions then wrap: 3 pages, content reflow),
+  accent amount due; then LS-001 rearranged through the panel — the title
+  to the right column, From up into the header and left, the number and
+  dates down beside Bill to, the header shaded and split 50/50 (49 snapped
+  to 50), the parties' line removed, Notes hidden, the footer under an
+  accent line with the payment details as a list, the accent green, the
+  title right-aligned and bold. The exported PDF, captured in the page and
+  read back with pdf.js, shows the same layout and breaks its pages where
+  the Page view does (lines 01–11, 12–26, then the footer; annexes after).
+  Cmd+Z took back the weight alone, then the alignment; redo restored both.
+  A section and a block moved by drag (DragEvents dispatched in the page:
+  the pane's synthetic mouse does not start a native drag) and both drags
+  undone exactly. A custom amber accent with the filled header warned
+  "3.8:1 … needs 4.5:1" on the page and on the shading; the fix set
+  #966700 and the warning went. The design survived a reload. Found and
+  fixed live: focus dropped to the page after a move; one open section at
+  a time hid a block moved into a closed one; rows overflowed the panel; a
+  shaded section or a line with no padding sat on the text. *Not done:* a
+  native mouse drag (not testable in the pane — the drag handlers were
+  driven with DragEvents); on-page dragging with guides and a link from a
+  panel row to its region on the page (hand-off); VoiceOver on the Layout
+  group (the owner's: Tab through a section row — "Move … up", "Hide …"
+  pressed —, press an arrow and listen for "…: section 3 of 6", press
+  "Hide Lines" and listen for why). *Critique* (`impeccable`, single
+  context, 29/40, notes folder; detector clean): P1 no row↔page link; P2
+  the tab's length and the dense block rows. *Measured* (`pnpm perf`,
+  production build, headless Chrome, two runs): typing at 300 lines 1×
+  median 163 / 136 ms, p95 300 / 258 (DS1's run: 133 / 248); 4× 244 /
+  248, p95 871 / 890 (242 / 859) — the first run's 1× rise did not repeat,
+  and the native compiler shows the table's `layout()` costs nothing (76.7
+  vs 76.8 ms cold, 6.7 vs 7.0 warm). Theme controls: pairing p95 160 ms,
+  tone 163 (DS1: 157, 153). *Bundle:* 143.5 → 143.9 kB gzip (the design
+  schema; the editor is in the lazy Design chunk). Gate green: 723 tests,
+  typecheck, build, evals 6/6 and the size check.
 
 - **2026-11-17 — DS1 closed: saved designs as records, the theme
   editor.** Done alone (review not independent). *Acceptance checks,

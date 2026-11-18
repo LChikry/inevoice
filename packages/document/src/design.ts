@@ -1,6 +1,7 @@
 import {
   ClockStampSchema,
   DesignIdSchema,
+  IdSchema,
   IsoDateTimeSchema,
   RESERVED_KEYS,
   type ClockStamp,
@@ -10,7 +11,8 @@ import { z } from "zod";
 
 /**
  * The **design**: how a document looks, as data — a theme (fonts, colours,
- * sizes, spacing) and a tree of blocks bound to the record. Starter designs
+ * sizes, spacing) and its sections — rows of one to three columns of blocks
+ * bound to the record (DS2). Starter designs
  * ship as data (`starters.ts`); a user's designs are the same shape.
  *
  * Every value is typed — a colour is a `#rrggbb`, a size a number in a range,
@@ -20,9 +22,11 @@ import { z } from "zod";
  *
  * Versioned: an issued record freezes the design it was rendered with
  * (`DesignSnapshot`), so a design must load as long as records hold it. A
- * change to this shape bumps `DESIGN_VERSION` and reads the older one.
+ * change to this shape bumps `DESIGN_VERSION` and, from the first public
+ * alpha on, reads the older one. Version 2 (DS2) replaced version 1's tree
+ * of blocks with sections; no data from before it was kept (alpha).
  */
-export const DESIGN_VERSION = 1;
+export const DESIGN_VERSION = 2;
 
 /** A colour: `#rrggbb`, lower case, one spelling per colour. */
 const ColorSchema = z.string().regex(/^#[0-9a-f]{6}$/, { error: "A colour is #rrggbb, lower case" });
@@ -108,105 +112,178 @@ const ItemColumnSchema = z.union([
 /** The meta rows a header shows. */
 const MetaRowSchema = z.enum(["number", "issueDate", "dueDate", "terms", "credits"]);
 
-/** A width in a columns block: a fraction of what is left (`"1fr"`) or points. */
+/** A column's width in a section: a share of what is left (`"1fr"`) or points. */
 const WidthSchema = z.union([z.string().regex(/^[1-9][0-9]?fr$/), pt(10, 600)]);
+export type Width = z.infer<typeof WidthSchema>;
 
-type BlockShape =
-  | { kind: "title"; style?: TextStyle; align?: z.infer<typeof AlignSchema> }
-  | { kind: "meta"; rows: Array<z.infer<typeof MetaRowSchema>>; layout: "table" | "stacked" | "values"; align?: z.infer<typeof AlignSchema>; style?: TextStyle }
-  | { kind: "party"; party: "seller" | "buyer"; label: boolean; emphasis: "name" | "plain"; style?: TextStyle; lineStyle?: TextStyle }
-  | { kind: "items"; columns: Array<z.infer<typeof ItemColumnSchema>>; style: "lines" | "zebra" | "boxed"; descriptions: boolean }
-  | { kind: "totals"; align: "left" | "right"; width: number }
-  | { kind: "payment"; layout: "grid" | "list"; columns: number }
-  | { kind: "notes" }
-  | { kind: "thankYou"; style?: TextStyle }
-  | { kind: "footerText" }
-  | { kind: "annexes" }
-  | { kind: "text"; text: Record<string, string>; style?: TextStyle; align?: z.infer<typeof AlignSchema> }
-  | { kind: "image"; source: "logo"; width: number; align?: z.infer<typeof AlignSchema> }
-  | { kind: "rule"; weight: number; color: "rule" | "accent" | "ink" }
-  | { kind: "spacer"; size: number; push?: boolean }
-  | { kind: "group"; blocks: Block[]; gap: number; fill?: boolean; padding?: number; keepTogether?: boolean; ruleAbove?: boolean }
-  | { kind: "columns"; columns: Array<{ width: z.infer<typeof WidthSchema>; blocks: Block[] }>; gap: number; align?: "top" | "bottom" };
-export type Block = BlockShape;
+/** Kept off the page, settings and place kept: what "hide" sets. Absent: shown. */
+const HiddenSchema = z.literal(true).exactOptional();
 
-export const BlockSchema: z.ZodType<Block> = z.lazy(() =>
-  z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("title"), style: TextStyleSchema.optional(), align: AlignSchema.optional() }),
-    z.strictObject({
-      kind: z.literal("meta"),
-      rows: z.array(MetaRowSchema).min(1),
-      /** `table`: label beside value; `stacked`: label above; `values`: the values alone. */
-      layout: z.enum(["table", "stacked", "values"]),
-      align: AlignSchema.optional(),
-      style: TextStyleSchema.optional(),
-    }),
-    z.strictObject({
-      kind: z.literal("party"),
-      party: z.enum(["seller", "buyer"]),
-      label: z.boolean(),
-      emphasis: z.enum(["name", "plain"]),
-      /** The name's look; `lineStyle`, the other lines'. */
-      style: TextStyleSchema.optional(),
-      lineStyle: TextStyleSchema.optional(),
-    }),
-    z.strictObject({
-      kind: z.literal("items"),
-      columns: z.array(ItemColumnSchema).min(1),
-      style: z.enum(["lines", "zebra", "boxed"]),
-      descriptions: z.boolean(),
-    }),
-    z.strictObject({ kind: z.literal("totals"), align: z.enum(["left", "right"]), width: pt(120, 520) }),
-    z.strictObject({ kind: z.literal("payment"), layout: z.enum(["grid", "list"]), columns: z.int().min(1).max(4) }),
-    z.strictObject({ kind: z.literal("notes") }),
-    z.strictObject({ kind: z.literal("thankYou"), style: TextStyleSchema.optional() }),
-    z.strictObject({ kind: z.literal("footerText") }),
-    z.strictObject({ kind: z.literal("annexes") }),
-    z.strictObject({
-      kind: z.literal("text"),
-      // Text the design itself prints (a heading), per language: { en, fr }.
-      text: z.record(z.enum(["en", "fr"]), z.string().max(200)),
-      style: TextStyleSchema.optional(),
-      align: AlignSchema.optional(),
-    }),
-    z.strictObject({ kind: z.literal("image"), source: z.literal("logo"), width: pt(16, 300), align: AlignSchema.optional() }),
-    z.strictObject({ kind: z.literal("rule"), weight: pt(0.25, 4), color: z.enum(["rule", "accent", "ink"]) }),
-    z.strictObject({
-      kind: z.literal("spacer"),
-      size: pt(0, 200),
-      /** Takes all the room left, so what follows sits at the foot of the page (at least `size` below). */
-      push: z.boolean().optional(),
-    }),
-    z.strictObject({
-      kind: z.literal("group"),
-      blocks: z.array(BlockSchema),
-      gap: pt(0, 80),
-      fill: z.boolean().optional(),
-      padding: pt(0, 40).optional(),
-      keepTogether: z.boolean().optional(),
-      /** A hairline above the group, the group's padding below it. */
-      ruleAbove: z.boolean().optional(),
-    }),
-    z.strictObject({
-      kind: z.literal("columns"),
-      columns: z.array(z.strictObject({ width: WidthSchema, blocks: z.array(BlockSchema) })).min(1).max(4),
-      gap: pt(0, 80),
-      align: z.enum(["top", "bottom"]).optional(),
-    }),
-  ]),
-) as z.ZodType<Block>;
+/**
+ * How a band prints behind something: not at all, in the theme's shading,
+ * or in the accent — whose text then prints white (`contrast.ts` holds the
+ * accent to 4.5:1 against white once a design fills with it).
+ */
+const BandSchema = z.enum(["none", "shaded", "accent"]);
+export type Band = z.infer<typeof BandSchema>;
 
-export const DesignSchema = z.strictObject({
+export type Align = z.infer<typeof AlignSchema>;
+export type ItemColumn = z.infer<typeof ItemColumnSchema>;
+export type MetaRow = z.infer<typeof MetaRowSchema>;
+
+/**
+ * A leaf of the layout: one thing bound to the record. Blocks sit in a
+ * section's columns, one under another; they hold no blocks themselves
+ * (DS2: a layout a user rearranges is rows of columns, nothing deeper).
+ */
+export const BlockSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("title"), hidden: HiddenSchema, style: TextStyleSchema.optional(), align: AlignSchema.optional() }),
+  z.strictObject({
+    kind: z.literal("meta"),
+    hidden: HiddenSchema,
+    rows: z.array(MetaRowSchema).min(1),
+    /** `table`: label beside value; `stacked`: label above; `values`: the values alone. */
+    layout: z.enum(["table", "stacked", "values"]),
+    align: AlignSchema.optional(),
+    style: TextStyleSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("party"),
+    hidden: HiddenSchema,
+    party: z.enum(["seller", "buyer"]),
+    label: z.boolean(),
+    emphasis: z.enum(["name", "plain"]),
+    /** The name's look; `lineStyle`, the other lines'. */
+    style: TextStyleSchema.optional(),
+    lineStyle: TextStyleSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("items"),
+    hidden: HiddenSchema,
+    columns: z.array(ItemColumnSchema).min(1),
+    /** Rows parted by hairlines, or banded in the shading. */
+    rows: z.enum(["lines", "banded"]),
+    /** The header row: plain over a hairline, shaded, or filled with the accent. */
+    header: BandSchema,
+    descriptions: z.boolean(),
+  }),
+  z.strictObject({
+    kind: z.literal("totals"),
+    hidden: HiddenSchema,
+    align: z.enum(["left", "right"]),
+    width: pt(120, 520),
+    /** The amount due's row: under an accent rule, or on a shaded or accent band. */
+    due: BandSchema,
+  }),
+  z.strictObject({ kind: z.literal("payment"), hidden: HiddenSchema, layout: z.enum(["grid", "list"]), columns: z.int().min(1).max(4) }),
+  z.strictObject({ kind: z.literal("notes"), hidden: HiddenSchema }),
+  z.strictObject({ kind: z.literal("thankYou"), hidden: HiddenSchema, style: TextStyleSchema.optional() }),
+  z.strictObject({ kind: z.literal("footerText"), hidden: HiddenSchema }),
+  z.strictObject({ kind: z.literal("annexes"), hidden: HiddenSchema }),
+  z.strictObject({
+    kind: z.literal("text"),
+    hidden: HiddenSchema,
+    // Text the design itself prints (a heading), per language: { en, fr }.
+    text: z.record(z.enum(["en", "fr"]), z.string().max(200)),
+    style: TextStyleSchema.optional(),
+    align: AlignSchema.optional(),
+  }),
+  z.strictObject({ kind: z.literal("image"), hidden: HiddenSchema, source: z.literal("logo"), width: pt(16, 300), align: AlignSchema.optional() }),
+]);
+export type Block = z.infer<typeof BlockSchema>;
+export type BlockKind = Block["kind"];
+
+/**
+ * A row of the page: one to three columns of blocks, side by side. The page
+ * is its sections, top to bottom; they flow, and break across pages where
+ * they must (unless `keepTogether`).
+ */
+export const SectionSchema = z.strictObject({
+  /** Stable within its design: how an edit names the section it changes. */
+  id: IdSchema,
+  hidden: HiddenSchema,
+  /** Room above, pt, times the theme's density. It collapses at the top of a page. */
+  space: pt(0, 120),
+  /** Takes the room left on the page, so this section and those after it sit at its foot. */
+  push: z.boolean(),
+  /** A line above: none, a hairline, or one in the accent. */
+  divider: z.enum(["none", "rule", "accent"]),
+  /** On the theme's shading, with rounded corners when the theme has them. */
+  shaded: z.boolean(),
+  /** Inside the section: under the divider, or all round when shaded, pt. */
+  padding: pt(0, 40),
+  /** Never split across two pages. */
+  keepTogether: z.boolean(),
+  columns: z.array(z.strictObject({ width: WidthSchema, blocks: z.array(BlockSchema) })).min(1).max(3),
+  /** Between columns, pt, times the density. */
+  gap: pt(0, 80),
+  /** Between the blocks of a column, pt, times the density. */
+  stack: pt(0, 40),
+  /** Columns of different heights line up at their tops or their feet. */
+  align: z.enum(["top", "bottom"]),
+});
+export type Section = z.infer<typeof SectionSchema>;
+
+/**
+ * What every invoice prints whatever its design: the title, the number,
+ * both parties, the items and the totals. A design that hides or drops one
+ * is refused where it is stored and wherever it is read (`DesignSchema`).
+ */
+export const REQUIRED_BLOCKS = ["title", "number", "seller", "buyer", "items", "totals"] as const;
+export type RequiredBlock = (typeof REQUIRED_BLOCKS)[number];
+
+/** Which of the required things `block` prints, if any. */
+export function requiredBy(block: Block): RequiredBlock | undefined {
+  if (block.kind === "title" || block.kind === "items" || block.kind === "totals") return block.kind;
+  if (block.kind === "party") return block.party;
+  if (block.kind === "meta" && block.rows.includes("number")) return "number";
+  return undefined;
+}
+
+/** The required things `sections` leaves off the page, in `REQUIRED_BLOCKS` order. */
+export function missingRequired(sections: readonly Section[]): RequiredBlock[] {
+  const shown = new Set<RequiredBlock>();
+  for (const s of sections) {
+    if (s.hidden) continue;
+    for (const c of s.columns) for (const b of c.blocks) {
+      const r = b.hidden ? undefined : requiredBy(b);
+      if (r) shown.add(r);
+    }
+  }
+  return REQUIRED_BLOCKS.filter((r) => !shown.has(r));
+}
+
+/** The rules a whole design keeps, beyond each value's own range. */
+function checkSections(sections: readonly Section[], ctx: z.RefinementCtx): void {
+  const ids = new Set<string>();
+  sections.forEach((s, i) => {
+    if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: `Two sections are named ${s.id}`, path: ["sections", i, "id"] });
+    ids.add(s.id);
+  });
+  const missing = missingRequired(sections);
+  if (missing.length > 0) {
+    ctx.addIssue({ code: "custom", message: `An invoice always shows its ${missing.join(", ")}`, path: ["sections"] });
+  }
+  // One items table and one totals: the page editor places "Add line" by the table's end.
+  for (const kind of ["items", "totals"] as const) {
+    const n = sections.flatMap((s) => s.columns.flatMap((c) => c.blocks)).filter((b) => b.kind === kind).length;
+    if (n > 1) ctx.addIssue({ code: "custom", message: `A design has one ${kind} block, not ${n}`, path: ["sections"] });
+  }
+}
+
+const DesignShape = z.strictObject({
   version: z.literal(DESIGN_VERSION),
   id: DesignIdSchema,
   name: z.string().min(1).max(80),
   theme: ThemeSchema,
   margins: MarginsSchema,
-  /** The page, top to bottom: blocks flow, and break across pages where they must. */
-  blocks: z.array(BlockSchema).min(1),
+  /** The page, top to bottom. */
+  sections: z.array(SectionSchema).min(1).max(24),
   /** Printed at the foot of every page. */
   pageFooter: z.strictObject({ pageNumbers: z.boolean() }),
 });
+
+export const DesignSchema = DesignShape.superRefine((d, ctx) => checkSections(d.sections, ctx));
 
 /**
  * The starter designs' ids (`starters.ts` holds the designs). A saved
@@ -222,11 +299,13 @@ const STARTERS: ReadonlySet<string> = new Set(STARTER_DESIGN_IDS);
  * tombstone once deleted (a draft that still names it keeps its look). A
  * draft references it by id: changing it restyles every draft that uses it.
  */
-export const DesignRecordSchema = DesignSchema.extend({
+export const DesignRecordSchema = DesignShape.extend({
   createdAt: IsoDateTimeSchema,
   lastChange: ClockStampSchema,
   deletedAt: IsoDateTimeSchema.exactOptional(),
-}).refine((d) => !STARTERS.has(d.id), { error: "A saved design never takes a starter design's id", path: ["id"] });
+})
+  .superRefine((d, ctx) => checkSections(d.sections, ctx))
+  .refine((d) => !STARTERS.has(d.id), { error: "A saved design never takes a starter design's id", path: ["id"] });
 
 export interface DesignRecord extends Design {
   createdAt: string;
@@ -245,7 +324,7 @@ export interface Design {
   name: string;
   theme: Theme;
   margins: z.infer<typeof MarginsSchema>;
-  blocks: Block[];
+  sections: Section[];
   pageFooter: { pageNumbers: boolean };
 }
 

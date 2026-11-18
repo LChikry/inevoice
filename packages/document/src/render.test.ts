@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDesign, type Design } from "./design";
+import { parseDesign, type Block, type Design } from "./design";
 import { FIXTURE_IDS, ls001, LS001_PAYMENTS } from "./fixtures";
 import { MAIN, typstFiles } from "./generate";
 import { FONT_PAIRINGS } from "./options";
@@ -98,7 +98,7 @@ describe("the starter designs", () => {
   };
   for (const pairing of FONT_PAIRINGS) {
     it(`sets LS-001 in the ${pairing.name} pairing (${pairing.heading} / ${pairing.body}), no font warning`, () => {
-      const design: Design = { ...CLASSIC, theme: { ...CLASSIC.theme, font: { heading: pairing.heading, body: pairing.body } } };
+      const design = inPairing(CLASSIC, pairing);
       const doc = ls001();
       render(design, doc);
       const res = compiler.compile({ mainFilePath: `${ROOT}${MAIN}` });
@@ -219,33 +219,116 @@ describe("the starter designs", () => {
   });
 });
 
+/** `design` set in `pairing`. */
+const inPairing = (design: Design, pairing: (typeof FONT_PAIRINGS)[number]): Design => ({
+  ...design,
+  theme: { ...design.theme, font: { heading: pairing.heading, body: pairing.body } },
+});
+
 /**
  * Page breaks fail only at particular lengths, so a series is rendered —
- * 0 to 40 lines in each design — and every one checked: no row lost, the
- * header on page 1, no empty page, no row split across pages.
+ * 0 to 40 lines in each design, in each font pairing — and every one
+ * checked: no row lost, the header on page 1, no empty page, no row split
+ * across pages. A pairing must paginate as Inter does (DS2: Source Sans 3's
+ * taller line box once added a page to LS-001).
  */
 describe("pagination, 0–40 lines", () => {
-  for (const design of STARTER_DESIGNS) {
-    it(design.id, () => {
-      const pageCounts: number[] = [];
-      for (let n = 0; n <= 40; n++) {
-        const doc = ls001({ lineCount: n, designId: design.id });
-        const { boxes, pages } = render(design, doc);
-        pageCounts.push(pages);
-        const byId = new Map(boxes.map((b) => [b.id, b]));
-        // The header is on page 1.
-        expect(byId.get("issueDate")?.page, `${n} lines`).toBe(1);
-        // No row lost, and none split: every field of a line is on one page.
-        for (const line of doc.lines) {
-          const parts = boxes.filter((b) => b.id.startsWith(`lines.${line.id}.`));
-          expect(parts.length, `${n} lines, ${line.id}`).toBeGreaterThanOrEqual(4);
-          expect(new Set(parts.map((p) => p.page)).size, `${n} lines, ${line.id} split`).toBe(1);
+  for (const starter of STARTER_DESIGNS) {
+    const inter: number[] = [];
+    for (const pairing of FONT_PAIRINGS) {
+      it(`${starter.id}, ${pairing.name}`, () => {
+        const design = inPairing(starter, pairing);
+        const pageCounts: number[] = [];
+        for (let n = 0; n <= 40; n++) {
+          const doc = ls001({ lineCount: n, designId: design.id });
+          const { boxes, pages } = render(design, doc);
+          pageCounts.push(pages);
+          const byId = new Map(boxes.map((b) => [b.id, b]));
+          // The header is on page 1.
+          expect(byId.get("issueDate")?.page, `${n} lines`).toBe(1);
+          // No row lost, and none split: every field of a line is on one page.
+          for (const line of doc.lines) {
+            const parts = boxes.filter((b) => b.id.startsWith(`lines.${line.id}.`));
+            expect(parts.length, `${n} lines, ${line.id}`).toBeGreaterThanOrEqual(4);
+            expect(new Set(parts.map((p) => p.page)).size, `${n} lines, ${line.id} split`).toBe(1);
+          }
+          // No empty page: every page holds a field (the footer's block holds the account).
+          const used = new Set(boxes.map((b) => b.page));
+          for (let p = 1; p <= pages; p++) expect(used.has(p), `${n} lines: page ${p} empty`).toBe(true);
         }
-        // No empty page: every page holds a field (the footer's block holds the account).
-        const used = new Set(boxes.map((b) => b.page));
-        for (let p = 1; p <= pages; p++) expect(used.has(p), `${n} lines: page ${p} empty`).toBe(true);
-      }
-      writeFileSync(join(out, `pagination-${design.id}.txt`), pageCounts.map((p, n) => `${n}\t${p}`).join("\n") + "\n");
-    }, 120_000);
+        // Inter is the first pairing: every other one breaks its pages where Inter does.
+        if (pairing.body === "Inter" && pairing.heading === "Inter") inter.push(...pageCounts);
+        else expect(pageCounts, "pages per line count, against Inter's").toEqual(inter);
+        writeFileSync(join(out, `pagination-${starter.id}-${pairing.id}.txt`), pageCounts.map((p, n) => `${n}\t${p}`).join("\n") + "\n");
+      }, 120_000);
+    }
+  }
+});
+
+describe("layout (DS2)", () => {
+  /** CLASSIC with its lines and totals blocks changed by `items` and `totals`. */
+  const styled = (items: Partial<Extract<Block, { kind: "items" }>>, totals: Partial<Extract<Block, { kind: "totals" }>> = {}): Design => {
+    const d = structuredClone(CLASSIC);
+    for (const s of d.sections) for (const c of s.columns) c.blocks = c.blocks.map((b) => (b.kind === "items" ? { ...b, ...items } : b.kind === "totals" ? { ...b, ...totals } : b));
+    return d;
+  };
+
+  it("gives every family Inter's line box: a field is as tall, and as high on the page, in every pairing", () => {
+    const doc = ls001();
+    const at = (design: Design) => render(design, doc).boxes.find((b) => b.id === `lines.${doc.lines[3]!.id}.title`)!;
+    const inter = at(CLASSIC);
+    for (const pairing of FONT_PAIRINGS) {
+      const box = at(inPairing(CLASSIC, pairing));
+      expect(box.h, pairing.name).toBeCloseTo(inter.h, 3);
+      expect(box.y, pairing.name).toBeCloseTo(inter.y, 3);
+    }
+    // And the issue date sits where it did before DS2 (63.1 pt): Inter's documents did not move.
+    expect(render(CLASSIC, ls001()).boxes.find((b) => b.id === "issueDate")!.y).toBeCloseTo(63.1, 1);
+  });
+
+  it("prints nothing of a hidden section or block, and keeps its place", () => {
+    const d = structuredClone(CLASSIC);
+    d.sections = d.sections.map((s) => (s.id === "notes" ? { ...s, hidden: true } : s));
+    d.sections[5]!.columns[0]!.blocks[0] = { ...d.sections[5]!.columns[0]!.blocks[0]!, hidden: true };
+    const ids = render(d, ls001()).boxes.map((b) => b.id);
+    expect(ids).not.toContain("notes");
+    expect(ids).not.toContain("thankYou");
+    expect(ids).toContain("paymentAccount.rib");
+  });
+
+  it("keeps a third of the table for the item column however many custom columns print", () => {
+    const doc = ls001({ lineCount: 3 });
+    doc.columns = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, name: `Column ${i + 1}`, type: "number" as const }));
+    expect(DocumentSchema.safeParse(doc).success).toBe(true);
+    const { boxes } = render(CLASSIC, doc);
+    const title = boxes.find((b) => b.id === `lines.${doc.lines[0]!.id}.title`)!;
+    const content = 595.28 - CLASSIC.margins.left - CLASSIC.margins.right;
+    expect(title.w).toBeGreaterThanOrEqual(content / 3 - 1);
+    // Without custom columns the fixed ones fit as they are.
+    const plain = render(CLASSIC, ls001({ lineCount: 3 })).boxes.find((b) => b.id === `lines.${doc.lines[0]!.id}.title`)!;
+    expect(plain.w).toBeGreaterThan(title.w);
+  });
+
+  it("prints the unit column when the design asks for it, as an editable field", () => {
+    const doc = ls001({ lineCount: 3 });
+    const d = styled({ columns: ["item", "qty", "unit", "unitPrice", "tax", "custom:*", "amount"] });
+    const ids = render(d, doc, "edit").boxes.map((b) => b.id);
+    expect(ids).toContain(`lines.${doc.lines[0]!.id}.unit`);
+    expect(render(CLASSIC, doc, "edit").boxes.map((b) => b.id)).not.toContain(`lines.${doc.lines[0]!.id}.unit`);
+  });
+
+  for (const [name, d] of [
+    ["an accent header and banded rows", styled({ header: "accent", rows: "banded" }, { due: "accent" })],
+    ["a shaded header and a shaded amount due", styled({ header: "shaded" }, { due: "shaded", align: "left" })],
+  ] as const) {
+    it(`lays out ${name} on the same pages, the Page view as the PDF`, () => {
+      const doc = ls001();
+      const print = render(d, doc, "print");
+      const edit = render(d, doc, "edit");
+      expect(print.pages).toBe(2);
+      const at = new Map(edit.boxes.map((b) => [`${b.id}@${b.page},${b.y.toFixed(2)}`, b]));
+      for (const b of print.boxes) expect(at.has(`${b.id}@${b.page},${b.y.toFixed(2)}`), `${b.id} moved`).toBe(true);
+      writeFileSync(join(out, `ls-001-${name.replaceAll(" ", "-")}.pdf`), pdf(d, doc));
+    });
   }
 });

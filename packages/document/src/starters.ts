@@ -1,4 +1,4 @@
-import { DESIGN_VERSION, type Block, type Design, type Theme } from "./design";
+import { DESIGN_VERSION, type Block, type Design, type Section, type Theme } from "./design";
 
 /**
  * The starter designs, as data. `classic` and `columns` reproduce v2's two
@@ -30,35 +30,52 @@ export const BASE_THEME: Theme = {
 
 const MARGINS = { top: 48, right: 48, bottom: 56, left: 48 };
 
-const ITEMS: Block = {
-  kind: "items",
-  columns: ["item", "qty", "unitPrice", "tax", "custom:*", "amount"],
-  style: "lines",
-  descriptions: true,
-};
+/** A section with the starters' defaults: one column, flowing, no line or shading. */
+function section(id: string, blocks: Block[], more: Partial<Omit<Section, "id">> = {}): Section {
+  return {
+    id,
+    space: 0,
+    push: false,
+    divider: "none",
+    shaded: false,
+    padding: 0,
+    keepTogether: false,
+    columns: [{ width: "1fr", blocks }],
+    gap: 16,
+    stack: 6,
+    align: "top",
+    ...more,
+  };
+}
+
+const ITEMS: Section = section("items", [
+  {
+    kind: "items",
+    columns: ["item", "qty", "unitPrice", "tax", "custom:*", "amount"],
+    rows: "lines",
+    header: "none",
+    descriptions: true,
+  },
+], { space: 44 });
 
 /**
  * totals/A, then footer/A: the thank-you line, payment details under a
  * hairline, footer text, the annexes under a hairline — kept on one page and
  * pushed to its foot.
  */
-const FOOTER: Block[] = [
-  { kind: "spacer", size: 28 },
-  { kind: "totals", align: "right", width: 220 },
-  { kind: "spacer", size: 28 },
-  { kind: "notes" },
-  { kind: "spacer", size: 44, push: true },
-  {
-    kind: "group",
-    gap: 16,
-    keepTogether: true,
-    blocks: [
+const FOOTER: Section[] = [
+  section("totals", [{ kind: "totals", align: "right", width: 220, due: "none" }], { space: 28 }),
+  section("notes", [{ kind: "notes" }], { space: 28 }),
+  section(
+    "footer",
+    [
       { kind: "thankYou", style: { size: "body" } },
       { kind: "payment", layout: "grid", columns: 3 },
       { kind: "footerText" },
       { kind: "annexes" },
     ],
-  },
+    { space: 44, push: true, keepTogether: true, stack: 16 },
+  ),
 ];
 
 export const CLASSIC: Design = {
@@ -68,67 +85,23 @@ export const CLASSIC: Design = {
   theme: BASE_THEME,
   margins: MARGINS,
   pageFooter: { pageNumbers: true },
-  blocks: [
+  sections: [
     // header/A: the title, and the meta table on the right.
     {
-      kind: "columns",
-      gap: 16,
+      ...section("header", []),
       columns: [
         { width: "1fr", blocks: [{ kind: "title" }] },
-        {
-          width: 190,
-          blocks: [
-            {
-              kind: "meta",
-              rows: ["number", "issueDate", "dueDate", "terms", "credits"],
-              layout: "table",
-              align: "right",
-            },
-          ],
-        },
+        { width: 190, blocks: [{ kind: "meta", rows: ["number", "issueDate", "dueDate", "terms", "credits"], layout: "table", align: "right" }] },
       ],
     },
-    { kind: "spacer", size: 44 },
     // parties/A: Bill to | From, under a hairline.
     {
-      kind: "group",
-      gap: 0,
-      ruleAbove: true,
-      padding: 16,
-      blocks: [
-        {
-          kind: "columns",
-          gap: 44,
-          columns: [
-            {
-              width: "1fr",
-              blocks: [
-                {
-                  kind: "party",
-                  party: "buyer",
-                  label: true,
-                  emphasis: "plain",
-                  style: { weight: 600 },
-                },
-              ],
-            },
-            {
-              width: "1fr",
-              blocks: [
-                {
-                  kind: "party",
-                  party: "seller",
-                  label: true,
-                  emphasis: "plain",
-                  style: { weight: 600 },
-                },
-              ],
-            },
-          ],
-        },
+      ...section("parties", [], { space: 44, divider: "rule", padding: 16, gap: 44 }),
+      columns: [
+        { width: "1fr", blocks: [{ kind: "party", party: "buyer", label: true, emphasis: "plain", style: { weight: 600 } }] },
+        { width: "1fr", blocks: [{ kind: "party", party: "seller", label: true, emphasis: "plain", style: { weight: 600 } }] },
       ],
     },
-    { kind: "spacer", size: 44 },
     ITEMS,
     ...FOOTER,
   ],
@@ -141,90 +114,30 @@ export const COLUMNS: Design = {
   theme: BASE_THEME,
   margins: MARGINS,
   pageFooter: { pageNumbers: true },
-  blocks: [
+  sections: [
     // header/B: the sender top left; the title and number stacked top right.
     {
-      kind: "columns",
-      gap: 44,
+      ...section("header", [], { gap: 44, stack: 8 }),
       columns: [
-        {
-          width: "1fr",
-          blocks: [
-            {
-              kind: "party",
-              party: "seller",
-              label: false,
-              emphasis: "name",
-              style: { size: "heading", weight: 700 },
-            },
-          ],
-        },
+        { width: "1fr", blocks: [{ kind: "party", party: "seller", label: false, emphasis: "name", style: { size: "heading", weight: 700 } }] },
         {
           width: 200,
           blocks: [
             { kind: "title", style: { weight: 700 }, align: "right" },
-            { kind: "spacer", size: 2 },
-            {
-              kind: "meta",
-              rows: ["number", "credits"],
-              layout: "values",
-              align: "right",
-              style: { size: "heading", weight: 600 },
-            },
+            { kind: "meta", rows: ["number", "credits"], layout: "values", align: "right", style: { size: "heading", weight: 600 } },
           ],
         },
       ],
     },
-    { kind: "spacer", size: 44 },
     // parties/B: details | From | Bill to, under a hairline.
     {
-      kind: "group",
-      gap: 0,
-      ruleAbove: true,
-      padding: 16,
-      blocks: [
-        {
-          kind: "columns",
-          gap: 28,
-          columns: [
-            {
-              width: "1fr",
-              blocks: [
-                {
-                  kind: "meta",
-                  rows: ["issueDate", "dueDate", "terms"],
-                  layout: "stacked",
-                  align: "left",
-                },
-              ],
-            },
-            {
-              width: "1fr",
-              blocks: [
-                {
-                  kind: "party",
-                  party: "seller",
-                  label: true,
-                  emphasis: "name",
-                },
-              ],
-            },
-            {
-              width: "1fr",
-              blocks: [
-                {
-                  kind: "party",
-                  party: "buyer",
-                  label: true,
-                  emphasis: "name",
-                },
-              ],
-            },
-          ],
-        },
+      ...section("parties", [], { space: 44, divider: "rule", padding: 16, gap: 28 }),
+      columns: [
+        { width: "1fr", blocks: [{ kind: "meta", rows: ["issueDate", "dueDate", "terms"], layout: "stacked", align: "left" }] },
+        { width: "1fr", blocks: [{ kind: "party", party: "seller", label: true, emphasis: "name" }] },
+        { width: "1fr", blocks: [{ kind: "party", party: "buyer", label: true, emphasis: "name" }] },
       ],
     },
-    { kind: "spacer", size: 44 },
     ITEMS,
     ...FOOTER,
   ],

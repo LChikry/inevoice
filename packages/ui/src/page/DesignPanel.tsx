@@ -1,9 +1,11 @@
 import type { Document } from "@inevoice/core";
 import {
   ACCENT_SWATCHES,
+  accentUse,
   backgroundsOf,
   contrastNeeded,
   DENSITY,
+  designContrast,
   fixContrast,
   FONT_PAIRINGS,
   isStarterId,
@@ -11,7 +13,6 @@ import {
   NEUTRAL_TONES,
   pairingOf,
   STARTER_DESIGNS,
-  themeContrast,
   toneOf,
   type ColorRole,
   type ContrastProblem,
@@ -22,6 +23,10 @@ import { BUNDLED_FONTS } from "@inevoice/render";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCommand, useQuery } from "../engine";
 import { MARGIN_MM, mmToPt, ptToMm } from "./designUnits";
+import { LayoutEditor, TableOptions } from "./LayoutPanel";
+
+/** The page's width, pt, by paper size. */
+const PAPER_WIDTH = { a4: 595.28, letter: 612 } as const;
 
 /**
  * The theme editor (DS1): the design a document is shown in — its fonts,
@@ -43,7 +48,8 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
   const theme = design.theme;
   const set = (path: PathStep[], value: unknown) =>
     void run({ type: "editDesign", documentId: doc.id, edit: { op: "set", path: path as never, value: value as never } });
-  const problems = themeContrast(theme);
+  const use = accentUse(design);
+  const problems = designContrast(design);
   usePreviewFonts();
 
   return (
@@ -139,7 +145,7 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
             />
           </label>
         </div>
-        <p className="field-hint">Accent: the title, and the amount due with its rule.</p>
+        <p className="field-hint">Accent: the title and the amount due — and the table's header or the amount's band, where the layout fills them with it.</p>
         <div className="tones" role="radiogroup" aria-label="Neutrals: text, labels, lines and shading">
           {NEUTRAL_TONES.map((t) => (
             <label key={t.id} className={`tone${toneOf(theme)?.id === t.id ? " is-on" : ""}`}>
@@ -170,9 +176,25 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
         {problems.length > 0 ? (
           <ContrastWarnings
             problems={problems}
-            onFix={(role) => set(["theme", "color", role], fixContrast(theme.color[role], backgroundsOf(theme, role), contrastNeeded(theme, role)))}
+            onFix={(role) => set(["theme", "color", role], fixContrast(theme.color[role], backgroundsOf(theme, role, use), contrastNeeded(theme, role, use)))}
           />
         ) : null}
+      </fieldset>
+
+      <fieldset className="side-section design-group" disabled={!editable}>
+        <legend>Lines and totals</legend>
+        <TableOptions design={design} set={set} name={`table-${doc.id}`} />
+      </fieldset>
+
+      <fieldset className="side-section design-group" disabled={!editable}>
+        <legend>Layout</legend>
+        <p className="field-hint">The page, top to bottom: open a section to change its columns and blocks.</p>
+        <LayoutEditor
+          design={design}
+          set={set}
+          contentWidth={PAPER_WIDTH[doc.paperSize] - design.margins.left - design.margins.right}
+          newId={() => `s-${crypto.randomUUID().slice(0, 8)}`}
+        />
       </fieldset>
 
       <fieldset className="side-section design-group" disabled={!editable}>

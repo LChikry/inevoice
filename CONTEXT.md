@@ -340,11 +340,33 @@ Its amounts are positive: what is credited (PLAN decision 21).
 corrects (`creditFor`: its id, number and issue date).
 
 **Design** — how an invoice looks: a **theme** (fonts, colours, sizes,
-density) and a tree of **blocks** (title, meta, party, items, totals,
-payment, notes, text, image, rule, spacer, group, columns) bound to the
-record. Replaces slots and variants. Starter designs ship as data
-(`classic`, `columns`). *In the code since P1* (`packages/document`); a
-design snapshot's `design` is one.
+density) and its **sections**, top to bottom, each a row of one to three
+columns of **blocks** (title, meta, party, items, totals, payment, notes,
+thank-you line, footer text, annexes, text, image) bound to the record.
+Replaces slots and variants. Starter designs ship as data (`classic`,
+`columns`). *In the code since P1* (`packages/document`); sections since
+DS2 (design version 2); a design snapshot's `design` is one.
+
+**Section** — a row of the page in a design: its columns (one to three, as
+shares of the width or in points) and their blocks, the room above it, a
+line above (hairline or accent), shading, and whether it keeps to one page
+or sits at the page's foot. Named in the editor by what it shows ("Bill to
+· From"). A section or a block can be **hidden**: kept, settings and place,
+but not printed — never the title, the number, a party, the lines or the
+totals (`REQUIRED_BLOCKS`).
+
+**Band** — a fill behind part of the page: **shaded** (the theme's fill
+colour) or **accent** (the accent, its text printed white). The lines
+table's header and the amount due can each be plain, shaded or accent; the
+table's rows can be **banded** (every other one shaded).
+
+**Layout editor** — the Design tab's *Lines and totals* and *Layout*
+groups: the table's header, rows and columns (the unit among them), the
+amount due's band; the sections, reordered, shown or hidden, split into
+columns (snapping to even fractions), and their blocks moved between
+columns and sections, aligned and styled within the theme's roles. Every
+drag has arrow buttons beside it; every change is one undo step. *In the
+code since DS2.*
 
 **Starter design** / **saved design** — a starter is code, the same in every
 library, never stored and never changed by a user. A saved design ("your

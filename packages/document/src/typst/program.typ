@@ -46,16 +46,34 @@
     }
   },
 )
-// Text boxes run from ascender to descender, as a CSS line box does: rows
-// get the height a reader expects, and an input laid over a field is the
-// height of the text under it.
+// Every family's text box is Inter's: ascender to descender, 1.21 em, as
+// a CSS line box is — rows get the height a reader expects, and an input
+// laid over a field is the height of the text under it. A family with a
+// taller box (Source Sans 3's is 1.42 em) is centred in Inter's, as CSS
+// centres a font in its line-height; otherwise a font pairing would make
+// every line taller and could add a page. Ascender and descender (hhea,
+// em) of each bundled family: a family added to FONT_FAMILIES is added here
+// (render.test.ts sets LS-001 in every pairing on Inter's page count).
+#let frame-metrics = (
+  "Inter": (0.96875, 0.2412109375),
+  "Noto Sans": (1.069, 0.293),
+  "IBM Plex Sans": (1.025, 0.275),
+  "Source Serif 4": (1.036, 0.335),
+  "Source Sans 3": (1.024, 0.4),
+  "Playfair Display": (1.082, 0.251),
+)
+#let frame-of(family) = {
+  let (asc, desc) = frame-metrics.at(family, default: frame-metrics.at("Inter"))
+  let (inter-asc, inter-desc) = frame-metrics.at("Inter")
+  let excess = (asc + desc - inter-asc - inter-desc) / 2
+  (top-edge: (asc - excess) * 1em, bottom-edge: -(desc - excess) * 1em)
+}
 #set text(
   font: fonts("body"),
   size: size-of("body"),
   fill: color-of("ink"),
   lang: data.lang,
-  top-edge: "ascender",
-  bottom-edge: "descender",
+  ..frame-of(th.font.body),
 )
 // Leading is the gap between one line's descender and the next's ascender:
 // 0.15em makes Inter's lines 1.36em apart, which the Page view's inputs use
@@ -85,6 +103,7 @@
     fill: s.fill,
     font: s.font,
     tracking: if s.caps { 0.8pt } else { 0pt },
+    ..frame-of(s.font.at(0)),
     content,
   )
 }
@@ -195,8 +214,9 @@
   )
 }
 
+// A column's width, pt; the item column takes what is left.
 #let column-width(key) = {
-  if key == "item" { 1fr } else if key == "qty" { 56pt } else if key == "unit" { 56pt } else if key == "unitPrice" { 86pt } else if key == "tax" { 56pt } else if key == "amount" { 91pt } else { 76pt }
+  if key == "qty" { 56 } else if key == "unit" { 56 } else if key == "unitPrice" { 86 } else if key == "tax" { 56 } else if key == "amount" { 91 } else { 76 }
 }
 
 // One line's cells. Takes only what it shows, so an unchanged line is laid
@@ -237,49 +257,89 @@
   // `custom:*` stands for every custom column the document prints, in order.
   let keys = b.columns.map(k => if k == "custom:*" { data.customColumns } else { (k,) }).flatten()
   let keys = keys.filter(k => k in colinfo and (k != "tax" or show-tax))
-  let style = b.style
-  let header-fill = if style == "boxed" { color-of("fill") } else { none }
+  let banded = b.rows == "banded"
+  let header-fill = if b.header == "shaded" { color-of("fill") } else if b.header == "accent" { color-of("accent") } else { none }
+  // Filled rows and headers are inset at the table's edges, so text never touches the fill's edge.
+  let edged = banded or header-fill != none
   let aligns = keys.map(k => if colinfo.at(k).align == "right" { right } else { left })
-  table(
-    columns: keys.map(column-width),
-    // Gaps are left padding, not column-gutter: a gutter would break the rules.
-    inset: (x, y) => (
-      left: if x == 0 and style == "lines" { 0pt } else if x == 0 { 6pt } else { 16pt },
-      right: if x == keys.len() - 1 and style != "lines" { 6pt } else { 0pt },
-      y: 7pt,
-    ),
-    fill: (x, y) => if y == 0 { header-fill } else if style == "zebra" and calc.even(y) { color-of("fill") } else { none },
-    stroke: (x, y) => if style == "zebra" { none } else { (bottom: hair, top: if y == 0 { hair }) },
-    align: (x, y) => aligns.at(x),
-    table.header(..keys.map(k => micro(colinfo.at(k).label))),
-    ..lines.map(line => item-cells(line, keys, b.descriptions, colinfo)).flatten(),
-  )
+  // On the accent the labels print white: contrast.ts holds such an accent to 4.5:1 against white.
+  let header-style = if b.header == "accent" { micro-style + (fill: white) } else { micro-style }
+  let fill-at(x, y) = if y == 0 { header-fill } else if banded and calc.even(y) { color-of("fill") } else { none }
+  layout(avail => {
+    // The item column keeps at least a third of the table: past that, the
+    // other columns narrow together, however many custom columns are added.
+    let fixed = keys.filter(k => k != "item").map(column-width).sum(default: 0)
+    let room = avail.width.pt() * 2 / 3
+    let scale = if fixed > room { room / fixed } else { 1 }
+    table(
+      columns: keys.map(k => if k == "item" { 1fr } else { column-width(k) * scale * 1pt }),
+      // Gaps are left padding, not column-gutter: a gutter would break the rules.
+      inset: (x, y) => (
+        left: if x == 0 and not edged { 0pt } else if x == 0 { 6pt } else { 16pt * calc.min(1, scale * 1.25) },
+        right: if x == keys.len() - 1 and edged { 6pt } else { 0pt },
+        y: 7pt,
+      ),
+      fill: fill-at,
+      stroke: (x, y) => {
+        // A filled cell is stroked in its own colour, or a viewer rounding
+        // the cells' edges apart shows a hairline seam between them.
+        let f = fill-at(x, y)
+        let own = if f != none { 0.5pt + f } else { none }
+        if banded { own } else if y == 0 and f != none { (left: own, right: own, top: own, bottom: hair) } else {
+          (bottom: hair, top: if y == 0 { hair })
+        }
+      },
+      align: (x, y) => aligns.at(x),
+      table.header(..keys.map(k => styled(header-style, colinfo.at(k).label))),
+      ..lines.map(line => item-cells(line, keys, b.descriptions, colinfo)).flatten(),
+    )
+  })
   items-end
 }
 
-// Rows of label and amount; the amount to pay set large under a rule, what
-// was paid muted.
+// Rows of label and amount; the amount to pay set large — under an
+// accent rule, or on a shaded or accent band — and what was paid, muted.
 #let totals-block(b) = {
+  // With a band, every row is inset as the band's text is, so the figures
+  // stay in one column; the gutter narrows to keep the box's width.
+  let banded = b.due != "none"
+  let gutter = if banded { 16pt } else { 28pt }
+  let edge = if banded { 6pt } else { 0pt }
   let cells = ()
   for r in data.totals {
     let strong = r.at("strong", default: false)
     let muted = r.at("muted", default: false)
-    let fill = if muted { color-of("muted") } else if strong { color-of("accent") } else { color-of("ink") }
+    let band = strong and b.due != "none"
+    let fill = if muted { color-of("muted") } else if strong and b.due == "accent" { white } else if strong { color-of("accent") } else { color-of("ink") }
     let size = if strong { size-of("total") } else { size-of("body") }
     let weight = if strong { 700 } else { 400 }
     let label = text(size: size, weight: weight, fill: fill, r.label)
     let amount = text(size: size, weight: weight, fill: fill, r.amount)
-    if strong {
+    if strong and not band {
       // The accent's: it marks the amount due with the figure (a starter's accent is its ink).
       cells.push(grid.hline(stroke: 1pt + color-of("accent")))
     }
     let pad = if strong { 6pt } else { 3pt }
-    cells.push(grid.cell(inset: (y: pad), label))
-    cells.push(grid.cell(inset: (y: pad), amount))
+    if band {
+      // One cell across the row, so the band is one shape with the theme's
+      // corners — exactly as tall as the row under a rule, so a band never
+      // moves a page break.
+      let shade = if b.due == "accent" { color-of("accent") } else { color-of("fill") }
+      cells.push(grid.cell(colspan: 2, inset: 0pt, block(
+        width: 100%,
+        fill: shade,
+        radius: th.radius * 1pt,
+        inset: (x: edge, y: pad),
+        grid(columns: (1fr, auto), column-gutter: gutter, align: (left + bottom, right + bottom), label, amount),
+      )))
+    } else {
+      cells.push(grid.cell(inset: (left: edge, y: pad), label))
+      cells.push(grid.cell(inset: (right: edge, y: pad), amount))
+    }
   }
   let body = box(
     width: b.width * 1pt,
-    grid(columns: (1fr, auto), column-gutter: 28pt, align: (left + bottom, right + bottom), ..cells),
+    grid(columns: (1fr, auto), column-gutter: gutter, align: (left + bottom, right + bottom), ..cells),
   )
   block(width: 100%, breakable: false, align(if b.align == "left" { left } else { right }, body))
 }
@@ -309,12 +369,9 @@
   ))
 }
 
-// Blocks one after another, `gap` apart. A spacer collapses at a page break
-// (weak), so a page never starts with a gap.
+// Blocks one after another, `gap` apart.
 #let join-blocks(rendered, gap) = rendered.filter(c => c != none).join(v(gap, weak: true))
 
-// Self-recursive (groups and columns hold blocks): Typst lets a function
-// call itself by name, but not a function defined after it.
 #let render-block(b) = {
   let k = b.kind
   if k == "title" {
@@ -355,35 +412,37 @@
     if data.logo != none {
       align(align-of(b.at("align", default: "left")), image(data.logo, width: b.width * 1pt))
     }
-  } else if k == "rule" {
-    line(length: 100%, stroke: b.weight * 1pt + color-of(b.color))
-  } else if k == "spacer" {
-    if b.at("push", default: false) {
-      v(space(b.size), weak: true)
-      v(1fr)
-    } else {
-      v(space(b.size), weak: true)
-    }
-  } else if k == "group" {
-    let inner = join-blocks(b.blocks.map(render-block), space(b.gap))
-    let pad = b.at("padding", default: 0) * 1pt
-    block(
-      width: 100%,
-      breakable: not b.at("keepTogether", default: false),
-      fill: if b.at("fill", default: false) { color-of("fill") } else { none },
-      radius: th.radius * 1pt,
-      inset: if b.at("fill", default: false) { pad } else { (top: pad) },
-      stroke: if b.at("ruleAbove", default: false) { (top: hair) } else { none },
-      inner,
-    )
-  } else if k == "columns" {
-    grid(
-      columns: b.columns.map(c => if type(c.width) == str { float(c.width.slice(0, -2)) * 1fr } else { c.width * 1pt }),
-      column-gutter: space(b.gap),
-      align: if b.at("align", default: "top") == "bottom" { bottom } else { top },
-      ..b.columns.map(c => join-blocks(c.blocks.map(render-block), space(6))),
-    )
   }
 }
 
-#join-blocks(design.blocks.map(render-block), 0pt)
+#let shown(xs) = xs.filter(x => not x.at("hidden", default: false))
+
+// A section: room above (weak, so a page never starts with it), then its
+// columns side by side — under a divider, on the shading, kept on one page,
+// as the design says.
+#let render-section(s) = {
+  let width(w) = if type(w) == str { float(w.slice(0, -2)) * 1fr } else { w * 1pt }
+  let column(c) = join-blocks(shown(c.blocks).map(render-block), space(s.stack))
+  let body = if s.columns.len() == 1 { column(s.columns.at(0)) } else {
+    grid(
+      columns: s.columns.map(c => width(c.width)),
+      column-gutter: space(s.gap),
+      align: if s.align == "bottom" { bottom } else { top },
+      ..s.columns.map(column),
+    )
+  }
+  let pad = s.padding * 1pt
+  v(space(s.space), weak: true)
+  if s.push { v(1fr) }
+  block(
+    width: 100%,
+    breakable: not s.keepTogether,
+    fill: if s.shaded { color-of("fill") } else { none },
+    radius: if s.shaded { th.radius * 1pt } else { 0pt },
+    inset: if s.shaded { pad } else { (top: if s.divider != "none" { pad } else { 0pt }) },
+    stroke: if s.divider == "rule" { (top: hair) } else if s.divider == "accent" { (top: 1pt + color-of("accent")) } else { none },
+    body,
+  )
+}
+
+#for s in shown(design.sections) { render-section(s) }

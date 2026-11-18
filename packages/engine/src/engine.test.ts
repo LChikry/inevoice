@@ -1,7 +1,8 @@
 import { MAX_DRIFT_MS, type Business, type Document } from "@inevoice/core";
 import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
-import type { Command, CommandResult } from "./commands";
+import { moveSection } from "@inevoice/document";
+import type { Command, CommandResult, PathStep } from "./commands";
 import { Engine, type IssueRenderer } from "./engine";
 import type { Designs, Directory, DocumentView, History, IssuePreview, Register } from "./queries";
 
@@ -836,7 +837,7 @@ describe("designs (DS1, PLAN decision 27)", () => {
     expect(designs(h).map((d) => d.name).sort()).toEqual(["Classic (edited 2)", "Classic (edited)"]);
   });
 
-  it("edits only a design's name, theme, margins and page footer; refuses what the schema refuses, writing nothing", async () => {
+  it("edits only a design's name, theme, margins, page footer and sections; refuses what the schema refuses, writing nothing", async () => {
     const h = await harness();
     const { draft } = await setUp(h);
     for (const path of [["id"], ["version"], ["blocks"], ["createdAt"], ["deletedAt"]]) {
@@ -847,6 +848,12 @@ describe("designs (DS1, PLAN decision 27)", () => {
       error: { code: "refused" },
     });
     expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["margins", "top"], value: 2 } })).toMatchObject({ ok: false });
+    // DS2: a layout that leaves off what an invoice must print, or names two sections alike.
+    const items = { op: "set" as const, path: ["sections", { id: "items" }, "hidden"], value: true };
+    expect(await h.run({ type: "editDesign", documentId: draft, edit: items })).toMatchObject({ ok: false, error: { code: "refused" } });
+    expect(
+      await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: ["sections", { id: "notes" }, "id"], value: "items" } }),
+    ).toMatchObject({ ok: false });
     expect(h.doc(draft).designId).toBe("classic");
     expect(await h.storage.listDesigns({ includeDeleted: true })).toEqual([]);
   });
@@ -870,6 +877,41 @@ describe("designs (DS1, PLAN decision 27)", () => {
     expect(await h.run({ type: "editDesign", documentId: draft, edit: { op: "set", path: accent(), value: "#111111" } })).toMatchObject({
       ok: false,
     });
+  });
+
+  it("edits the layout (DS2): each move, toggle or choice its own undo step; a slider dragged one", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    const set = (path: PathStep[], value: unknown) =>
+      h.ok({ type: "editDesign", documentId: draft, edit: { op: "set", path, value: value as never } });
+    const sections = () => view(h, draft).design!.sections;
+    await set(["sections"], moveSection(sections(), "totals", 1));
+    h.clock.now += 100;
+    await set(["sections"], moveSection(sections(), "totals", 2)); // the same path, at once: still its own step
+    h.clock.now += 100;
+    await set(["sections", { id: "notes" }, "hidden"], true);
+    h.clock.now += 100;
+    for (const v of [10, 20, 30]) {
+      await set(["sections", { id: "items" }, "space"], v);
+      h.clock.now += 100;
+    }
+    expect(sections().map((s) => [s.id, s.hidden ?? false, s.space])).toEqual([
+      ["header", false, 0],
+      ["parties", false, 44],
+      ["totals", false, 28],
+      ["items", false, 30],
+      ["notes", true, 28],
+      ["footer", false, 44],
+    ]);
+    await h.ok({ type: "undo" }); // the slider, at once
+    expect(sections().find((s) => s.id === "items")!.space).toBe(44);
+    await h.ok({ type: "undo" }); // the hide alone, though it came within the window
+    expect(sections().find((s) => s.id === "notes")!.hidden).toBeUndefined();
+    expect(sections()[2]!.id).toBe("totals");
+    await h.ok({ type: "undo" }); // the second move alone
+    expect(sections()[1]!.id).toBe("totals");
+    await h.ok({ type: "undo" }); // the first, with the copy it made
+    expect(h.doc(draft).designId).toBe("classic");
   });
 
   it("keeps saved designs across a restart, in backups, and in the .invoice package of a draft that uses one", async () => {

@@ -183,11 +183,15 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   /**
    * Change the design a draft is shown in (DS1, PLAN decision 27): `path`
-   * is within the design — its `name`, `theme`, `margins` or `pageFooter`.
-   * On a starter design, the first change makes a copy, points the draft at
-   * it and changes the copy, as one undo step; on a saved design, the
-   * change restyles every draft that uses it. A control's changes in quick
-   * succession (a slider dragged) join one undo step, as typing does.
+   * is within the design — its `name`, `theme`, `margins`, `pageFooter` or
+   * `sections` (DS2's layout: a section by `{ id }`, or all of them at once
+   * for a move). The design that results must parse: no section hides the
+   * title, the number, a party, the lines or the totals. On a starter
+   * design, the first change makes a copy, points the draft at it and
+   * changes the copy, as one undo step; on a saved design, the change
+   * restyles every draft that uses it. A number or a string set in quick
+   * succession on one path (a slider dragged, a colour picked) joins one
+   * undo step, as typing does; any other value is a step of its own.
    */
   z.strictObject({ type: z.literal("editDesign"), documentId: IdSchema, edit: SetSchema }),
   z.strictObject({ type: z.literal("duplicateDocument"), id: IdSchema, newId: IdSchema.optional() }),

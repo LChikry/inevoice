@@ -66,6 +66,7 @@ const functions: Record<string, (...args: never[]) => unknown> = {
   creditNoteDraft: v3.creditNoteDraft,
   seriesReport: v3.seriesReport,
   formatAmount: v3.formatAmount,
+  transferQrText: v3.transferQrText,
   formatMoney: v3.formatMoney,
   parseAmount: v3.parseAmount,
   formatDecimal: v3.formatDecimal,

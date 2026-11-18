@@ -30,6 +30,7 @@ export * from "./record/line";
 export * from "./record/payment";
 export * from "./record/totals";
 export * from "./assets/asset";
+export * from "./format/epc";
 export * from "./record/document";
 export * from "./issued/issued";
 export * from "./operations/hlc";

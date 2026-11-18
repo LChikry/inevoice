@@ -26,6 +26,7 @@ import {
   type Tables,
 } from "./port";
 import {
+  ASSET_NAMING_TABLES,
   hashAssetWrites,
   namesAsset,
   planChangeset,
@@ -90,7 +91,7 @@ export class MemoryStorage implements StoragePort {
       issuedWith: async (key) => this.store.unique.get(uniqueKeyString(key)),
       assetUsers: async (hash) => {
         const users: Array<{ table: Table; id: string }> = [];
-        for (const table of ["documents", "issuedRecords"] as const) {
+        for (const table of ASSET_NAMING_TABLES) {
           for (const [id, record] of this.table(table)) {
             if (namesAsset(table, record, hash)) users.push({ table, id });
           }

@@ -14,4 +14,4 @@ export {
 } from "./client";
 export { BUNDLED_FONT_URLS, BUNDLED_FONTS } from "./fonts";
 export { hanPreference, type OptionalFontId } from "./scripts";
-export type { FieldBox, PageSize, RenderTimings } from "./protocol";
+export type { FieldBox, ImageFile, PageSize, RenderTimings } from "./protocol";

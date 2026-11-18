@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AssetHashSchema, type AssetHash } from "../assets/asset";
 import { DesignIdSchema, type DesignId } from "../design/design";
 import { ClockStampSchema, type ClockStamp } from "../operations/hlc";
 import { CurrencyCodeSchema, type CurrencyCode } from "./currency";
@@ -28,6 +29,7 @@ import {
   type PaperSize,
 } from "./scalars";
 import { TermsSchema, type Terms } from "./terms";
+import { PAYMENT_LINK_MAX } from "./document";
 import { LineTaxSchema, type LineTax } from "./line";
 
 /** See `Business.issueRules`. */
@@ -55,6 +57,14 @@ export interface Business {
   taxIds: TaxId[];
   contact?: Contact;
   website?: string;
+  /**
+   * The business's logo and signature, by asset hash: every design prints
+   * them where it has a logo or a signature block, so a design — a starter
+   * too — shows the user's own. A document's page reads them live; issuing
+   * freezes them into the issued document's design (DS3).
+   */
+  logo?: AssetHash;
+  signature?: AssetHash;
   /**
    * Held as typed — an IBAN with spaces, a BIC in lower case — like a
    * document's payment account, which is copied from one of these. Issuing
@@ -103,6 +113,8 @@ export interface BusinessDefaults {
   thankYou?: string;
   /** The footer text new documents start with (legal mentions, a reminder). */
   footerText?: string;
+  /** The payment link new documents start with (a PayPal.me or Stripe link), printed as a QR. */
+  paymentLink?: string;
   /**
    * The VAT category and rate a new line starts with, when the document has
    * no line to copy them from. Absent: standard rate at 0 %, which issuing
@@ -198,6 +210,7 @@ const BusinessDefaultsSchema = z.strictObject({
   bankAccountId: IdSchema.exactOptional(),
   thankYou: z.string().exactOptional(),
   footerText: z.string().exactOptional(),
+  paymentLink: z.string().max(PAYMENT_LINK_MAX).exactOptional(),
   lineTax: LineTaxSchema.exactOptional(),
 });
 
@@ -210,6 +223,8 @@ export const BusinessSchema = z
     taxIds: TaxIdListSchema,
     contact: ContactSchema.exactOptional(),
     website: NonBlankSchema.exactOptional(),
+    logo: AssetHashSchema.exactOptional(),
+    signature: AssetHashSchema.exactOptional(),
     bankAccounts: z.array(DraftBankAccountSchema),
     defaults: BusinessDefaultsSchema,
     fiscalYearStart: MonthDaySchema,

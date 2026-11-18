@@ -1,4 +1,4 @@
-import { missingRequired, type Block, type Section, type Width } from "./design";
+import { missingRequired, type Block, type Design, type Section, type Width } from "./design";
 
 /**
  * The layout editor's operations (DS2), as pure functions over a design's
@@ -42,8 +42,44 @@ export function blockLabel(block: Block): string {
     case "text":
       return "Text";
     case "image":
-      return "Logo";
+      return block.source === "logo" ? "Logo" : block.source === "signature" ? "Signature" : "Picture";
+    case "qr":
+      return block.payload === "transfer" ? "Payment QR" : "Payment link QR";
   }
+}
+
+/**
+ * What a section offers to add (DS3), each a fresh block: the business's
+ * logo and signature, a picture (given its image's hash), and the two
+ * payment QRs. Only these are removed again (`canRemove`).
+ */
+export const ADDABLE_BLOCKS: ReadonlyArray<{ id: "logo" | "signature" | "picture" | "transfer" | "link"; label: string; block: (asset?: string) => Block }> = [
+  { id: "logo", label: "Logo", block: () => ({ kind: "image", source: "logo", width: 120 }) },
+  { id: "signature", label: "Signature", block: () => ({ kind: "image", source: "signature", width: 140 }) },
+  { id: "picture", label: "Picture", block: (asset) => ({ kind: "image", source: "picture", ...(asset ? { asset } : {}), width: 160 }) },
+  { id: "transfer", label: "Payment QR (bank transfer)", block: () => ({ kind: "qr", payload: "transfer", size: 96, caption: true }) },
+  { id: "link", label: "Payment link QR", block: () => ({ kind: "qr", payload: "link", size: 96, caption: true }) },
+];
+
+/** Whether the panel offers to remove `block`: what "Add" makes, never what an invoice must print. */
+export function canRemove(block: Block): boolean {
+  return block.kind === "image" || block.kind === "qr";
+}
+
+/** `sections` with `block` at the end of a column. */
+export function addBlock(sections: readonly Section[], to: { section: string; column: number }, block: Block): Section[] {
+  return sections.map((s) =>
+    s.id !== to.section ? s : { ...s, columns: s.columns.map((c, i) => (i !== to.column ? c : { ...c, blocks: [...c.blocks, block] })) },
+  );
+}
+
+/** `sections` without the block at `at`, when `canRemove` allows; else unchanged. */
+export function removeBlock(sections: readonly Section[], at: BlockAt): Section[] {
+  const block = blockAt(sections, at);
+  if (!block || !canRemove(block)) return [...sections];
+  return sections.map((s) =>
+    s.id !== at.section ? s : { ...s, columns: s.columns.map((c, i) => (i !== at.column ? c : { ...c, blocks: c.blocks.filter((_, j) => j !== at.index) })) },
+  );
 }
 
 /** A section's name: what it shows, in order — "Title · Number and dates". */
@@ -240,4 +276,28 @@ export function removeSection(sections: readonly Section[], id: string): Section
   const s = sections.find((x) => x.id === id);
   if (!s || s.columns.some((c) => c.blocks.length > 0) || sections.length === 1) return [...sections];
   return sections.filter((x) => x.id !== id);
+}
+
+/**
+ * `design` as issuing freezes it (DS3): its logo and signature blocks turned
+ * into pictures of the business's current images, so the issued document
+ * prints them for good whatever the business changes later. A block whose
+ * image the business has not set stays as it is: an issued page is given no
+ * business images, so it prints nothing there, as the PDF did.
+ */
+export function freezeImages<D extends Pick<Design, "sections">>(design: D, business: { logo?: string | undefined; signature?: string | undefined }): D {
+  return {
+    ...design,
+    sections: design.sections.map((s) => ({
+      ...s,
+      columns: s.columns.map((c) => ({
+        ...c,
+        blocks: c.blocks.map((b) => {
+          if (b.kind !== "image" || b.source === "picture") return b;
+          const asset = business[b.source];
+          return asset ? { ...b, source: "picture" as const, asset } : b;
+        }),
+      })),
+    })),
+  };
 }

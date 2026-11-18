@@ -8,7 +8,7 @@ import {
   type IssuedRecord,
   type Payment,
 } from "@inevoice/core";
-import { isStarterId, type DesignRecord } from "@inevoice/document";
+import { designAssets, isStarterId, type DesignRecord } from "@inevoice/document";
 import type { ArchiveContents, ArchiveRead } from "@inevoice/formats";
 import type { StoragePort, Write } from "@inevoice/storage";
 
@@ -62,9 +62,13 @@ async function contentsOf(
   }
   const hashes = new Set<AssetHash>();
   for (const d of r.documents) for (const a of d.annexes) hashes.add(a.assetHash);
+  // A business's logo and signature, a design's pictures (DS3).
+  for (const b of r.businesses) for (const h of [b.logo, b.signature]) if (h !== undefined) hashes.add(h);
+  for (const d of r.designs) for (const h of designAssets(d)) hashes.add(h);
   for (const rec of issuedRecords) {
     hashes.add(rec.pdf);
     for (const f of rec.fonts) hashes.add(f);
+    for (const h of designAssets(rec.design.design)) hashes.add(h);
   }
   const assets: ArchiveContents["assets"] = [];
   for (const hash of [...hashes].sort()) {

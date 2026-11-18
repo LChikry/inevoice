@@ -33,6 +33,17 @@ export interface PageSize {
   height: number;
 }
 
+/**
+ * An image the page prints (DS3), as the compiler reads it: at a path named
+ * by its hash (`imagePath`), so a path never comes to mean other bytes and
+ * the worker maps each one once.
+ */
+export const ImageFileSchema = z.strictObject({
+  path: z.string().regex(/^\/assets\/[0-9a-f]{64}\.(png|jpg|gif|webp|svg)$/),
+  bytes: z.instanceof(Uint8Array),
+});
+export type ImageFile = z.infer<typeof ImageFileSchema>;
+
 export const ToRenderSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("init"),
@@ -54,6 +65,8 @@ export const ToRenderSchema = z.discriminatedUnion("type", [
     data: z.string(),
     /** The page lost what it held: send a whole SVG, not a diff. */
     full: z.boolean(),
+    /** The images this worker has not been sent yet (it keeps those it has). */
+    images: z.array(ImageFileSchema),
   }),
   /** A document's PDF files to save (task P3). */
   z.strictObject({
@@ -61,7 +74,7 @@ export const ToRenderSchema = z.discriminatedUnion("type", [
     id: z.int(),
     /** A draft is laid out now (print mode); an issued document's stored PDF is used as it was sent. */
     source: z.discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("draft"), design: z.string(), data: z.string() }),
+      z.strictObject({ kind: z.literal("draft"), design: z.string(), data: z.string(), images: z.array(ImageFileSchema) }),
       z.strictObject({ kind: z.literal("issued"), sent: z.instanceof(Uint8Array) }),
     ]),
     annexes: z.array(z.strictObject({ title: z.string(), fileName: z.string().min(1), bytes: z.instanceof(Uint8Array) })),

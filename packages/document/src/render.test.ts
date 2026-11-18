@@ -1,6 +1,7 @@
 import { computeTotals, DocumentSchema, type Document } from "@inevoice/core";
 import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,12 @@ import { FIXTURE_IDS, ls001, LS001_PAYMENTS } from "./fixtures";
 import { MAIN, typstFiles } from "./generate";
 import { FONT_PAIRINGS } from "./options";
 import { CLASSIC, COLUMNS, STARTER_DESIGNS } from "./starters";
-import { recordView, type ViewMode } from "./view";
+import { ADDABLE_BLOCKS, addBlock } from "./layout";
+import { qrSvg } from "./qr";
+
+const draw = (text: string) => qrSvg(text).svg;
+import { imagePath } from "./imagePath";
+import { qrKinds, recordView, type ViewMode } from "./view";
 
 /**
  * The designs laid out by the native Typst compiler (the one desktop runs;
@@ -38,9 +44,28 @@ interface Box {
   empty: boolean;
 }
 
-function render(design: Design, document: Document, mode: ViewMode = "print") {
+interface Placed {
+  kind: "image" | "qr";
+  key: string;
+  drawn: "image" | "outline" | "qr" | "none";
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Image files mapped into the compiler, by path: what `ViewOptions.images` names. */
+const mapped = new Set<string>();
+function mapImage(path: string, bytes: Uint8Array): void {
+  if (mapped.has(path)) return;
+  compiler.mapShadow(`${ROOT}${path}`, Buffer.from(bytes));
+  mapped.add(path);
+}
+
+function render(design: Design, document: Document, mode: ViewMode = "print", images: Record<string, string> = {}) {
   const totals = computeTotals(document, LS001_PAYMENTS);
-  const { data, fields } = recordView(document, totals, { mode });
+  const { data, fields } = recordView(document, totals, { mode, images, qr: { kinds: qrKinds(design), draw } });
   for (const [path, text] of Object.entries(typstFiles(design, data))) {
     compiler.mapShadow(`${ROOT}${path}`, Buffer.from(text));
   }
@@ -51,11 +76,12 @@ function render(design: Design, document: Document, mode: ViewMode = "print") {
   }
   const doc = res.result!;
   const boxes = compiler.query(doc, { selector: "<field>", field: "value" }) as Box[];
-  return { doc, boxes, pages: doc.numOfPages, data, fields };
+  const placed = compiler.query(doc, { selector: "<placed>", field: "value" }) as Placed[];
+  return { doc, boxes, placed, pages: doc.numOfPages, data, fields };
 }
 
-function pdf(design: Design, document: Document): Buffer {
-  render(design, document);
+function pdf(design: Design, document: Document, images: Record<string, string> = {}): Buffer {
+  render(design, document, "print", images);
   return compiler.pdf({ mainFilePath: `${ROOT}${MAIN}` });
 }
 
@@ -331,4 +357,135 @@ describe("layout (DS2)", () => {
       writeFileSync(join(out, `ls-001-${name.replaceAll(" ", "-")}.pdf`), pdf(d, doc));
     });
   }
+});
+
+/** A real PNG, `w`×`h`, in one colour: what a logo file is to the compiler. */
+function png(w: number, h: number, rgb: [number, number, number] = [32, 64, 160]): Uint8Array {
+  const chunk = (type: string, body: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(body.length);
+    const typed = Buffer.concat([Buffer.from(type, "latin1"), body]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(typed));
+    return Buffer.concat([len, typed, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => rgb).flat())]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return new Uint8Array(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+}
+
+describe("images and payment QRs (DS3)", () => {
+  const logo = png(400, 120);
+  const sig = png(300, 90, [0, 0, 0]);
+  const LOGO = imagePath("1".repeat(64), "image/png")!;
+  const SIG = imagePath("2".repeat(64), "image/png")!;
+  mapImage(LOGO, logo);
+  mapImage(SIG, sig);
+  const block = (id: string) => ADDABLE_BLOCKS.find((a) => a.id === id)!.block();
+  /** CLASSIC with a logo above the title and a signature and both QRs at the foot of the footer. */
+  const withAll = (): Design => {
+    let s = addBlock(CLASSIC.sections, { section: "header", column: 0 }, block("logo"));
+    s = s.map((x) => (x.id === "header" ? { ...x, columns: [{ ...x.columns[0]!, blocks: [x.columns[0]!.blocks[1]!, x.columns[0]!.blocks[0]!] }, x.columns[1]!] } : x));
+    s = addBlock(s, { section: "footer", column: 0 }, block("signature"));
+    s = addBlock(s, { section: "footer", column: 0 }, block("transfer"));
+    s = addBlock(s, { section: "footer", column: 0 }, block("link"));
+    return { ...CLASSIC, sections: s };
+  };
+  /** LS-001 in euros, paid into a French account, with a payment link. */
+  const euro = (more: Partial<Record<keyof Document, unknown>> = {}): Document =>
+    ({
+      ...ls001({ lineCount: 3 }),
+      currency: "EUR",
+      paymentAccount: { id: "acc-fr", holder: "Kestrel Labs SARL", iban: "FR76 3000 6000 0112 3456 7890 189", bic: "AGRIFRPP" },
+      paymentLink: "https://pay.example/inv/LS-001",
+      ...more,
+    }) as unknown as Document;
+
+  it("prints the business's logo and signature where the design places them, within the column", () => {
+    const design = withAll();
+    expect(parseDesign(JSON.parse(JSON.stringify(design)))).toMatchObject({ ok: true });
+    const { placed, boxes } = render(design, euro(), "print", { logo: LOGO, signature: SIG });
+    const images = placed.filter((p) => p.kind === "image");
+    expect(images.map((p) => [p.key, p.drawn])).toEqual([["logo", "image"], ["signature", "image"]]);
+    const [l] = images;
+    // 120 pt wide, its height from the file's 400×120: 36 pt.
+    expect(l!.w).toBeCloseTo(120, 1);
+    expect(l!.h).toBeCloseTo(36, 1);
+    // Above the title, which moved down by the logo and the gap.
+    expect(l!.y).toBeLessThan(boxes.find((b) => b.id === "issueDate")!.y);
+    const bytes = pdf(design, euro(), { logo: LOGO, signature: SIG }).toString("latin1");
+    expect(bytes.match(/\/Subtype\s*\/Image/g)?.length).toBeGreaterThanOrEqual(2);
+    writeFileSync(join(out, "ls-001-images-and-qr.pdf"), pdf(design, euro(), { logo: LOGO, signature: SIG }));
+  });
+
+  it("outlines the place of an image there is none of while editing, and keeps that room, undrawn, in print", () => {
+    const design = withAll();
+    const edit = render(design, euro(), "edit");
+    const print = render(design, euro(), "print");
+    const images = (r: typeof edit) => r.placed.filter((p) => p.kind === "image");
+    expect(images(edit).map((p) => [p.key, p.drawn])).toEqual([["logo", "outline"], ["signature", "outline"]]);
+    expect(images(print).map((p) => [p.key, p.drawn])).toEqual([["logo", "room"], ["signature", "room"]]);
+    // The same room, at the same place: the Page view is the PDF.
+    expect(images(print).map((p) => [p.page, p.y.toFixed(2), p.h.toFixed(2)])).toEqual(images(edit).map((p) => [p.page, p.y.toFixed(2), p.h.toFixed(2)]));
+    const at = new Map(edit.boxes.map((b) => [`${b.id}@${b.page},${b.y.toFixed(2)}`, b]));
+    for (const b of print.boxes) expect(at.has(`${b.id}@${b.page},${b.y.toFixed(2)}`), `${b.id} moved`).toBe(true);
+  });
+
+  it("draws the EPC transfer QR of the amount due, and the link QR with its link beneath", () => {
+    const design = withAll();
+    const doc = euro();
+    const { data, placed, boxes } = render(design, doc, "edit", { logo: LOGO });
+    const due = computeTotals(doc, LS001_PAYMENTS).balanceDue;
+    const amount = `EUR${Math.floor(due / 100)}.${String(due % 100).padStart(2, "0")}`;
+    // A draft has no number yet: the QR asks for the amount, without a reference.
+    const text = ["BCD", "002", "1", "SCT", "AGRIFRPP", "Kestrel Labs SARL", "FR7630006000011234567890189", amount].join("\n");
+    expect(data.qr.transfer).toEqual({ svg: qrSvg(text).svg });
+    expect(data.qr.link).toEqual({ svg: qrSvg("https://pay.example/inv/LS-001").svg });
+    expect(placed.filter((p) => p.kind === "qr").map((p) => [p.key, p.drawn])).toEqual([["transfer", "qr"], ["link", "qr"]]);
+    const qr = placed.find((p) => p.key === "transfer")!;
+    expect(qr.h).toBeGreaterThan(96); // the code and its caption
+    expect(boxes.find((b) => b.id === "paymentLink")).toBeDefined();
+  });
+
+  it("says, while editing, why there is no transfer QR — and draws nothing for it in print, keeping its room", () => {
+    for (const [doc, words] of [
+      [euro({ currency: "MAD" }), "euros"],
+      [euro({ paymentAccount: { id: "a", holder: "X", rib: "190810000000123456789012" } }), "IBAN"],
+    ] as const) {
+      const edit = render(withAll(), doc, "edit");
+      expect(edit.data.qr.transfer).toEqual({ missing: expect.stringContaining(words) });
+      const outline = edit.placed.find((p) => p.key === "transfer")!;
+      expect(outline.drawn).toBe("outline");
+      const room = render(withAll(), doc, "print").placed.find((p) => p.key === "transfer")!;
+      expect([room.drawn, room.y.toFixed(2), room.h.toFixed(2)]).toEqual(["room", outline.y.toFixed(2), outline.h.toFixed(2)]);
+    }
+    // An empty link: offered in the QR's place while editing, never in "Add to the page".
+    const empty = render(withAll(), euro({ paymentLink: undefined }), "edit");
+    expect(empty.boxes.find((b) => b.id === "paymentLink")?.empty).toBe(true);
+    expect(recordView(euro({ paymentLink: undefined }), computeTotals(euro(), []), { mode: "edit", qr: { kinds: qrKinds(withAll()), draw } }).closed.map((c) => c.id)).not.toContain("paymentLink");
+    const link = (mode: ViewMode) => render(withAll(), euro({ paymentLink: undefined }), mode).placed.find((p) => p.key === "link")!;
+    expect([link("print").drawn, link("print").h.toFixed(2)]).toEqual(["room", link("edit").h.toFixed(2)]);
+  });
+
+  it("lays the Page view out as the PDF with images and QRs, and paginates 0–40 lines without overflow", () => {
+    const design = withAll();
+    const images = { logo: LOGO, signature: SIG };
+    const print = render(design, euro(), "print", images);
+    const edit = render(design, euro(), "edit", images);
+    const at = new Map(edit.boxes.map((b) => [`${b.id}@${b.page},${b.y.toFixed(2)}`, b]));
+    for (const b of print.boxes) expect(at.has(`${b.id}@${b.page},${b.y.toFixed(2)}`), `${b.id} moved`).toBe(true);
+    let last = 0;
+    for (let n = 0; n <= 40; n += 5) {
+      const { pages, placed } = render(design, euro({ lines: ls001({ lineCount: n }).lines }), "print", images);
+      expect(pages).toBeGreaterThanOrEqual(last);
+      last = pages;
+      // Everything fits its page: nothing hangs past the bottom margin.
+      for (const p of placed) expect(p.y + p.h, `${p.key} at ${n} lines`).toBeLessThanOrEqual(841.89 - CLASSIC.margins.bottom + 0.5);
+    }
+  });
 });

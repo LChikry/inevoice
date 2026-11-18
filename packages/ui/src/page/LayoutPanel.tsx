@@ -1,10 +1,14 @@
 import {
+  ADDABLE_BLOCKS,
+  addBlock,
   addSection,
   blockLabel,
   canHide,
+  canRemove,
   missingRequired,
   moveBlock,
   moveSection,
+  removeBlock,
   removeSection,
   sectionLabel,
   snapSplit,
@@ -27,6 +31,7 @@ import {
 import type { PathStep } from "@inevoice/engine";
 import { useEffect, useId, useRef, useState, type DragEvent, type LiHTMLAttributes, type ReactNode, type RefObject } from "react";
 import { ptToMm } from "./designUnits";
+import { ImageChooser, useImagePicker } from "./images";
 
 /**
  * The layout editor (DS2): the page as sections — rows of one to three
@@ -39,6 +44,30 @@ import { ptToMm } from "./designUnits";
  */
 
 type SetFn = (path: PathStep[], value: unknown) => void;
+
+/**
+ * The business's images, for the logo and signature blocks (DS3): they are
+ * the business's, so choosing one sets it for every design. Absent when the
+ * document's business is not at hand.
+ */
+export interface BusinessImages {
+  logo: string | undefined;
+  signature: string | undefined;
+  set: (which: "logo" | "signature", hash: string | undefined) => void;
+}
+
+/** What a block's options need beyond the block: where it is, and how to change the rest. */
+interface BlockContext {
+  path: PathStep[];
+  set: SetFn;
+  sections: Section[];
+  setSections: (next: Section[], message: string) => void;
+  at: BlockAt;
+  name: string;
+  business: BusinessImages | undefined;
+  /** After a removal, focus goes to the section's "Add" menu. */
+  afterRemove: () => void;
+}
 
 /** Where a block sits as an edit path: its section by id, then by place. */
 const blockPath = (at: BlockAt): PathStep[] => ["sections", { id: at.section }, "columns", at.column, "blocks", at.index];
@@ -179,7 +208,19 @@ function useFocusAfter(focusAfter: FocusAfter, key: string, where: string, root:
   });
 }
 
-export function LayoutEditor({ design, set, contentWidth, newId }: { design: Design; set: SetFn; contentWidth: number; newId: () => string }) {
+export function LayoutEditor({
+  design,
+  set,
+  contentWidth,
+  newId,
+  business,
+}: {
+  design: Design;
+  set: SetFn;
+  contentWidth: number;
+  newId: () => string;
+  business?: BusinessImages | undefined;
+}) {
   const sections = design.sections;
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggleOpen = (id: string, on: boolean) =>
@@ -331,6 +372,8 @@ export function LayoutEditor({ design, set, contentWidth, newId }: { design: Des
                     moveBlockTo={moveBlockTo}
                     focusAfter={focusAfter}
                     say={say}
+                    business={business}
+                    keysOf={(next) => blockKeys({ ...design, sections: next })}
                   />
                 </div>
               ) : null}
@@ -386,6 +429,8 @@ function SectionEditor({
   moveBlockTo,
   focusAfter,
   say,
+  business,
+  keysOf,
 }: {
   section: Section;
   sections: Section[];
@@ -400,8 +445,24 @@ function SectionEditor({
   moveBlockTo: (from: BlockAt, to: BlockAt) => void;
   focusAfter: FocusAfter;
   say: (message: string) => void;
+  business: BusinessImages | undefined;
+  keysOf: (sections: Section[]) => Map<Block, string>;
 }) {
   const base: PathStep[] = ["sections", { id: s.id }];
+  const addMenu = useRef<HTMLSelectElement>(null);
+  const [adding, setAdding] = useState<string>(ADDABLE_BLOCKS[0]!.id);
+  /** A new block at the end of the first column, its row open and focused. A picture asks for its file first. */
+  const add = (id: string, asset?: string) => {
+    const kind = ADDABLE_BLOCKS.find((a) => a.id === id);
+    if (!kind) return;
+    if (id === "picture" && !asset) return picker.pick();
+    const block = kind.block(asset);
+    const next = addBlock(sections, { section: s.id, column: 0 }, block);
+    const at = { section: s.id, column: 0, index: s.columns[0]!.blocks.length };
+    focusAfter.current = { key: keysOf(next).get(block) ?? "", action: "open", where: JSON.stringify(at) };
+    setSections(next, `${blockLabel(block)} added at the end of this section: its settings are open`);
+  };
+  const picker = useImagePicker((hash) => add("picture", hash));
   const n = s.columns.length;
   const name = useId();
   const replace = (next: Section, message: string) => setSections(sections.map((x) => (x.id === s.id ? next : x)), message);
@@ -463,6 +524,8 @@ function SectionEditor({
                   sections={sections}
                   set={set}
                   setSections={setSections}
+                  business={business}
+                  afterRemove={() => requestAnimationFrame(() => addMenu.current?.focus())}
                   columns={n}
                   isOver={over === `b:${s.id}:${ci}:${bi}`}
                   onDragStart={() => (dragged.current = { type: "block", at })}
@@ -491,6 +554,29 @@ function SectionEditor({
           </div>
         ))}
       </div>
+
+      {/* A choice, then a button: a select that acted on change would add a block per arrow key (Windows, Linux). */}
+      <div className="ls-add-block">
+        <label className="field">
+          <span>Add to this section</span>
+          <select ref={addMenu} value={adding} onChange={(e) => setAdding(e.target.value)}>
+            {ADDABLE_BLOCKS.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.id === "picture" ? "Picture (choose a file)" : a.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="btn btn-small" disabled={picker.busy} onClick={() => add(adding)}>
+          {picker.busy ? "Adding…" : "Add"}
+        </button>
+      </div>
+      {picker.input}
+      {picker.problem ? (
+        <p className="side-problem" role="alert">
+          {picker.problem}
+        </p>
+      ) : null}
 
       <label className="field">
         <span>Space above: {ptToMm(s.space)} mm</span>
@@ -603,6 +689,8 @@ function BlockRow({
   sections,
   set,
   setSections,
+  business,
+  afterRemove,
   columns,
   isOver,
   onDragStart,
@@ -616,6 +704,8 @@ function BlockRow({
   sections: Section[];
   set: SetFn;
   setSections: (next: Section[], message: string) => void;
+  business: BusinessImages | undefined;
+  afterRemove: () => void;
   columns: number;
   isOver: boolean;
   onDragStart: () => void;
@@ -627,7 +717,8 @@ function BlockRow({
   focusAfter: FocusAfter;
   say: (message: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  // A block just added opens with its settings (and takes the focus, below).
+  const [open, setOpen] = useState(() => focusAfter.current?.key === rowKey && focusAfter.current.action === "open");
   const root = useRef<HTMLDivElement>(null);
   useFocusAfter(focusAfter, rowKey, JSON.stringify(at), root);
   const label = blockLabel(block);
@@ -636,7 +727,7 @@ function BlockRow({
   const hideable = hidden || canHide(sections, at);
   const can = (dir: "up" | "down" | "left" | "right") => stepBlock(sections, at, dir) !== undefined;
   const name = useId();
-  const options = blockOptions(block, path, set, sections, at, name);
+  const options = blockOptions(block, { path, set, sections, setSections, at, name, business, afterRemove });
   return (
     <div ref={root} className={`ls-block${hidden ? " is-hidden" : ""}${isOver ? " is-over" : ""}`} onDragOver={onDragOver} onDrop={onDrop}>
       <div className="ls-head">
@@ -697,8 +788,9 @@ function BlockRow({
 }
 
 /** A block's own settings, or null when it has none. */
-function blockOptions(block: Block, path: PathStep[], set: SetFn, sections: Section[], at: BlockAt, name: string): ReactNode {
-  const align = "align" in block || block.kind === "title" || block.kind === "text" || block.kind === "meta" ? (
+function blockOptions(block: Block, ctx: BlockContext): ReactNode {
+  const { path, set, sections, at, name } = ctx;
+  const align = "align" in block || block.kind === "title" || block.kind === "text" || block.kind === "meta" || block.kind === "image" || block.kind === "qr" ? (
     <Choice
       label="Alignment"
       name={`${name}-align`}
@@ -802,11 +894,86 @@ function blockOptions(block: Block, path: PathStep[], set: SetFn, sections: Sect
     case "thankYou":
       return style;
     case "text":
-    case "image":
       return align;
+    case "image":
+      return (
+        <>
+          {block.source === "picture" ? (
+            <ImageChooser hash={block.asset} what="picture" onChosen={(h) => set([...path, "asset"], h)} />
+          ) : ctx.business ? (
+            <>
+              <ImageChooser
+                hash={ctx.business[block.source]}
+                what={block.source}
+                onChosen={(h) => ctx.business?.set(block.source as "logo" | "signature", h)}
+                onRemove={() => ctx.business?.set(block.source as "logo" | "signature", undefined)}
+                removeLabel={`Remove your ${block.source}`}
+              />
+              <p className="field-hint">Your {block.source} is your business’s: every design that places one shows it.</p>
+            </>
+          ) : null}
+          <label className="field">
+            <span>Width: {ptToMm(block.width)} mm</span>
+            <input type="range" min={16} max={300} step={2} value={block.width} onChange={(e) => set([...path, "width"], Number(e.target.value))} />
+          </label>
+          {align}
+          <RemoveBlock block={block} ctx={ctx} />
+        </>
+      );
+    case "qr":
+      return (
+        <>
+          <Choice
+            label="Pays by"
+            name={`${name}-payload`}
+            value={block.payload}
+            options={[
+              { value: "transfer", name: "Bank transfer" },
+              { value: "link", name: "Payment link" },
+            ]}
+            onChange={(v) => set([...path, "payload"], v)}
+          />
+          <p className="field-hint">
+            {block.payload === "transfer"
+              ? "A SEPA transfer of the amount due, to the IBAN in the payment details: euros only. Banking apps fill the transfer in."
+              : "Type the link under the code, on the page — a PayPal.me or Stripe link. New invoices start with the one in Business settings."}
+          </p>
+          <label className="field">
+            <span>Size: {ptToMm(block.size)} mm</span>
+            <input type="range" min={56} max={200} step={4} value={block.size} onChange={(e) => set([...path, "size"], Number(e.target.value))} />
+          </label>
+          {block.payload === "transfer" ? (
+            <label className="check">
+              <input type="checkbox" checked={block.caption} onChange={(e) => set([...path, "caption"], e.target.checked)} />
+              “Scan to pay” beneath it
+            </label>
+          ) : null}
+          {align}
+          <RemoveBlock block={block} ctx={ctx} />
+        </>
+      );
     default:
       return null;
   }
+}
+
+/** "Remove" for a block that "Add" made: one undo step; focus goes to the section's "Add" menu. */
+function RemoveBlock({ block, ctx }: { block: Block; ctx: BlockContext }) {
+  if (!canRemove(block)) return null;
+  const label = blockLabel(block);
+  return (
+    <button
+      type="button"
+      className="btn btn-small btn-quiet ls-remove"
+      aria-label={`Remove this block: ${label}`}
+      onClick={() => {
+        ctx.setSections(removeBlock(ctx.sections, ctx.at), `${label} removed: Ctrl/Cmd+Z brings it back`);
+        ctx.afterRemove();
+      }}
+    >
+      Remove this block
+    </button>
+  );
 }
 
 const SIZES = [

@@ -1,5 +1,5 @@
 import type { Design, FieldMap, PageData } from "@inevoice/document";
-import { applySvg, pageOffsets, type FieldBox, type OptionalFontId, type PageSize } from "@inevoice/render";
+import { applySvg, pageOffsets, type FieldBox, type ImageFile, type OptionalFontId, type PageSize } from "@inevoice/render";
 import "@inevoice/render/base.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRenderClient } from "../render";
@@ -54,6 +54,8 @@ export interface PageCanvasProps {
   onWarnings?: (warnings: string[]) => void;
   /** The canvas's toolbar slot, for zoom controls. */
   toolbar?: (zoom: ZoomControls) => ReactNode;
+  /** The image files `data.images` names (DS3). */
+  images?: readonly ImageFile[];
 }
 
 export interface ZoomControls {
@@ -66,7 +68,7 @@ export interface ZoomControls {
   goToPage: (page: number) => void;
 }
 
-export function PageCanvas({ documentId, design, data, han, overlay, onWarnings, toolbar }: PageCanvasProps) {
+export function PageCanvas({ documentId, design, data, han, overlay, onWarnings, toolbar, images }: PageCanvasProps) {
   const client = useRenderClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -145,8 +147,9 @@ export function PageCanvas({ documentId, design, data, han, overlay, onWarnings,
   }, []);
 
   const request = useCallback(
-    (full = false) => client.render({ docKey: documentId, design, data, ...(han ? { han } : {}), ...(full ? { full: true } : {}) }),
-    [client, documentId, design, data, han],
+    (full = false) =>
+      client.render({ docKey: documentId, design, data, ...(han ? { han } : {}), ...(images ? { images } : {}), ...(full ? { full: true } : {}) }),
+    [client, documentId, design, data, han, images],
   );
 
   // Every change of the document or design is laid out again (latest only).

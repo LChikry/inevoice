@@ -30,7 +30,13 @@ export function createPdfRenderer(fetchBytes: (url: string) => Promise<Uint8Arra
   let host: { renderer: WasmRenderer; ids: string } | undefined;
 
   return {
-    async pdf(design: string, data: string, prefer?: OptionalFontId): Promise<{ pdf: Uint8Array; fonts: FontFile[] }> {
+    async pdf(
+      design: string,
+      data: string,
+      prefer?: OptionalFontId,
+      /** The images the design prints (DS3), at the paths the data names. */
+      images: ReadonlyArray<{ path: string; bytes: Uint8Array }> = [],
+    ): Promise<{ pdf: Uint8Array; fonts: FontFile[] }> {
       bundled ??= Promise.all(BUNDLED_FONTS.map(async ({ name, url }) => ({ name, bytes: await fetchBytes(url) })));
       const base = await bundled;
       const used = await fontsFor([...stringsIn(JSON.parse(data))], base, optional, async (id) => ({
@@ -47,7 +53,7 @@ export function createPdfRenderer(fetchBytes: (url: string) => Promise<Uint8Arra
         });
         host = { renderer, ids };
       }
-      return { pdf: await host.renderer.pdf(design, data), fonts: [...base, ...used] };
+      return { pdf: await host.renderer.pdf(design, data, images), fonts: [...base, ...used] };
     },
   };
 }

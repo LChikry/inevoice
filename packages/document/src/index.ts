@@ -9,6 +9,7 @@ export {
   SectionSchema,
   DesignRecordSchema,
   DesignSchema,
+  designAssets,
   FONT_FAMILIES,
   isStarterId,
   parseDesign,
@@ -44,8 +45,13 @@ export {
   type ContrastProblem,
 } from "./contrast";
 export {
+  ADDABLE_BLOCKS,
+  addBlock,
   addSection,
   blockAt,
+  canRemove,
+  freezeImages,
+  removeBlock,
   blockLabel,
   canHide,
   moveBlock,
@@ -76,8 +82,11 @@ export {
   type FontPairing,
   type NeutralColors,
 } from "./options";
+export { imagePath } from "./imagePath";
 export {
+  qrKinds,
   recordView,
+  type QrView,
   type Field,
   type FieldMap,
   type FieldTarget,

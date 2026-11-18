@@ -8,14 +8,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./design": "./src/design.ts",
+    "./qr": "./src/qr.ts",
     "./fonts/*": "./fonts/*"
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",
+    "uqr": "0.1.3",
     "zod": "4.4.3"
   },
   "devDependencies": {
     "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
-    "@types/node": "^26.1.2"
+    "@types/node": "^26.1.2",
+    "jsqr": "1.4.0"
   }
 }

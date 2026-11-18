@@ -1,7 +1,7 @@
 // The engine: the one owner of the data (PLAN task M4). Views talk to it
 // through `EngineClient`, over any `Transport`; it runs wherever it is
 // served (`serveEngine`, `serveAsLeader`).
-export { Engine, type EngineOptions, type ImportReport, type IssueAnnex, type IssueRenderer, type Notice } from "./engine";
+export { Engine, type EngineOptions, type ImportReport, type IssueAnnex, type IssueImage, type IssueRenderer, type Notice } from "./engine";
 export {
   CommandSchema,
   DocumentEditSchema,

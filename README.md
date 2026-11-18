@@ -228,6 +228,28 @@ the part they protect — when a task removes one, it removes it here too.
     before it on the same path; any other value — an object, an array, a
     boolean: a pairing, a tone, a layout move, a toggle — is its own undo
     step, so a quick second move is never undone with the first.
+55. **A logo and a signature are the business's; a picture is the
+    design's; issuing freezes them all into the issued design.** An image
+    block names `logo`, `signature` (the business's, by asset hash — so a
+    starter prints the user's) or a `picture` with its own asset hash. A
+    draft's page reads the business's images live; `freezeImages` turns
+    them into pictures at issue, so an issued page and its PDF never
+    change with the logo. Storage refuses a business, a design or an
+    issued record (its frozen design included) that names an asset it does
+    not hold, and deleting an asset any of them names (`namesAsset`).
+56. **An image reaches the compiler at a path named by its hash**
+    (`imagePath`: `/assets/<sha256>.<ext>`), so a path never comes to mean
+    other bytes: each render worker is sent each image once and keeps it
+    across compiler resets (`RenderClient` counts what each worker has).
+    Images are stored as printed: rasters over 2000 px scaled down, GIF and
+    WebP redrawn as PNG, SVG kept (`imageImport.ts`).
+57. **An image or QR that cannot print keeps its room in the PDF.** While
+    editing, its place is outlined with what goes there (or why a transfer
+    QR cannot be made); in print the same box is laid out undrawn — the
+    Page view is the PDF (invariant 44), page breaks included. The QR
+    encoder is given to `recordView` (`ViewOptions.qr.draw`), never
+    imported by it: it loads only where a design has a QR, off the first
+    screen.
 
 ### The render module (`packages/render`)
 

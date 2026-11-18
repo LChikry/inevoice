@@ -75,7 +75,7 @@ async function handle(msg: ToRender): Promise<void> {
     const pdf = await import("@inevoice/pdf");
     const files =
       msg.source.kind === "draft"
-        ? await pdf.draftFiles(await host.pdf(msg.source.design, msg.source.data), msg.language, msg.annexes, msg.mode, msg.baseName)
+        ? await pdf.draftFiles(await host.pdf(msg.source.design, msg.source.data, msg.source.images), msg.language, msg.annexes, msg.mode, msg.baseName)
         : await pdf.issuedFiles(
             msg.source.sent,
             (await Promise.all(msg.annexes.map((a) => pdf.pageCount(a.bytes)))).reduce((n, c) => n + c, 0),

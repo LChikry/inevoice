@@ -23,7 +23,7 @@ import { BUNDLED_FONTS } from "@inevoice/render";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCommand, useQuery } from "../engine";
 import { MARGIN_MM, mmToPt, ptToMm } from "./designUnits";
-import { LayoutEditor, TableOptions } from "./LayoutPanel";
+import { LayoutEditor, TableOptions, type BusinessImages } from "./LayoutPanel";
 
 /** The page's width, pt, by paper size. */
 const PAPER_WIDTH = { a4: 595.28, letter: 612 } as const;
@@ -48,6 +48,16 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
   const theme = design.theme;
   const set = (path: PathStep[], value: unknown) =>
     void run({ type: "editDesign", documentId: doc.id, edit: { op: "set", path: path as never, value: value as never } });
+  // The logo and the signature are the business's (DS3): set there, for every design.
+  const directory = useQuery({ type: "directory" });
+  const owner = directory?.businesses.find((b) => b.id === doc.businessId);
+  const business: BusinessImages | undefined = owner
+    ? {
+        logo: owner.logo,
+        signature: owner.signature,
+        set: (which, hash) => void run({ type: "editBusiness", id: owner.id, edit: { op: "set", path: [which], value: hash } }),
+      }
+    : undefined;
   const use = accentUse(design);
   const problems = designContrast(design);
   usePreviewFonts();
@@ -194,6 +204,7 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
           set={set}
           contentWidth={PAPER_WIDTH[doc.paperSize] - design.margins.left - design.margins.right}
           newId={() => `s-${crypto.randomUUID().slice(0, 8)}`}
+          business={business}
         />
       </fieldset>
 

@@ -3,7 +3,7 @@ import type { Design, PageData } from "@inevoice/document";
 import { patchRoot } from "@myriaddreamin/typst.ts/dist/esm/render/svg/patch.mjs";
 import { BUNDLED_FONT_URLS, OPTIONAL_FONTS } from "./fonts";
 import { fontsToLoad, type OptionalFontId } from "./scripts";
-import type { FieldBox, FromRender, PageSize, RenderTimings, ToRender } from "./protocol";
+import type { FieldBox, FromRender, ImageFile, PageSize, RenderTimings, ToRender } from "./protocol";
 
 /**
  * The page's side of the render worker.
@@ -56,7 +56,7 @@ export interface ExportFile {
 }
 
 export interface ExportRequest {
-  source: { kind: "draft"; design: Design; data: PageData } | { kind: "issued"; sent: Uint8Array<ArrayBuffer> };
+  source: { kind: "draft"; design: Design; data: PageData; images?: readonly ImageFile[] } | { kind: "issued"; sent: Uint8Array<ArrayBuffer> };
   annexes: Array<{ title: string; fileName: string; bytes: Uint8Array<ArrayBuffer> }>;
   language: "en" | "fr";
   mode: "merged" | "separate";
@@ -72,6 +72,8 @@ export interface RenderRequest {
   full?: boolean;
   /** Whose Han characters this document's most likely are (`hanPreference`), to pick the font loaded for them. */
   han?: OptionalFontId;
+  /** The images the page prints (`PageData.images`' files). Each worker is sent each one once. */
+  images?: readonly ImageFile[];
 }
 
 /** The part of `Worker` the client uses — a fake one in tests. */
@@ -128,6 +130,8 @@ export class RenderClient {
   private spare: { worker: WorkerLike; ready: Promise<Record<string, number>>; fonts: string } | undefined;
   /** The spares' warm-up renders: their results are shown to no one. */
   private readonly warmUps = new Set<number>();
+  /** The image paths each worker has been sent: it keeps them, so each goes once. */
+  private readonly imagesSent = new WeakMap<WorkerLike, Set<string>>();
 
   constructor(createWorker: () => WorkerLike, options: RenderClientOptions = {}) {
     this.createWorker = createWorker;
@@ -185,7 +189,13 @@ export class RenderClient {
     const id = ++this.pdfSeq;
     const source =
       request.source.kind === "draft"
-        ? { kind: "draft" as const, design: JSON.stringify(request.source.design), data: JSON.stringify(request.source.data) }
+        ? {
+            kind: "draft" as const,
+            design: JSON.stringify(request.source.design),
+            data: JSON.stringify(request.source.data),
+            // All of them: the worker keeps the ones it has.
+            images: [...(request.source.images ?? [])],
+          }
         : request.source;
     return new Promise((resolve, reject) => {
       this.pdfs.set(id, { resolve, reject });
@@ -295,6 +305,7 @@ export class RenderClient {
           design: JSON.stringify(last.design),
           data: JSON.stringify(last.data),
           full: true,
+          images: this.unsent(spare.worker, last.images),
         } satisfies ToRender);
       },
       () => {},
@@ -337,8 +348,8 @@ export class RenderClient {
     this.sentAt.set(seq, { editedAt: job.editedAt, docKey: job.request.docKey, han: job.request.han });
     this.last = { ...job.request, full: false };
     const { request } = job;
-    const message: ToRender = {
-      type: "render",
+    const message = {
+      type: "render" as const,
       seq,
       docKey: request.docKey,
       design: JSON.stringify(request.design),
@@ -346,9 +357,20 @@ export class RenderClient {
       full: request.full ?? false,
     };
     void this.workerReady.then(
-      () => this.post(message),
+      // The images go with the message to the worker it goes to.
+      () => this.post({ ...message, images: this.unsent(this.worker, request.images) }),
       () => this.settle(),
     );
+  }
+
+  /** Those of `images` not yet sent to `worker`, now counted as sent. */
+  private unsent(worker: WorkerLike, images: readonly ImageFile[] | undefined): ImageFile[] {
+    if (!images || images.length === 0) return [];
+    let sent = this.imagesSent.get(worker);
+    if (!sent) this.imagesSent.set(worker, (sent = new Set()));
+    const out = images.filter((i) => !sent.has(i.path));
+    for (const i of out) sent.add(i.path);
+    return out;
   }
 
   private rendered(m: Extract<FromRender, { type: "rendered" }>): void {

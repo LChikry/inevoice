@@ -1,7 +1,7 @@
 import { MAX_DRIFT_MS, type Business, type Document } from "@inevoice/core";
 import { MemoryStorage, type StoragePort } from "@inevoice/storage";
 import { describe, expect, it } from "vitest";
-import { moveSection } from "@inevoice/document";
+import { ADDABLE_BLOCKS, addBlock, CLASSIC, designAssets, imagePath, moveSection } from "@inevoice/document";
 import type { Command, CommandResult, PathStep } from "./commands";
 import { Engine, type IssueRenderer } from "./engine";
 import type { Designs, Directory, DocumentView, History, IssuePreview, Register } from "./queries";
@@ -14,9 +14,13 @@ const renderedAnnexes: Array<Array<{ title: string; fileName: string; text: stri
 /** The design each issue was rendered in, as the engine handed it over. */
 const renderedDesigns: Array<{ id: string; accent: string }> = [];
 
+/** The images each issue handed the renderer: path and text. */
+const renderedImages: Array<Array<{ path: string; text: string }>> = [];
+
 /** A fake PDF renderer: deterministic bytes per document number; the design it was given, frozen. */
 const renderer: IssueRenderer = {
-  async render(document, _totals, annexes, design) {
+  async render(document, _totals, annexes, design, images) {
+    renderedImages.push(images.map((i) => ({ path: i.path, text: new TextDecoder().decode(i.bytes) })));
     renderedAnnexes.push(annexes.map((a) => ({ title: a.title, fileName: a.fileName, text: new TextDecoder().decode(a.bytes) })));
     renderedDesigns.push({ id: design.id, accent: design.theme.color.accent });
     const pdf = new TextEncoder().encode(`%PDF-1.7 ${document.number} ${document.id}`) as Uint8Array<ArrayBuffer>;
@@ -912,6 +916,64 @@ describe("designs (DS1, PLAN decision 27)", () => {
     expect(sections()[1]!.id).toBe("totals");
     await h.ok({ type: "undo" }); // the first, with the copy it made
     expect(h.doc(draft).designId).toBe("classic");
+  });
+
+  it("issues with the business's logo frozen into the design: a later logo changes drafts, not what was issued (DS3)", async () => {
+    const h = await harness();
+    const { draft, biz, client } = await setUp(h);
+    const png = async (text: string) =>
+      (await h.ok({ type: "putAsset", asset: { mediaType: "image/png", bytes: new TextEncoder().encode(text) } })) as string;
+    const first = await png("first logo");
+    await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["logo"], value: first } });
+    const logo = ADDABLE_BLOCKS.find((a) => a.id === "logo")!.block();
+    await h.ok({
+      type: "editDesign",
+      documentId: draft,
+      edit: { op: "set", path: ["sections"], value: addBlock(CLASSIC.sections, { section: "header", column: 0 }, logo) as never },
+    });
+    renderedImages.length = 0;
+    await h.ok({ type: "issue", id: draft, acceptWarnings: false });
+    expect(renderedImages).toEqual([[{ path: imagePath(first, "image/png"), text: "first logo" }]]);
+    const record = await h.storage.get("issuedRecords", draft);
+    expect(designAssets(record!.design.design)).toEqual([first]);
+
+    // A new logo: the next draft prints it; the issued document keeps the first.
+    const second = await png("second logo");
+    await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["logo"], value: second } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(designAssets(view(h, draft).design)).toEqual([first]);
+    const next = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    expect(designAssets(view(h, next).design)).toEqual([]);
+    // The first logo is the issued record's for good.
+    expect(await h.storage.hasAsset(first)).toBe(true);
+
+    // A business without a logo issues with nothing in its place.
+    const other = await harness();
+    const o = await setUp(other);
+    await other.ok({
+      type: "editDesign",
+      documentId: o.draft,
+      edit: { op: "set", path: ["sections"], value: addBlock(CLASSIC.sections, { section: "header", column: 0 }, logo) as never },
+    });
+    renderedImages.length = 0;
+    await other.ok({ type: "issue", id: o.draft, acceptWarnings: false });
+    expect(renderedImages).toEqual([[]]);
+  });
+
+  it("starts a draft with the business's payment link, and carries logos and pictures in backups (DS3)", async () => {
+    const h = await harness();
+    const { biz, client } = await setUp(h);
+    const logo = (await h.ok({ type: "putAsset", asset: { mediaType: "image/png", bytes: new TextEncoder().encode("logo") } })) as string;
+    await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["logo"], value: logo } });
+    await h.ok({ type: "editBusiness", id: biz, edit: { op: "set", path: ["defaults", "paymentLink"], value: "https://paypal.me/nord" } });
+    const draft = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    expect(h.doc(draft).paymentLink).toBe("https://paypal.me/nord");
+
+    const backup = await harness(new MemoryStorage({ deviceId: "dev-h" }));
+    const report = (await backup.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob })) as { problems: unknown[] };
+    expect(report.problems).toEqual([]);
+    expect(backup.library().businesses[0]!.logo).toBe(logo);
+    expect(new TextDecoder().decode((await backup.engine.readAsset(logo))!.bytes)).toBe("logo");
   });
 
   it("keeps saved designs across a restart, in backups, and in the .invoice package of a draft that uses one", async () => {

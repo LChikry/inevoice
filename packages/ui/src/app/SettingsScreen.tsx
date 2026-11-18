@@ -12,11 +12,13 @@ import {
   formatNumber,
   fiscalYearOf,
   seriesFor,
+  PAYMENT_LINK_MAX,
   type Business,
 } from "@inevoice/core";
 import { STARTER_DESIGNS } from "@inevoice/document";
 import { useCommand, useQuery } from "../engine";
 import { ParsedInput, TextArea, TextInput } from "../fields";
+import { ImageChooser } from "../page/images";
 import { parseDecimal } from "@inevoice/core";
 
 /**
@@ -72,6 +74,24 @@ export function SettingsScreen() {
           <TextInput value={b.website ?? ""} onValue={(v) => set(["website"], text(v))} />
         </label>
         <TaxIds business={b} set={set} />
+      </section>
+
+      <section className="card" aria-labelledby="brand">
+        <h2 id="brand">Logo and signature</h2>
+        <p className="card-note">
+          Printed wherever a design places them — add a logo or a signature block in a document’s Design tab, under Layout.
+          Issued documents keep the ones they were issued with.
+        </p>
+        <div className="field-row brand-row">
+          <div className="field">
+            <span>Logo</span>
+            <ImageChooser hash={b.logo} what="logo" onChosen={(h) => set(["logo"], h)} onRemove={() => set(["logo"], undefined)} />
+          </div>
+          <div className="field">
+            <span>Signature</span>
+            <ImageChooser hash={b.signature} what="signature" onChosen={(h) => set(["signature"], h)} onRemove={() => set(["signature"], undefined)} />
+          </div>
+        </div>
       </section>
 
       <section className="card" aria-labelledby="bank">
@@ -216,6 +236,16 @@ export function SettingsScreen() {
         <label className="field">
           <span>Footer text (legal mentions)</span>
           <TextInput value={b.defaults.footerText ?? ""} onValue={(v) => set(["defaults", "footerText"], text(v))} />
+        </label>
+        <label className="field">
+          <span>Payment link (printed as a QR where a design has a payment link QR)</span>
+          <TextInput
+            type="url"
+            maxLength={PAYMENT_LINK_MAX}
+            placeholder="https://paypal.me/…"
+            value={b.defaults.paymentLink ?? ""}
+            onValue={(v) => set(["defaults", "paymentLink"], text(v))}
+          />
         </label>
       </section>
 

@@ -72,10 +72,23 @@ export class WasmRenderer {
     this.fallbackFamilies = JSON.stringify(fallbackFamilies);
   }
 
-  /** The fixed files: the program, and the families of the fonts loaded on demand. */
+  /** The fixed files: the program, the families of the fonts loaded on demand, and the images given so far. */
   private prime(): void {
     this.compiler.addSource(MAIN, TYPST_PROGRAM);
     this.compiler.mapShadow(FONTS_FILE, this.encoder.encode(this.fallbackFamilies));
+    for (const [path, bytes] of this.images) this.compiler.mapShadow(path, bytes);
+  }
+
+  /** The images given so far, by path. Kept for the life of this host: a path is named by its bytes' hash, so it never changes. */
+  private readonly images = new Map<string, Uint8Array>();
+
+  /** Gives the compiler `images` (DS3); one it has already is skipped. */
+  mapImages(images: ReadonlyArray<{ path: string; bytes: Uint8Array }>): void {
+    for (const { path, bytes } of images) {
+      if (this.images.has(path)) continue;
+      this.images.set(path, bytes);
+      this.compiler.mapShadow(path, bytes);
+    }
   }
 
   /** Starts both WASM modules with `fonts`; resolves with how long each step took. */
@@ -145,6 +158,8 @@ export class WasmRenderer {
     design: string;
     data: string;
     full: boolean;
+    /** Images this host has not been given yet. */
+    images?: ReadonlyArray<{ path: string; bytes: Uint8Array }>;
   }): Promise<RenderOutput> {
     if (request.docKey !== this.docKey) {
       // Another document: drop what the last one cached.
@@ -157,6 +172,7 @@ export class WasmRenderer {
       this.server.reset();
       await this.newSession();
     }
+    if (request.images) this.mapImages(request.images);
     this.compiler.mapShadow("/design.json", this.encoder.encode(request.design));
     this.compiler.mapShadow("/data.json", this.encoder.encode(request.data));
 
@@ -218,7 +234,8 @@ export class WasmRenderer {
   }
 
   /** The PDF of `design` and `data` (print mode): the same layout as the page. */
-  async pdf(design: string, data: string): Promise<Uint8Array> {
+  async pdf(design: string, data: string, images: ReadonlyArray<{ path: string; bytes: Uint8Array }> = []): Promise<Uint8Array> {
+    this.mapImages(images);
     this.compiler.mapShadow("/design.json", this.encoder.encode(design));
     this.compiler.mapShadow("/data.json", this.encoder.encode(data));
     const res = await this.compiler.compile({ mainFilePath: MAIN, format: CompileFormatEnum.pdf, diagnostics: "unix" });

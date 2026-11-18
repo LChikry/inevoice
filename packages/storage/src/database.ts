@@ -1,7 +1,7 @@
 import Dexie, { type Table as DexieTable, type Transaction } from "dexie";
 import type { Document, Id, Payment } from "@inevoice/core";
 import type { Table } from "./port";
-import { namesAsset, type Plan, type Stored } from "./rules";
+import { ASSET_NAMING_TABLES, namesAsset, type Plan, type Stored } from "./rules";
 
 /**
  * The v3 tables in IndexedDB: their stores and indexes, and the reads and
@@ -116,14 +116,12 @@ export function storedIn(db: Scope): Stored {
       // A scan: deleting an asset is garbage collection, rare and never on
       // the editing path, so it does not earn an index of every annex.
       const users: Array<{ table: Table; id: string }> = [];
-      await db.table(STORES.documents).each((doc: Document) => {
-        if (namesAsset("documents", doc, hash)) users.push({ table: "documents", id: doc.id });
-      });
-      await db.table(STORES.issuedRecords).each((record: { document: { id: string } }) => {
-        if (namesAsset("issuedRecords", record, hash)) {
-          users.push({ table: "issuedRecords", id: record.document.id });
-        }
-      });
+      for (const table of ASSET_NAMING_TABLES) {
+        await db.table(STORES[table]).each((record: { id?: string; document?: { id: string } }) => {
+          // An issued record is keyed by its document's id.
+          if (namesAsset(table, record, hash)) users.push({ table, id: record.document?.id ?? record.id! });
+        });
+      }
       return users;
     },
   };

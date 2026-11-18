@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-18, after DS2)
+## Hand-off — where the work stands (2026-11-18, after DS3)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -62,7 +62,7 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4, DS1, DS2. First-screen JS is 143.9 kB gzip (the entry and the chunks it
+SV4, DS1, DS2, DS3. First-screen JS is 147.5 kB gzip (the entry and the chunks it
 preloads; README invariant 50); the gate holds it under 150.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
@@ -103,6 +103,16 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 (the owner's); at 4× throttling, typing at 300 lines still waits over
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
+
+**Left by DS3 (2026-11-18; see its log entry).** (1) The logo is set in
+Business settings or from a logo block three levels down the Design tab;
+a "Brand" group at the tab's top would make it one click (critique,
+31/40, notes folder). (2) An added block goes to the end of the first
+column; a logo usually wants the top. (3) No file drop onto the page's
+outline. (4) A real banking app has not scanned the transfer QR: Chrome's
+BarcodeDetector and jsQR decode it, from the page and from the PDF — the
+owner's phone is the last check (DS3's log says what to scan). (5)
+VoiceOver on the new controls (owner's).
 
 **Left by DS2 (2026-11-18; see its log entry).** (1) Nothing links a
 panel row to the page: hovering or focusing a section or block should
@@ -146,7 +156,7 @@ bundled (precached: README invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** DS3 → DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
+**Next, in order:** DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
 design change compiles the whole document, ~75 ms of the ~100 ms a theme
 control takes — `evals/design.perf.ts`).
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
@@ -199,7 +209,7 @@ exactly as the PDF (README invariant 44).
 | **Phase 5 — design** | | | |
 | DS1 | Theme editor | P1, PV1 | done (design changes ~100 ms median, over 100 ms p95 for fonts/tones: A1) |
 | DS2 | Layout editing: blocks, order, columns | DS1 | done (on-page dragging with guides: see the log) |
-| DS3 | Images, logo, signature, payment QR | DS2 | todo |
+| DS3 | Images, logo, signature, payment QR | DS2 | done |
 | DS4 | Design gallery | DS3 | todo |
 | **Phase 6 — desktop** | | | |
 | DT1 | Electron shell, security baseline, utility process | M4 | todo |
@@ -536,6 +546,26 @@ it, write it here as an amendment.
     would overlap as text grows, the opposite of "hard to make ugly"); a
     fourth column (an A4 page has no room for four columns of party
     details at a readable size).
+
+29. **Images and payment QRs** (2026-11-18, DS3). The logo and the
+    signature belong to the business, by asset hash, and a design's image
+    block names one of them — so every design, a starter and DS4's gallery
+    included, prints the user's own; a picture is the design's. Issuing
+    freezes them into the issued design (`freezeImages`). An image is
+    stored once as it prints — over 2000 px scaled down (480 dpi at the
+    widest block), GIF/WebP as PNG, SVG kept — rather than an original
+    plus screen copies: the page and the PDF read the same bytes, and a
+    worker holds one copy. QR codes are drawn by uqr (MIT, 27 kB, a port of
+    Nayuki's encoder) into an SVG the program places as an image: vector
+    in the PDF, one path whatever the version, level M, black on white with
+    its quiet zone. The transfer QR is the EPC069-12 payload (version 002,
+    UTF-8, BIC optional); the link QR any text. Rejected: images in the
+    design only (a logo re-uploaded per design, and no gallery could show
+    yours); the logo read live from the business for issued documents (a
+    new logo would rewrite what was sent); a Typst QR package (fetched
+    from the network: the app is offline); encoding in the render worker
+    (the Node tests and the issue path would each need it — the view takes
+    the encoder as a dependency instead).
 
 ## Open decisions — Owner
 
@@ -1180,6 +1210,42 @@ URL/text otherwise).
 **Done when.** A logo and an EPC QR render on screen and in the PDF; a banking
 app scans the QR correctly (or a QR decoder confirms the payload).
 
+**Acceptance checks (written before implementing, 2026-11-18).**
+1. *Where images live.* The logo and the signature are the business's
+   (`Business.logo`, `Business.signature`, by asset hash): every design —
+   a starter too — prints yours where it has a logo or signature block. A
+   picture is the design's own (an image block naming its asset). Storage
+   refuses a business or a design naming an asset it does not hold, and
+   refuses deleting an asset a business, a design or an issued record
+   names (the frozen design's pictures included).
+2. *Issued stays issued.* Issuing freezes the design with the business's
+   logo and signature resolved to pictures: changing the logo afterwards
+   changes drafts, never an issued document's page or its PDF.
+3. *Import.* An image the user picks is stored once by hash; a raster over
+   2000 px on its longer side is scaled down to 2000 px first (print
+   quality for the widest block, ~480 dpi at 300 pt), GIF and WebP become
+   PNG; SVG is kept as drawn (≤ 1 MB). A file that is not an image, or one
+   the browser cannot read, is refused with a reason and a next step.
+4. *EPC QR.* For a euro invoice whose payment account has a valid IBAN and
+   a holder, the transfer QR carries the EPC069-12 payload (BCD / 002 / 1 /
+   SCT / BIC / holder / IBAN / EUR amount due / – / – / the number):
+   decoding the printed QR gives back exactly that text. Otherwise
+   (another currency, no IBAN, a credit note, nothing due) it prints
+   nothing and the page, while editing, says why in its place.
+5. *Link QR.* A document's payment link (new documents start with the
+   business's default) prints as a QR with the link beneath; empty, it is
+   offered in the QR's place while editing (amended while building: not
+   under "Add to the page", where it would be away from its QR).
+6. *Screen = PDF.* The logo, a picture and the QR sit at the same place
+   on the page and in the PDF; the pagination series still passes; a
+   render with a logo costs no more than one without, once loaded.
+7. *Layout editor.* A section offers "Add" for a logo, a signature, a
+   picture and a payment QR; each added block can be sized, aligned,
+   moved like any block, and removed (one undo step each). The required
+   blocks still cannot be removed.
+8. *Settings.* The business screen sets, replaces and removes the logo and
+   the signature, and the default payment link; each is one undo step.
+
 ### DS4 — Design gallery
 
 **Do.** At least eight starter designs with real variety (classic, modern
@@ -1410,6 +1476,53 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-18 — DS3 closed: logo, signature, pictures, payment QRs.**
+  Done alone (review not independent). *Acceptance checks:* written first,
+  in DS3's task text (1–8; 5 amended while building). *Model* (decision
+  29): `Business.logo`/`signature` by asset hash, `defaults.paymentLink`,
+  `Document.paymentLink` (≤ 300); image blocks name `logo`, `signature`
+  or a `picture` with its asset; a `qr` block (`transfer` | `link`, size,
+  caption). No schema version change (new fields only); local data kept.
+  `transferQrText` (core: EPC069-12 v002, total — added to the
+  never-throws list), `qrSvg` (document/qr, uqr), `freezeImages` at issue,
+  `designAssets` for storage and archives; storage checks businesses,
+  designs and issued records' frozen designs for their images (README
+  55); images go to each render worker once (56); a missing image or QR
+  keeps its room in print (57 — found live: a logo block without a logo
+  outlined room on the page that the PDF did not keep). *UI:* "Add to
+  this section" (a choice and an Add button — a select acting on change
+  adds a block per arrow key on Windows/Linux), image and QR options with
+  Remove, `ImageChooser` (thumbnail, choose/replace/remove, refusals with a
+  next step) in the panel and in Business settings ("Logo and
+  signature", default payment link). *Verified live* (dev, browser pane):
+  added a logo through the panel and gave its chooser a 2400×720 PNG
+  (stored at 2000 px), moved it above the title; a transfer QR on the
+  dirham invoice outlined "A transfer QR is for euros only."; with an
+  IBAN, EUR and a default link set in Settings, a new invoice of
+  €1,500.00 drew the transfer QR — decoded by Chrome's BarcodeDetector on
+  the page and from the exported PDF (pdf.js render): `BCD/002/1/SCT/
+  AGRIFRPP/Kestrel Labs SARL/FR76…189/EUR1500.00`; switched to the link
+  QR, edited the link on the page (re-encoded), Cmd+Z restored it; added
+  and undid a signature (focus to its row, announcement); issued LS-001,
+  replaced the logo with a WebP (stored as PNG) — the issued page and its
+  stored PDF kept the first logo, the draft took the new one; a PDF and a
+  damaged PNG were refused with a reason. No console errors. *Tests:* EPC
+  text, QR decoded back with jsQR (UTF-8 too), layout ops, schema rules,
+  render (placement, room kept, Page view = PDF, 0–40 lines), storage
+  (refuse/in use, frozen design), engine (frozen logo, backup carries it,
+  default link), render client (each image once per worker); seven
+  probes (mutations) each failed a test. The test PDF's QRs were also
+  rasterised (pdftoppm) and decoded with jsQR. *Measured:* opening a
+  document with a logo, 50 ms to the toolbar (second open in a session);
+  first screen 143.9 → 147.5 kB gzip — the QR encoder had first ridden
+  onto it (151.2) through `recordView`, so the view now takes the encoder
+  as a dependency and it loads lazily (own chunk). *Not verified:* a real
+  banking app scanning the QR (owner: open the euro invoice's PDF on
+  screen and scan it with a banking app's "scan to pay" — it should fill
+  in Kestrel Labs SARL, FR76 3000 6000 0112 3456 7890 189, €1,500.00);
+  the cold first-open time of a document with images alone; VoiceOver.
+  Critique: 31/40 (single context; notes folder) — two wording fixes made.
 
 - **2026-11-18 — DS2 closed: the layout editor; the accent reaches the
   table and the amount due; a font pairing never adds a page.** Done alone

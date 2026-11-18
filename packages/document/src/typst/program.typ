@@ -370,6 +370,59 @@
 }
 
 // Blocks one after another, `gap` apart.
+// An image or a QR, reporting where it landed (`<placed>`: page, top-left
+// of its column and its size, pt) — as `field` does for text.
+#let placed(info, body) = layout(avail => context {
+  let p = here().position()
+  let m = measure(body, width: avail.width)
+  [#metadata(info + (page: p.page, x: p.x.pt(), y: p.y.pt(), w: m.width.pt(), h: m.height.pt()))<placed>]
+  body
+})
+
+// The place of an image or a QR that cannot print yet (edit mode only):
+// dashed, with what goes there.
+#let image-outline(w, h, words) = box(
+  width: w,
+  height: h,
+  stroke: (paint: color-of("muted").transparentize(40%), thickness: 0.75pt, dash: "dashed"),
+  radius: 2pt,
+  inset: 6pt,
+  align(center + horizon, text(size: size-of("micro"), fill: color-of("muted"), hyphenate: true, words)),
+)
+
+// A payment QR (the view draws it: `qrSvg`), its side quiet zone included,
+// never wider than its column; under it, the transfer QR's caption or the
+// payment link — its field, edited where it prints.
+#let qr-block(b) = {
+  let q = data.qr.at(b.payload, default: none)
+  let link = if b.payload == "link" { data.paymentLink } else { none }
+  if q == none and link == none { return }
+  let a = align-of(b.at("align", default: "left"))
+  layout(avail => {
+    let side = calc.min(b.size * 1pt, avail.width)
+    let under = if b.payload == "transfer" {
+      if b.caption and q != none and "svg" in q { text(size: size-of("micro"), fill: color-of("muted"), data.label.scanToPay) }
+    } else if link != none {
+      field(link, align: a, style: (size: "micro", color: "muted"))
+    }
+    let code = if q == none { none } else if "svg" in q {
+      image(bytes(q.svg), format: "svg", width: side)
+    } else if editing {
+      image-outline(side, side, q.missing)
+    } else {
+      hide(image-outline(side, side, q.missing))
+    }
+    let drawn = if q == none { "none" } else if "svg" in q { "qr" } else if editing { "outline" } else { "room" }
+    placed((kind: "qr", key: b.payload, drawn: drawn), align(a, block(width: calc.min(calc.max(side, 120pt), avail.width), {
+      if code != none { align(a, code) }
+      if under != none {
+        v(4pt, weak: true)
+        align(a, under)
+      }
+    })))
+  })
+}
+
 #let join-blocks(rendered, gap) = rendered.filter(c => c != none).join(v(gap, weak: true))
 
 #let render-block(b) = {
@@ -409,9 +462,24 @@
     let t = b.text.at(data.lang, default: b.text.at("en", default: ""))
     align(align-of(b.at("align", default: "left")), styled(resolve(b.at("style", default: none)), t))
   } else if k == "image" {
-    if data.logo != none {
-      align(align-of(b.at("align", default: "left")), image(data.logo, width: b.width * 1pt))
-    }
+    // The business's logo or signature, or the design's picture; never
+    // wider than its column. Missing, an outline of its place says what goes
+    // there while editing — and the PDF keeps that room, undrawn, as it
+    // does for an empty value (the Page view is the PDF).
+    let key = if b.source == "picture" { b.at("asset", default: "") } else { b.source }
+    let path = data.images.at(key, default: none)
+    let a = align-of(b.at("align", default: "left"))
+    layout(avail => {
+      let w = calc.min(b.width * 1pt, avail.width)
+      if path != none {
+        placed((kind: "image", key: key, drawn: "image"), align(a, image(path, width: w)))
+      } else {
+        let o = image-outline(w, calc.max(32pt, w * 0.35), data.imageNames.at(b.source))
+        placed((kind: "image", key: key, drawn: if editing { "outline" } else { "room" }), align(a, if editing { o } else { hide(o) }))
+      }
+    })
+  } else if k == "qr" {
+    qr-block(b)
   }
 }
 

@@ -33,6 +33,9 @@ import {
 } from "@inevoice/core";
 import {
   copyName,
+  designAssets,
+  freezeImages,
+  imagePath,
   DesignRecordSchema,
   parseDesign,
   starterDesign,
@@ -103,13 +106,22 @@ export interface IssueRenderer {
     document: IssuedDocument,
     totals: DocumentTotals,
     annexes: IssueAnnex[],
-    /** The design to set it in: the draft's, as the page showed it. Frozen as given. */
+    /** The design to set it in: the draft's, as the page showed it, its images frozen (`freezeImages`). Frozen as given. */
     design: Design,
+    /** The images the design prints, read from storage: what `ViewOptions.images` names by hash. */
+    images: IssueImage[],
   ): Promise<{
     pdf: Uint8Array<ArrayBuffer>;
     design: DesignSnapshot;
     fonts: Array<{ bytes: Uint8Array<ArrayBuffer>; mediaType: MediaType; originalName?: string }>;
   }>;
+}
+
+/** An image a design prints, as issuing hands it to the renderer: its hash, its path among the compiler's files (`imagePath`), its bytes. */
+export interface IssueImage {
+  hash: string;
+  path: string;
+  bytes: Uint8Array;
 }
 
 /** An annex's file, as issuing hands it to the renderer. */
@@ -696,6 +708,7 @@ export class Engine {
       ...(account ? { paymentAccount: account } : {}),
       ...(d.thankYou !== undefined ? { thankYou: d.thankYou } : {}),
       ...(d.footerText !== undefined ? { footerText: d.footerText } : {}),
+      ...(d.paymentLink !== undefined ? { paymentLink: d.paymentLink } : {}),
       createdAt: new Date(this.now()).toISOString(),
       lastChange: { hlc: this.clock, deviceId: this.deviceId },
     };
@@ -969,6 +982,18 @@ export class Engine {
     );
   }
 
+  /** The images `design` names, read from storage. One that is not stored, or is not an image, refuses the issue. */
+  private async imageFiles(design: Design): Promise<IssueImage[]> {
+    return Promise.all(
+      designAssets(design).map(async (hash) => {
+        const stored = await this.storage.getAsset(hash);
+        const path = stored ? imagePath(hash, stored.asset.mediaType) : undefined;
+        if (!stored || !path) throw refuse("refused", "An image of this design is not in this library: remove it from the design, or choose it again");
+        return { hash, path, bytes: new Uint8Array(await stored.bytes.arrayBuffer()) };
+      }),
+    );
+  }
+
   private currentStamp(): ClockStamp {
     return { hlc: this.clock, deviceId: this.deviceId };
   }
@@ -996,7 +1021,9 @@ export class Engine {
       const issued = plan.document;
       const payments = this.paymentsByDoc.get(id) ?? [];
       const totals = computeTotals(issued, payments);
-      const rendered = await this.issueRenderer.render(issued, totals, await this.annexFiles(issued), this.resolveDesign(issued.designId));
+      // The business's logo and signature become the issued design's own pictures.
+      const design = freezeImages(this.resolveDesign(issued.designId), business);
+      const rendered = await this.issueRenderer.render(issued, totals, await this.annexFiles(issued), design, await this.imageFiles(design));
       // Edited while it rendered: what was rendered is not what would be issued.
       if (this.records.documents.get(id) !== doc) continue;
 

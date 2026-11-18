@@ -329,6 +329,25 @@ describe("RenderClient", () => {
     }
   });
 
+  it("sends each image to a worker once, and again to the worker that replaces it (DS3)", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [], hardLimitMB: 100 });
+    await client.ready;
+    const logo = { path: `/assets/${"a".repeat(64)}.png`, bytes: new Uint8Array([1, 2, 3]) };
+    const pic = { path: `/assets/${"b".repeat(64)}.svg`, bytes: new Uint8Array([4]) };
+    const sent = (w: FakeWorker) => w.renders().map((r) => r.images.map((i) => i.path));
+    client.render({ ...req("a"), images: [logo] });
+    await tick();
+    workers[0]!.answer(workers[0]!.renders()[0]!.seq);
+    client.render({ ...req("b"), images: [logo, pic] });
+    await tick();
+    workers[0]!.memory = 150;
+    workers[0]!.answer(workers[0]!.renders()[1]!.seq); // recycles
+    await tick();
+    expect(sent(workers[0]!)).toEqual([[logo.path], [pic.path]]);
+    expect(sent(workers[1]!)).toEqual([[logo.path, pic.path]]);
+  });
+
   it("renders the last request whole after resync()", async () => {
     const workers: FakeWorker[] = [];
     const client = new RenderClient(() => (workers[workers.length] = new FakeWorker()), { fonts: [] });

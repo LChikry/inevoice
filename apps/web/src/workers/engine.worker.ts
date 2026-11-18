@@ -18,18 +18,23 @@ const name = `w${crypto.getRandomValues(new Uint32Array(2)).join("")}`.slice(0, 
  */
 let renderer: ReturnType<typeof startRenderer> | undefined;
 function startRenderer() {
-  return Promise.all([import("@inevoice/render/host"), import("@inevoice/document"), import("@inevoice/pdf")]).then(
-    ([render, doc, pdf]) => ({ render, pdfRenderer: render.createPdfRenderer(), doc, pdf }),
+  return Promise.all([import("@inevoice/render/host"), import("@inevoice/document"), import("@inevoice/document/qr"), import("@inevoice/pdf")]).then(
+    ([render, doc, qr, pdf]) => ({ render, pdfRenderer: render.createPdfRenderer(), doc, qr, pdf }),
   );
 }
 const issueRenderer: IssueRenderer = {
-  async render(document, totals, annexes, design) {
+  async render(document, totals, annexes, design, images) {
     renderer ??= startRenderer();
-    const { render, pdfRenderer, doc, pdf: files } = await renderer;
-    const { data } = doc.recordView(document, totals, { mode: "print" });
+    const { render, pdfRenderer, doc, qr, pdf: files } = await renderer;
+    // The design's images are its own by now (issuing froze the logo and signature into pictures).
+    const { data } = doc.recordView(document, totals, {
+      mode: "print",
+      images: Object.fromEntries(images.map((i) => [i.hash, i.path])),
+      qr: { kinds: doc.qrKinds(design), draw: (text) => qr.qrSvg(text).svg },
+    });
     // The same font choice as the page made (the fonts loaded on demand).
     const prefer = render.hanPreference([document.buyer?.address.country, document.seller.address.country], scope.navigator.languages);
-    const { pdf: pages, fonts } = await pdfRenderer.pdf(JSON.stringify(design), JSON.stringify(data), prefer);
+    const { pdf: pages, fonts } = await pdfRenderer.pdf(JSON.stringify(design), JSON.stringify(data), prefer, images);
     // Stored as sent: the document's pages, then its annexes, stamped.
     const sent = await files.sentPdf(new Uint8Array(pages), document.language, annexes);
     return {

@@ -6,10 +6,10 @@ import {
   type CurrencyCode,
   type Document,
 } from "@inevoice/core";
-import { recordView, type ClosedField, type Design } from "@inevoice/document";
+import { designAssets, qrKinds, recordView, type ClosedField, type Design, type ViewOptions } from "@inevoice/document";
 import type { DocumentView } from "@inevoice/engine";
 import { hanPreference, type ExportRequest } from "@inevoice/render";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useCommand, useEngine, useQuery } from "../engine";
 import { useRenderClient } from "../render";
 import { saveFile } from "../save";
@@ -23,6 +23,7 @@ import { IssueDialog } from "./IssueDialog";
 import { LineTools } from "./LineTools";
 import { PageCanvas, useCurrentPage, type ZoomControls } from "./PageCanvas";
 import { describe, PageEditor, type FocusRequest } from "./PageEditor";
+import { usePageImages, type PageImages } from "./images";
 import { ZOOM_STEPS } from "./zoom";
 
 /**
@@ -50,6 +51,33 @@ export function DocumentScreen({ documentId, onNavigate }: { documentId: string;
 }
 
 type SideTab = "details" | "design";
+
+/**
+ * How to draw a payment QR, once loaded: the encoder is loaded only when a
+ * design has a QR (it is not on the first screen), then kept.
+ */
+let qrDraw: Promise<(text: string) => string> | undefined;
+function useQrDraw(needed: boolean): { draw?: (text: string) => string; failed?: string } {
+  const [state, setState] = useState<{ draw?: (text: string) => string; failed?: string }>({});
+  useEffect(() => {
+    if (!needed || state.draw || state.failed) return;
+    let live = true;
+    qrDraw ??= import("@inevoice/document/qr").then((m) => (text: string) => m.qrSvg(text).svg);
+    qrDraw.then(
+      (draw) => live && setState({ draw }),
+      (err: unknown) => {
+        qrDraw = undefined; // tried again on the next open
+        console.error("[page] the QR encoder could not be loaded", err);
+        // The page opens without its QR rather than wait for ever, and says so.
+        if (live) setState({ failed: "The payment QR could not be drawn: part of the app did not load. Reload the app to print it." });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [needed, state]);
+  return state;
+}
 
 function DocumentOpen({
   documentId,
@@ -84,9 +112,29 @@ function DocumentOpen({
   // while the user is in it; put away when they leave it empty (the Page
   // view is the PDF, so an empty optional field takes no room otherwise).
   const [adding, setAdding] = useState<string | undefined>();
+  // The images the page prints (DS3): a draft's business's logo and
+  // signature, and the design's pictures. An issued document's design holds
+  // its own (issuing froze them), so it is given no business images.
+  const library = useQuery({ type: "directory" });
+  const business = editable ? library?.businesses.find((b) => b.id === doc.businessId) : undefined;
+  const kinds = useMemo(() => qrKinds(design), [design]);
+  const { draw, failed: qrFailed } = useQrDraw(kinds.size > 0);
+  const qr = useMemo(() => (draw ? { kinds, draw } : undefined), [kinds, draw]);
+  const wanted = useMemo(
+    () => ({ logo: business?.logo, signature: business?.signature, ...Object.fromEntries(designAssets(design).map((h) => [h, h])) }),
+    [business?.logo, business?.signature, design],
+  );
+  // A draft waits for its business too: drawn without it, its logo would arrive a moment later.
+  const images = usePageImages(editable && library === undefined ? undefined : wanted);
   const { data, fields, closed } = useMemo(
-    () => recordView(doc, view.totals, { mode: editable ? "edit" : "print", ...(adding ? { open: new Set([adding]) } : {}) }),
-    [doc, view.totals, editable, adding],
+    () =>
+      recordView(doc, view.totals, {
+        mode: editable ? "edit" : "print",
+        images: images.paths,
+        ...(qr ? { qr } : {}),
+        ...(adding ? { open: new Set([adding]) } : {}),
+      }),
+    [doc, view.totals, editable, adding, images.paths, qr],
   );
   // Whose Han characters these most likely are: the client's country, the
   // business's, then the browser's languages (the font loaded for them).
@@ -129,11 +177,14 @@ function DocumentOpen({
   return (
     <div className={`doc-screen${sheetOpen ? " with-sheet" : ""}`}>
       <ErrorBoundary region="the page" id="page" wayOut={{ label: "Back to documents", go: () => onNavigate("home") }}>
+      {/* The images are read first (a moment): the page never shows them arriving. */}
+      {!images.ready || (kinds.size > 0 && !draw && !qrFailed) ? <p className="screen-note">Opening…</p> : (
       <PageCanvas
         documentId={documentId}
         design={design}
         data={data}
         fieldMap={fields}
+        images={images.files}
         {...(han ? { han } : {})}
         onWarnings={onWarnings}
         toolbar={(zoom) => (
@@ -143,6 +194,8 @@ function DocumentOpen({
             doc={doc}
             view={view}
             design={design}
+            images={images}
+            qr={qr}
             zoom={zoom}
             onBack={() => onNavigate("home")}
             onIssue={() => setIssuing(true)}
@@ -188,6 +241,7 @@ function DocumentOpen({
           </>
         )}
       />
+      )}
       </ErrorBoundary>
       {sheetOpen ? (
         <ErrorBoundary region="the sheet" id="sheet">
@@ -198,9 +252,9 @@ function DocumentOpen({
       ) : null}
       <aside className="doc-side" aria-label="Document details and design">
         <SideTabs tab={tab} onChange={chooseTab} />
-        {notice ? (
+        {notice || qrFailed ? (
           <p className="side-notice" role="status">
-            {notice}
+            {notice ?? qrFailed}
           </p>
         ) : null}
         {warnings.length > 0 ? (
@@ -305,6 +359,8 @@ function DocToolbar({
   doc,
   view,
   design,
+  images,
+  qr,
   zoom,
   onBack,
   onIssue,
@@ -317,6 +373,8 @@ function DocToolbar({
   doc: Document;
   view: DocumentView;
   design: Design;
+  images: PageImages;
+  qr: ViewOptions["qr"];
   zoom: ZoomControls;
   onBack: () => void;
   onIssue: () => void;
@@ -354,7 +412,12 @@ function DocToolbar({
         source = { kind: "issued", sent: new Uint8Array(stored.bytes) };
         baseName = doc.number;
       } else {
-        source = { kind: "draft", design, data: recordView(doc, view.totals, { mode: "print" }).data };
+        source = {
+          kind: "draft",
+          design,
+          data: recordView(doc, view.totals, { mode: "print", images: images.paths, ...(qr ? { qr } : {}) }).data,
+          images: images.files,
+        };
         baseName = `${doc.kind === "creditNote" ? "credit-note" : "invoice"}-draft-${doc.issueDate}`;
       }
       const files = await renderer.files({ source, annexes, language: doc.language, mode, baseName });

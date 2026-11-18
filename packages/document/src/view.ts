@@ -9,6 +9,7 @@ import {
   formatMoney,
   label,
   showsTax,
+  transferQrText,
   termsLabel,
   unitLabel,
   type CellValue,
@@ -20,7 +21,9 @@ import {
   type LabelKey,
   type Line,
   type PartySnapshot,
+  type TransferQrMissing,
 } from "@inevoice/core";
+import type { Design } from "./design";
 
 /**
  * The **record view**: a document as the Typst program reads it — every
@@ -152,24 +155,72 @@ export interface PageData {
   thankYou: Field | null;
   footerText: Field | null;
   annexes: Array<{ letter: string; title: string }>;
-  /** The logo's path in the compiler's files, or none. */
-  logo: string | null;
+  /**
+   * The images the page can print, by what a design's image block names —
+   * `logo`, `signature`, or a picture's asset hash — as paths among the
+   * compiler's files (`imagePath`). One that is absent prints nothing (an
+   * outline with `imageNames`' name while editing).
+   */
+  images: Record<string, string>;
+  imageNames: { logo: string; signature: string; picture: string };
+  /**
+   * The payment QRs the design prints, drawn (`qrSvg`) — or why there is
+   * none, said in its place while editing (its room kept, undrawn, in
+   * print); `null` when the design has no such QR.
+   */
+  qr: { transfer: QrView | null; link: QrView | null };
+  /** The link printed under the link QR (the field; empty, its room), while the design has one. */
+  paymentLink: Field | Plain | null;
   paper: "a4" | "us-letter";
 }
+
+/** A QR as the program draws it, or the reason it is missing (shown while editing). */
+export type QrView = { svg: string } | { missing: string };
 
 export interface ViewOptions {
   mode: ViewMode;
   /** Edit mode: the empty optional fields to show as affordances (their ids), the ones being added. */
   open?: ReadonlySet<string>;
-  /** Path of the business's logo in the compiler's files, if it has one. */
-  logo?: string;
+  /**
+   * The images there are to print (`PageData.images`): the business's logo
+   * and signature — a draft's; an issued document's design holds its own
+   * as pictures — and the design's pictures, once their bytes are loaded.
+   */
+  images?: Readonly<Record<string, string>>;
+  /**
+   * The payment QRs the design prints (`qrKinds`), and how to draw one — an
+   * SVG of `text` (`qrSvg`, from `@inevoice/document/qr`). Given, not
+   * imported: the encoder loads only where a design has a QR, never with
+   * the first screen. Absent: no QR is drawn.
+   */
+  qr?: { kinds: ReadonlySet<"transfer" | "link">; draw: (text: string) => string };
 }
+
+/** The QRs `design` prints, for `ViewOptions.qr`. */
+export function qrKinds(design: Pick<Design, "sections">): Set<"transfer" | "link"> {
+  const out = new Set<"transfer" | "link">();
+  for (const s of design.sections) {
+    if (s.hidden) continue;
+    for (const c of s.columns) for (const b of c.blocks) if (b.kind === "qr" && !b.hidden) out.add(b.payload);
+  }
+  return out;
+}
+
+const QR_MISSING: Record<TransferQrMissing | "link", { en: string; fr: string }> = {
+  currency: { en: "A transfer QR is for euros only.", fr: "Le QR de virement est réservé aux euros." },
+  iban: { en: "A transfer QR needs a valid IBAN in the payment details.", fr: "Le QR de virement demande un IBAN valide dans les informations de paiement." },
+  bic: { en: "The BIC in the payment details is not valid.", fr: "Le BIC des informations de paiement n’est pas valide." },
+  holder: { en: "A transfer QR needs an account holder of 1 to 70 characters.", fr: "Le QR de virement demande un titulaire de 1 à 70 caractères." },
+  creditNote: { en: "A credit note has nothing to pay: no QR prints.", fr: "Un avoir n’a rien à payer : aucun QR ne s’imprime." },
+  amount: { en: "Nothing is due: the QR prints once something is.", fr: "Rien n’est dû : le QR s’imprimera dès qu’un montant le sera." },
+  link: { en: "Type the payment link below.", fr: "Saisissez le lien de paiement ci-dessous." },
+};
 
 const LABEL_KEYS: LabelKey[] = [
   "invoice", "creditNote", "draft", "billTo", "from", "number", "creditNumber", "credits", "issueDate",
   "dueDate", "terms", "item", "qty", "unit", "unitPrice", "taxPct", "amount", "subtotal", "discount", "tax",
   "total", "totalCredited", "paid", "balanceDue", "paymentInfo", "accountHolder", "bank", "iban", "bic", "rib",
-  "accountNumber", "routingCode", "annexes", "annex", "notes", "thankYou", "page",
+  "accountNumber", "routingCode", "annexes", "annex", "notes", "thankYou", "page", "scanToPay",
 ];
 
 const PLACEHOLDERS: Record<string, { en: string; fr: string }> = {
@@ -187,6 +238,10 @@ const PLACEHOLDERS: Record<string, { en: string; fr: string }> = {
   dueDate: { en: "Add a due date", fr: "Ajouter une échéance" },
   terms: { en: "Add terms", fr: "Ajouter des conditions" },
   thankYou: { en: "Add a thank-you line", fr: "Ajouter un remerciement" },
+  paymentLink: { en: "Add a payment link", fr: "Ajouter un lien de paiement" },
+  logo: { en: "Your logo", fr: "Votre logo" },
+  signature: { en: "Your signature", fr: "Votre signature" },
+  picture: { en: "Picture", fr: "Image" },
 };
 
 /**
@@ -438,6 +493,29 @@ export function recordView(
       ? field("thankYou", labels.thankYou, { path: ["thankYou"], type: "text", value: labels.thankYou })
       : field("thankYou", document.thankYou, { path: ["thankYou"], type: "text", value: document.thankYou }, { text: ph("thankYou"), group: "text" });
 
+  // The payment QRs the design prints. Drawn in print too; the reason one
+  // is missing only while editing, in its place.
+  const wants = options.qr?.kinds ?? new Set<"transfer" | "link">();
+  const draw = options.qr?.draw ?? (() => "");
+  let transferQr: QrView | null = null;
+  if (wants.has("transfer")) {
+    const t = transferQrText({
+      kind: document.kind,
+      currency: document.currency,
+      account: document.paymentAccount,
+      amountDue: totals.balanceDue,
+      reference: document.status === "issued" ? document.number : undefined,
+    });
+    transferQr = t.ok ? { svg: draw(t.text) } : { missing: QR_MISSING[t.reason][lang] };
+  }
+  const link = (document.paymentLink ?? "").trim();
+  // The link is edited where it prints, under its QR: offered there while
+  // empty (its room kept in print), never in "Add to the page".
+  const paymentLink = wants.has("link")
+    ? inline("paymentLink", document.paymentLink ?? "", { path: ["paymentLink"], type: "text", value: document.paymentLink ?? "", optional: true }, ph("paymentLink"))
+    : null;
+  const linkQr: QrView | null = !wants.has("link") ? null : link !== "" ? { svg: draw(link) } : { missing: QR_MISSING.link[lang] };
+
   const data: PageData = {
     lang,
     mode: edit ? "edit" : "print",
@@ -458,7 +536,10 @@ export function recordView(
     thankYou,
     footerText: field("footerText", document.footerText ?? "", { path: ["footerText"], type: "multiline", value: document.footerText ?? "", optional: true }, { text: ph("footerText"), group: "text" }),
     annexes: document.annexes.map((a, i) => ({ letter: annexLetter(i), title: a.title })),
-    logo: options.logo ?? null,
+    images: { ...options.images },
+    imageNames: { logo: ph("logo"), signature: ph("signature"), picture: ph("picture") },
+    qr: { transfer: transferQr, link: linkQr },
+    paymentLink,
     paper: document.paperSize === "letter" ? "us-letter" : "a4",
   };
   return { data, fields, closed };

@@ -160,6 +160,7 @@ const LABELS_EN = {
   notes: "Notes",
   thankYou: "Thank you for your business.",
   page: "Page",
+  scanToPay: "Scan to pay by bank transfer",
 } as const;
 
 export type LabelKey = keyof typeof LABELS_EN;
@@ -202,6 +203,7 @@ const LABELS_FR: Record<LabelKey, string> = {
   notes: "Notes",
   thankYou: "Merci de votre confiance.",
   page: "Page",
+  scanToPay: "Scannez pour payer par virement",
 };
 
 export function label(language: Language, key: LabelKey): string {

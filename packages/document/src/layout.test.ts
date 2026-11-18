@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { accentUse, designContrast } from "./contrast";
-import { DesignSchema, missingRequired, type Design, type Section } from "./design";
+import { DesignSchema, designAssets, missingRequired, type Design, type Section } from "./design";
 import {
+  addBlock,
   addSection,
+  ADDABLE_BLOCKS,
+  canRemove,
+  removeBlock,
   blockAt,
   canHide,
   moveBlock,
@@ -179,5 +183,52 @@ describe("the accent's reach and its contrast", () => {
     const dark = withItems("none", "shaded");
     dark.theme = { ...dark.theme, color: { ...dark.theme.color, fill: "#555555", accent: "#1f3a68" } };
     expect(designContrast(dark).some((p) => p.role === "accent" && p.background === "fill")).toBe(true);
+  });
+});
+
+describe("images and payment QRs in a design (DS3)", () => {
+  const hash = "a".repeat(64);
+
+  it("adds a logo, a signature, a picture or a QR at the end of a column, and names them", () => {
+    let s = sections();
+    for (const a of ADDABLE_BLOCKS) {
+      s = addBlock(s, { section: "footer", column: 0 }, a.block(a.id === "picture" ? hash : undefined));
+    }
+    const blocks = s[5]!.columns[0]!.blocks;
+    expect(blocks.slice(4).map((b) => b.kind)).toEqual(ADDABLE_BLOCKS.map(() => expect.stringMatching(/^(image|qr)$/)));
+    expect(sectionLabel(s[5]!)).toBe(
+      "Thank-you line · Payment details · Footer text · Annexes · Logo · Signature · Picture · Payment QR · Payment link QR",
+    );
+    expect(valid(s)).toBe(true);
+    expect(designAssets({ ...CLASSIC, sections: s })).toEqual([hash]);
+  });
+
+  it("refuses a picture without its image, and a logo naming one", () => {
+    const withBlock = (b: unknown) => {
+      const s = sections();
+      s[0]!.columns[0]!.blocks.push(b as never);
+      return valid(s);
+    };
+    expect(withBlock({ kind: "image", source: "picture", width: 100 })).toBe(false);
+    expect(withBlock({ kind: "image", source: "logo", asset: hash, width: 100 })).toBe(false);
+    expect(withBlock({ kind: "image", source: "picture", asset: "not-a-hash", width: 100 })).toBe(false);
+    expect(withBlock({ kind: "image", source: "logo", width: 100 })).toBe(true);
+    expect(withBlock({ kind: "qr", payload: "transfer", size: 20, caption: true })).toBe(false);
+  });
+
+  it("removes only what can be added again: never a block the invoice needs", () => {
+    const s = addBlock(sections(), { section: "header", column: 0 }, ADDABLE_BLOCKS[0]!.block());
+    const at = { section: "header", column: 0, index: 1 };
+    expect(canRemove(blockAt(s, at)!)).toBe(true);
+    expect(removeBlock(s, at)).toEqual(sections());
+    const title = { section: "header", column: 0, index: 0 };
+    expect(canRemove(blockAt(s, title)!)).toBe(false);
+    expect(removeBlock(s, title)).toEqual(s);
+  });
+
+  it("finds a design's pictures in any JSON, and nothing in what is not a design", () => {
+    expect(designAssets(null)).toEqual([]);
+    expect(designAssets({ sections: [{ columns: [{ blocks: [null, { kind: "image", asset: hash }, { kind: "image", asset: hash }] }] }] })).toEqual([hash]);
+    expect(designAssets({ sections: "x" })).toEqual([]);
   });
 });

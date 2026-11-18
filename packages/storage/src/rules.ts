@@ -9,13 +9,14 @@ import {
   OperationSchema,
   PaymentSchema,
   type AssetHash,
+  type Business,
   type Document,
   type Id,
   type IssuedDocument,
   type IssuedRecordData,
   type Payment,
 } from "@inevoice/core";
-import { DesignRecordSchema } from "@inevoice/document/design";
+import { designAssets, DesignRecordSchema, type DesignRecord } from "@inevoice/document/design";
 import {
   ChangesetRejected,
   TABLES,
@@ -330,9 +331,18 @@ export async function planChangeset(
             "An issued record is written with the document it issues, in the same changeset",
           );
         }
-        await missingAssets([record.pdf, ...record.fonts]);
+        // The frozen design's pictures too: the issued page is laid out from it.
+        await missingAssets([record.pdf, ...record.fonts, ...designAssets(record.design.design)]);
         break;
       }
+      case "businesses": {
+        const b = entry.value as Business;
+        await missingAssets([b.logo, b.signature].filter((h): h is AssetHash => h !== undefined));
+        break;
+      }
+      case "designs":
+        await missingAssets(designAssets(entry.value as DesignRecord));
+        break;
       case "operations": {
         const documentId = (entry.value as { documentId: Id }).documentId;
         if ((await after("documents", documentId)) === undefined) {
@@ -577,14 +587,22 @@ async function assetUsersAfter(
   return users;
 }
 
+/** The tables whose records can name an asset (`namesAsset`): what deleting one scans. */
+export const ASSET_NAMING_TABLES = ["documents", "issuedRecords", "businesses", "designs"] as const;
+
 /** Whether a record of `table` names the asset `hash`. */
 export function namesAsset(table: Table, record: unknown, hash: AssetHash): boolean {
   if (record === undefined) return false;
   if (table === "documents") return (record as Document).annexes.some((a) => a.assetHash === hash);
   if (table === "issuedRecords") {
     const r = record as IssuedRecordData;
-    return r.pdf === hash || r.fonts.includes(hash);
+    return r.pdf === hash || r.fonts.includes(hash) || designAssets(r.design.design).includes(hash);
   }
+  if (table === "businesses") {
+    const b = record as Business;
+    return b.logo === hash || b.signature === hash;
+  }
+  if (table === "designs") return designAssets(record).includes(hash);
   return false;
 }
 

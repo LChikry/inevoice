@@ -627,6 +627,69 @@ describe.each(adapters)("%s", (_name, make) => {
       }
     });
 
+    it("must exist for a business's logo and signature and a design's pictures, and stay while named (DS3)", async () => {
+      const logo = await pdfAsset(70);
+      const picture = await pdfAsset(71);
+      const withPicture = (hash: string) => {
+        const d = design("des1");
+        d.sections[0]!.columns[0]!.blocks.push({ kind: "image", source: "picture", asset: hash, width: 80 });
+        return d;
+      };
+      expect(
+        (await refusal(store, {
+          writes: [
+            { op: "put", table: "businesses", record: business("biz1", { logo: logo.asset.hash }) },
+            { op: "put", table: "designs", record: withPicture(picture.asset.hash) },
+          ],
+        })).map((p) => [p.code, p.table, p.code === "missingAsset" && p.hash]),
+      ).toEqual([
+        ["missingAsset", "businesses", logo.asset.hash],
+        ["missingAsset", "designs", picture.asset.hash],
+      ]);
+      await put(
+        { op: "put", table: "assets", record: logo.asset, bytes: logo.bytes },
+        { op: "put", table: "assets", record: picture.asset, bytes: picture.bytes },
+        { op: "put", table: "businesses", record: business("biz1", { logo: logo.asset.hash, signature: logo.asset.hash }) },
+        { op: "put", table: "designs", record: withPicture(picture.asset.hash) },
+      );
+      for (const [hash, usedBy] of [
+        [logo.asset.hash, { table: "businesses", id: "biz1" }],
+        [picture.asset.hash, { table: "designs", id: "des1" }],
+      ] as const) {
+        expect(await refusal(store, { writes: [{ op: "delete", table: "assets", id: hash }] })).toEqual([
+          expect.objectContaining({ code: "assetInUse", usedBy }),
+        ]);
+      }
+    });
+
+    it("named by an issued record's frozen design — its pictures — are in use for good (DS3)", async () => {
+      const pdf = await pdfAsset(80);
+      const picture = await pdfAsset(81);
+      const document = issued(draft(), 1);
+      const record = issuedRecord(document, pdf.asset.hash);
+      const frozen = design("des1");
+      frozen.sections[0]!.columns[0]!.blocks.push({ kind: "image", source: "picture", asset: picture.asset.hash, width: 80 });
+      const withDesign = { ...record, design: { designId: document.designId, design: JSON.parse(JSON.stringify(frozen)) } };
+      expect(
+        (await refusal(store, {
+          writes: [
+            { op: "put", table: "assets", record: pdf.asset, bytes: pdf.bytes },
+            { op: "put", table: "documents", record: document },
+            { op: "put", table: "issuedRecords", record: withDesign },
+          ],
+        })).map((p) => (p.code === "missingAsset" ? p.hash : `${p.code}: ${p.message}`)),
+      ).toEqual([picture.asset.hash]);
+      await put(
+        { op: "put", table: "assets", record: pdf.asset, bytes: pdf.bytes },
+        { op: "put", table: "assets", record: picture.asset, bytes: picture.bytes },
+        { op: "put", table: "documents", record: document },
+        { op: "put", table: "issuedRecords", record: withDesign },
+      );
+      expect(await refusal(store, { writes: [{ op: "delete", table: "assets", id: picture.asset.hash }] })).toEqual([
+        expect.objectContaining({ code: "assetInUse", usedBy: { table: "issuedRecords", id: "doc1" } }),
+      ]);
+    });
+
     it("named by a tombstoned draft are still in use: the draft can be restored", async () => {
       const pdf = await pdfAsset(5);
       await store.putAsset(pdf.asset, pdf.bytes);

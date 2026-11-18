@@ -107,6 +107,11 @@ interface DocumentFields {
   /** Free text at the foot of the page (legal mentions, a reminder). */
   footerText?: string;
   /**
+   * Where the buyer can pay online (a PayPal.me or Stripe link, any text):
+   * printed as a QR with the link beneath, where the design has a link QR.
+   */
+  paymentLink?: string;
+  /**
    * Show the Tax column and line even while every rate is 0. Absent: they show
    * only when some rate is not 0.
    */
@@ -176,6 +181,13 @@ export type Document = DraftDocument | IssuedDocument;
  * real number and keeps every number readable aloud.
  */
 export type DocumentNumber = string;
+/**
+ * The longest payment link a document holds. Its QR stays small enough to
+ * scan at the sizes a design prints it (a 300-character link is a version
+ * 13 code at level M: 69 modules, 1.4 pt each at 96 pt).
+ */
+export const PAYMENT_LINK_MAX = 300;
+
 export const DocumentNumberSchema = z
   .string()
   .max(16, { error: "A document number is at most 16 characters" })
@@ -206,6 +218,7 @@ const documentShape = {
   notes: z.string().exactOptional(),
   thankYou: z.string().exactOptional(),
   footerText: z.string().exactOptional(),
+  paymentLink: z.string().max(PAYMENT_LINK_MAX).exactOptional(),
   showTax: z.literal(true).exactOptional(),
   annexes: z.array(AnnexSchema),
   designId: DesignIdSchema,

@@ -342,7 +342,7 @@ corrects (`creditFor`: its id, number and issue date).
 **Design** — how an invoice looks: a **theme** (fonts, colours, sizes,
 density) and its **sections**, top to bottom, each a row of one to three
 columns of **blocks** (title, meta, party, items, totals, payment, notes,
-thank-you line, footer text, annexes, text, image) bound to the record.
+thank-you line, footer text, annexes, text, image, payment QR) bound to the record.
 Replaces slots and variants. Starter designs ship as data (`classic`,
 `columns`). *In the code since P1* (`packages/document`); sections since
 DS2 (design version 2); a design snapshot's `design` is one.
@@ -367,6 +367,22 @@ columns (snapping to even fractions), and their blocks moved between
 columns and sections, aligned and styled within the theme's roles. Every
 drag has arrow buttons beside it; every change is one undo step. *In the
 code since DS2.*
+
+**Logo** / **signature** / **picture** — the images a design prints
+(DS3). The logo and the signature are the **business's** (set in Business
+settings or from a logo block): every design that places one prints the
+user's own. A **picture** is the design's own image. Each is an asset,
+stored once by hash, scaled for print on the way in. Issuing freezes the
+logo and signature into the issued document's design as pictures.
+
+**Payment QR** — a QR code block that pays the document. **Transfer QR**:
+the EPC QR (European Payments Council, "SCT" version 002) a banking app
+reads to fill in a SEPA transfer — the payment account's holder, IBAN and
+BIC, the amount due in euros, the document's number; only for a euro
+invoice with a valid IBAN and something due. **Link QR**: the document's
+**payment link** (a PayPal.me or Stripe link, any text), printed beneath
+it; new documents start with the business's default link. *In the code
+since DS3.*
 
 **Starter design** / **saved design** — a starter is code, the same in every
 library, never stored and never changed by a user. A saved design ("your

@@ -1,4 +1,5 @@
 import {
+  AssetHashSchema,
   ClockStampSchema,
   DesignIdSchema,
   IdSchema,
@@ -188,7 +189,34 @@ export const BlockSchema = z.discriminatedUnion("kind", [
     style: TextStyleSchema.optional(),
     align: AlignSchema.optional(),
   }),
-  z.strictObject({ kind: z.literal("image"), hidden: HiddenSchema, source: z.literal("logo"), width: pt(16, 300), align: AlignSchema.optional() }),
+  z.strictObject({
+    kind: z.literal("image"),
+    hidden: HiddenSchema,
+    /**
+     * The business's logo or signature — each business's own, so a design
+     * (a starter too) prints the user's — or a picture this design holds,
+     * named by `asset`. Issuing turns the first two into pictures.
+     */
+    source: z.enum(["logo", "signature", "picture"]),
+    asset: AssetHashSchema.exactOptional(),
+    /** Its width, pt; its height follows the image. Never wider than its column. */
+    width: pt(16, 300),
+    align: AlignSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("qr"),
+    hidden: HiddenSchema,
+    /**
+     * `transfer`: the EPC QR for a SEPA transfer of the amount due (euros,
+     * an IBAN); `link`: the document's payment link, printed beneath it.
+     */
+    payload: z.enum(["transfer", "link"]),
+    /** Its side, pt, quiet zone included. */
+    size: pt(56, 200),
+    /** The transfer QR's line beneath ("Scan to pay by bank transfer"). */
+    caption: z.boolean(),
+    align: AlignSchema.optional(),
+  }),
 ]);
 export type Block = z.infer<typeof BlockSchema>;
 export type BlockKind = Block["kind"];
@@ -264,6 +292,20 @@ function checkSections(sections: readonly Section[], ctx: z.RefinementCtx): void
   if (missing.length > 0) {
     ctx.addIssue({ code: "custom", message: `An invoice always shows its ${missing.join(", ")}`, path: ["sections"] });
   }
+  // A picture names the asset it prints; the logo and the signature are the business's.
+  sections.forEach((s, i) =>
+    s.columns.forEach((c, j) =>
+      c.blocks.forEach((b, k) => {
+        if (b.kind === "image" && (b.source === "picture") !== (b.asset !== undefined)) {
+          ctx.addIssue({
+            code: "custom",
+            message: b.source === "picture" ? "A picture names its image" : `The ${b.source} is the business's: it names no image`,
+            path: ["sections", i, "columns", j, "blocks", k, "asset"],
+          });
+        }
+      }),
+    ),
+  );
   // One items table and one totals: the page editor places "Add line" by the table's end.
   for (const kind of ["items", "totals"] as const) {
     const n = sections.flatMap((s) => s.columns.flatMap((c) => c.blocks)).filter((b) => b.kind === kind).length;
@@ -306,6 +348,30 @@ export const DesignRecordSchema = DesignShape.extend({
 })
   .superRefine((d, ctx) => checkSections(d.sections, ctx))
   .refine((d) => !STARTERS.has(d.id), { error: "A saved design never takes a starter design's id", path: ["id"] });
+
+/**
+ * The images a design names itself (its pictures), by asset hash, once
+ * each. Reads any JSON — an issued record's frozen design is opaque to
+ * storage — and finds nothing in what is not a design.
+ */
+export function designAssets(design: unknown): string[] {
+  const out = new Set<string>();
+  const sections = (design as { sections?: unknown } | null)?.sections;
+  if (!Array.isArray(sections)) return [];
+  for (const s of sections) {
+    const columns = (s as { columns?: unknown } | null)?.columns;
+    if (!Array.isArray(columns)) continue;
+    for (const c of columns) {
+      const blocks = (c as { blocks?: unknown } | null)?.blocks;
+      if (!Array.isArray(blocks)) continue;
+      for (const b of blocks) {
+        const block = b as { kind?: unknown; asset?: unknown } | null;
+        if (block?.kind === "image" && typeof block.asset === "string") out.add(block.asset);
+      }
+    }
+  }
+  return [...out];
+}
 
 export interface DesignRecord extends Design {
   createdAt: string;

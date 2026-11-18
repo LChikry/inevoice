@@ -332,7 +332,7 @@ export const DesignSchema = DesignShape.superRefine((d, ctx) => checkSections(d.
  * design never takes one, so a draft's `designId` names one design or the
  * other. Append only: documents store them.
  */
-export const STARTER_DESIGN_IDS = ["classic", "columns"] as const;
+export const STARTER_DESIGN_IDS = ["classic", "columns", "bold", "minimal", "colourful", "letterhead", "compact", "creative"] as const;
 const STARTERS: ReadonlySet<string> = new Set(STARTER_DESIGN_IDS);
 
 /**

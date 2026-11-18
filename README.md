@@ -243,13 +243,27 @@ the part they protect — when a task removes one, it removes it here too.
     across compiler resets (`RenderClient` counts what each worker has).
     Images are stored as printed: rasters over 2000 px scaled down, GIF and
     WebP redrawn as PNG, SVG kept (`imageImport.ts`).
-57. **An image or QR that cannot print keeps its room in the PDF.** While
-    editing, its place is outlined with what goes there (or why a transfer
-    QR cannot be made); in print the same box is laid out undrawn — the
-    Page view is the PDF (invariant 44), page breaks included. The QR
+57. **A QR that cannot print keeps its room in the PDF; a missing image
+    takes none.** While editing, a QR's place is outlined with why it
+    cannot be made; in print the same box is laid out undrawn — the Page
+    view is the PDF (invariant 44), page breaks included. A logo or
+    signature the business has not set takes no room on the page nor in the
+    PDF (DS4: a starter with a logo block must not leave a gap on every
+    logo-less invoice); the Layout panel says it is missing. Nothing that
+    exists only while editing may take room: the table's end marker
+    (`items.end`) sits inside the table's block for that reason. The QR
     encoder is given to `recordView` (`ViewOptions.qr.draw`), never
     imported by it: it loads only where a design has a QR, off the first
     screen.
+58. **A number column is never narrower than its values' longest word.**
+    The items table narrows its other columns together so the item column
+    keeps room, but each keeps the width of its longest unbreakable value
+    (one measure a column): a long amount (rupiah, dong, a big total) never
+    prints over its neighbour. Since DS4 the item column may get less than
+    a third when a dozen columns print.
+59. **A choice made in one click is its own undo step** — a design picked in
+    the gallery, a currency, a language, a paper size (`CHOICE_FIELDS`),
+    however quickly the next follows; typed values still coalesce.
 
 ### The render module (`packages/render`)
 

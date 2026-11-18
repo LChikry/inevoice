@@ -31,7 +31,7 @@ export {
   type TextStyle,
   type Theme,
 } from "./design";
-export { BASE_THEME, CLASSIC, COLUMNS, STARTER_DESIGNS, starterDesign } from "./starters";
+export { BASE_THEME, BOLD, CLASSIC, COLOURFUL, COLUMNS, COMPACT, CREATIVE, LETTERHEAD, MINIMAL, STARTER_DESIGNS, starterDesign } from "./starters";
 export {
   accentUse,
   backgroundsOf,

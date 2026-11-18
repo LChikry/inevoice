@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-18, after DS3)
+## Hand-off — where the work stands (2026-11-18, after DS4)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -62,7 +62,7 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
 on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4, DS1, DS2, DS3. First-screen JS is 147.5 kB gzip (the entry and the chunks it
+SV4, DS1–DS4. First-screen JS is 147.5 kB gzip (the entry and the chunks it
 preloads; README invariant 50); the gate holds it under 150.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
@@ -103,6 +103,17 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 (the owner's); at 4× throttling, typing at 300 lines still waits over
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
+
+**Left by DS4 (2026-11-18; see its log entry).** (1) Gallery previews
+are small (~140 px): the designs differ most in their headers — crop to
+the top of page 1, or larger cards (critique, 31/40, notes folder, with
+`DS4-gallery-first-pages-2026-11-18.png`). (2) "All drafts" is offered on
+saved designs only. (3) A section filled with the accent (white text on
+it — the owner's green-banner reference) is not in the model: DS2's bands
+reach the table header and the amount due only. (4) A paragraph that
+breaks across pages (long notes) reports one field box spanning the break:
+the Page view's editor overlay for it is placed from the first page. (5)
+VoiceOver on the gallery (owner's).
 
 **Left by DS3 (2026-11-18; see its log entry).** (1) The logo is set in
 Business settings or from a logo block three levels down the Design tab;
@@ -156,7 +167,7 @@ bundled (precached: README invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** DS4 → DT1–DT5 → A1–A3 (A1 also gets: a
+**Next, in order:** DT1–DT5 → A1–A3 (A1 also gets: a
 design change compiles the whole document, ~75 ms of the ~100 ms a theme
 control takes — `evals/design.perf.ts`).
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
@@ -210,7 +221,7 @@ exactly as the PDF (README invariant 44).
 | DS1 | Theme editor | P1, PV1 | done (design changes ~100 ms median, over 100 ms p95 for fonts/tones: A1) |
 | DS2 | Layout editing: blocks, order, columns | DS1 | done (on-page dragging with guides: see the log) |
 | DS3 | Images, logo, signature, payment QR | DS2 | done |
-| DS4 | Design gallery | DS3 | todo |
+| DS4 | Design gallery | DS3 | done |
 | **Phase 6 — desktop** | | | |
 | DT1 | Electron shell, security baseline, utility process | M4 | todo |
 | DT2 | SQLite adapter, backups, issued-PDF folder | DT1, M3 | todo |
@@ -566,6 +577,21 @@ it, write it here as an amendment.
     from the network: the app is offline); encoding in the render worker
     (the Node tests and the issue path would each need it — the view takes
     the encoder as a dependency instead).
+
+30. **The gallery previews the user's own document, rendered in a worker
+    of its own** (2026-11-18, DS4). Each starter and saved design is shown
+    as this draft's first page in it — the user's names, lines and logo —
+    rendered by a second render worker started when "Change design" opens
+    and stopped when it closes, one design at a time, as an `<img>` of the
+    whole SVG cut to page 1 (`firstPageSvg`): no DOM cost, and the page's
+    worker never waits behind a preview. Eight previews take ~1.2 s on
+    the dev build. Rejected: static thumbnails made at build time (cheap,
+    but they show nobody's invoice and cannot exist for a saved design);
+    previews on the page's own worker (each would reset its compiler and
+    send the page a whole render after); a schematic drawn from the design
+    data (it would not show what the PDF will be). The starters grew to
+    eight (ids appended), each tested with the pagination series in every
+    pairing and with long, short, empty and right-to-left data.
 
 ## Open decisions — Owner
 
@@ -1254,6 +1280,33 @@ tested with the pagination series and with long, short, RTL and empty data.
 Apply, duplicate, save as my design.
 **Done when.** Each design passes the series tests; gallery screenshots.
 
+**Acceptance checks (written before implementing, 2026-11-18).**
+1. *Eight starters, really different:* Classic, Columns (the two-column
+   one), Bold, Minimal, Colourful, Letterhead, Compact, Creative — each
+   differs from every other in at least two of: font pairing, accent and
+   tones, layout of the header and parties, the table's and the amount
+   due's bands, density and margins. Ids are appended, never renamed.
+2. *Each one holds up:* the pagination series (0–40 lines, every font
+   pairing, the same page breaks as in Inter) passes for every starter;
+   so do long data (long names, addresses, titles, descriptions, notes, a
+   payment block full), short data (one line, no optional field), an empty
+   draft (no line, no client) and right-to-left data (Arabic names and
+   lines): no field outside the page's text width, no line split across
+   pages, no empty page, the header on page 1, Arabic set in Noto Sans
+   Arabic.
+3. *Each one passes the contrast checks* (`designContrast` finds nothing),
+   and prints the business's logo where it places one.
+4. *Gallery:* the Design tab's "Change design" shows every starter and
+   every saved design as a preview of *this* document's first page;
+   choosing one shows the draft in it (one undo step). Previews render off
+   the page's worker, so the page keeps editing at its usual speed.
+5. *Your designs:* duplicate any design (a starter too) into a new saved
+   design the draft then uses — "save as my design"; delete a saved one
+   (drafts on it keep their look; undo brings it back); use one for every
+   draft (one undo step). Each is one command and one undo step.
+6. Every control works from the keyboard, says what it did, and leaves
+   focus somewhere sensible.
+
 ---
 
 ## Phase 6 — desktop
@@ -1476,6 +1529,55 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-18 — DS4 closed: eight starter designs and the design
+  gallery.** Done alone (review not independent). *Acceptance checks:*
+  written first, in DS4's task text (1–6). *Starters:* Bold, Minimal,
+  Colourful, Letterhead, Compact, Creative join Classic and Columns (ids
+  appended; `STARTER_DESIGN_IDS`); each differs from every other in at
+  least two of fonts, colours, header, parties, bands, spacing (a test
+  holds it) and passes `designContrast`. *Tests:* the pagination series
+  (0–40 lines × 6 pairings) for all eight, the same breaks in every
+  pairing; long, short, empty and Arabic data for each, in edit and print
+  (no field outside the text width or past the foot, no split line, no
+  empty page, Noto Sans Arabic embedded). *Found by those tests and
+  fixed:* (1) a long amount printed over the tax column — number columns
+  now keep their values' longest word (README 58; DS2's "item column
+  keeps a third" yields when a dozen columns print — its test now says
+  so); (2) the table's end marker, edit-only, sat in a block of its own
+  and added block spacing while editing: Minimal's footer went to page 3
+  on the Page view and stayed on page 2 in the PDF — it now sits inside
+  the table's block (README 57); (3) a logo block without a logo kept
+  blank room in print (DS3's rule): Letterhead left a gap on every
+  logo-less invoice — a missing image now takes no room (README 57
+  amended); (4) Minimal set a one-line invoice on 2 pages in Inter: its
+  footer was retuned. A probe confirmed (1)'s fix by eye, not by test:
+  Typst reports a field's text width already clamped to its column, so no
+  field box can show the overlap (an assertion on it was removed as
+  unable to fail). *Engine:* `duplicateDesign` (with a draft: "save as my
+  design"), `deleteDesign` (tombstone; drafts keep their look; refused for
+  a starter), `useDesignForDrafts` — one undo step each; the `designs`
+  query carries each design; a design picked, a currency, a language, a
+  paper size are each their own undo step (README 59 — found live: four
+  quick picks undid as one). *UI:* "Change design" opens the gallery —
+  previews of this document in every starter and saved design, rendered
+  in a second worker (decision 30); "Save as my design"; Duplicate / All
+  drafts / Delete on saved designs; a note when the draft's design was
+  deleted. *Verified live* (dev, browser pane): eight previews in 1.2 s;
+  a pick reaches the page in 105–189 ms; Cmd+Z takes back one pick; save
+  as my design → "Classic (copy)"; duplicate → "(copy 2)"; all drafts →
+  "2 drafts"; Delete from the keyboard → announced, focus to "Your
+  designs", the draft kept its look; Cmd+Z brought it back. No failed
+  request after a clean reload. Gallery screenshots in the pane, and the
+  eight first pages side by side in the notes folder. *Not verified:*
+  VoiceOver; memory while the gallery's worker runs (one more WASM
+  instance, freed when it closes). *Measured* (`pnpm perf`, production
+  build, after the table's per-column measure): typing at 300 lines,
+  edit → page median 145 ms, p95 282 ms (DS2's runs: 163/300 and
+  136/258); at 4× CPU 258/941 ms (DS2: 244/871 — a little higher, within
+  the spread seen run to run; A1's). Theme controls as before (pairing
+  p95 160 ms). First screen 147.5 kB gzip (unchanged). Gate: 838 tests,
+  typecheck, build, evals 6/6. Critique 31/40 (single context).
 
 - **2026-11-18 — DS3 closed: logo, signature, pictures, payment QRs.**
   Done alone (review not independent). *Acceptance checks:* written first,

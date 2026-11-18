@@ -244,14 +244,17 @@
 
 // Where the items table ends, reported like a field's box but marking no
 // field (id `items.end`, nothing printed; edit mode only): the editor places
-// "Add line" there, which a table with no line has no row to place by.
-#let items-end = if editing { layout(avail => context {
+// "Add line" there, which a table with no line has no row to place by. It
+// sits in the table's own block: a block of its own would add the space
+// between blocks while editing only, and the Page view would then break
+// pages where the PDF does not (DS4: Minimal's footer went to page 3).
+#let items-end(width) = if editing { context {
   let p = here().position()
   [#metadata((
-    id: "items.end", page: p.page, x: p.x.pt(), y: p.y.pt(), w: avail.width.pt(), textW: 0pt.pt(), h: 0pt.pt(),
+    id: "items.end", page: p.page, x: p.x.pt(), y: p.y.pt(), w: width.pt(), textW: 0pt.pt(), h: 0pt.pt(),
     size: size-of("body").pt(), weight: 400, font: "Inter", color: "#000000", caps: false, align: repr(left), empty: false,
   ))<field>]
-}) }
+} }
 
 #let items-block(b, lines, colinfo, show-tax) = {
   // `custom:*` stands for every custom column the document prints, in order.
@@ -271,8 +274,17 @@
     let fixed = keys.filter(k => k != "item").map(column-width).sum(default: 0)
     let room = avail.width.pt() * 2 / 3
     let scale = if fixed > room { room / fixed } else { 1 }
+    let pad(i) = 16pt * calc.min(1, scale * 1.25) + if i == keys.len() - 1 and edged { 6pt } else { 0pt }
+    // …but never narrower than its values' longest word, or a long amount
+    // (rupiah, dong) prints over its neighbour: text wraps at its spaces, a
+    // number cannot. One measure a column, whatever the number of lines.
+    // (Headings are not counted: with a dozen columns, their words alone
+    // would leave the item column nothing.)
+    let longest(texts) = texts.map(t => t.split(" ")).flatten().fold("", (a, w) => if w.len() > a.len() { w } else { a })
+    let need(k, i) = measure(styled(resolve(none), longest(lines.map(l => l.cells.at(k, default: (text: "")).text)))).width + pad(i)
+    let widths = keys.enumerate().map(((i, k)) => if k == "item" { 1fr } else { calc.max(column-width(k) * scale * 1pt, need(k, i)) })
     table(
-      columns: keys.map(k => if k == "item" { 1fr } else { column-width(k) * scale * 1pt }),
+      columns: widths,
       // Gaps are left padding, not column-gutter: a gutter would break the rules.
       inset: (x, y) => (
         left: if x == 0 and not edged { 0pt } else if x == 0 { 6pt } else { 16pt * calc.min(1, scale * 1.25) },
@@ -293,8 +305,8 @@
       table.header(..keys.map(k => styled(header-style, colinfo.at(k).label))),
       ..lines.map(line => item-cells(line, keys, b.descriptions, colinfo)).flatten(),
     )
+    items-end(avail.width)
   })
-  items-end
 }
 
 // Rows of label and amount; the amount to pay set large — under an
@@ -463,9 +475,10 @@
     align(align-of(b.at("align", default: "left")), styled(resolve(b.at("style", default: none)), t))
   } else if k == "image" {
     // The business's logo or signature, or the design's picture; never
-    // wider than its column. Missing, an outline of its place says what goes
-    // there while editing — and the PDF keeps that room, undrawn, as it
-    // does for an empty value (the Page view is the PDF).
+    // wider than its column. Missing — a business with no logo yet — it
+    // takes no room, on the page or in the PDF: a starter with a logo block
+    // must not leave a gap at the head of every logo-less invoice (DS4).
+    // The Layout panel's chooser says it is missing and offers to add it.
     let key = if b.source == "picture" { b.at("asset", default: "") } else { b.source }
     let path = data.images.at(key, default: none)
     let a = align-of(b.at("align", default: "left"))
@@ -473,9 +486,6 @@
       let w = calc.min(b.width * 1pt, avail.width)
       if path != none {
         placed((kind: "image", key: key, drawn: "image"), align(a, image(path, width: w)))
-      } else {
-        let o = image-outline(w, calc.max(32pt, w * 0.35), data.imageNames.at(b.source))
-        placed((kind: "image", key: key, drawn: if editing { "outline" } else { "room" }), align(a, if editing { o } else { hide(o) }))
       }
     })
   } else if k == "qr" {

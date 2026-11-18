@@ -10,6 +10,7 @@ import { FIXTURE_IDS, ls001, LS001_PAYMENTS } from "./fixtures";
 import { MAIN, typstFiles } from "./generate";
 import { FONT_PAIRINGS } from "./options";
 import { CLASSIC, COLUMNS, STARTER_DESIGNS } from "./starters";
+import { designContrast } from "./contrast";
 import { ADDABLE_BLOCKS, addBlock } from "./layout";
 import { qrSvg } from "./qr";
 
@@ -322,14 +323,17 @@ describe("layout (DS2)", () => {
     expect(ids).toContain("paymentAccount.rib");
   });
 
-  it("keeps a third of the table for the item column however many custom columns print", () => {
+  it("narrows the other columns for the item column however many custom columns print — never below their values", () => {
     const doc = ls001({ lineCount: 3 });
     doc.columns = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, name: `Column ${i + 1}`, type: "number" as const }));
     expect(DocumentSchema.safeParse(doc).success).toBe(true);
     const { boxes } = render(CLASSIC, doc);
     const title = boxes.find((b) => b.id === `lines.${doc.lines[0]!.id}.title`)!;
     const content = 595.28 - CLASSIC.margins.left - CLASSIC.margins.right;
-    expect(title.w).toBeGreaterThanOrEqual(content / 3 - 1);
+    // DS2 kept the item column a third of the table, and squeezed the amounts
+    // ("MAD 1,440.00" does not break) over their neighbours to do it. Since
+    // DS4 a value always fits its column, and the item column takes what is left.
+    expect(title.w).toBeGreaterThanOrEqual(content / 5);
     // Without custom columns the fixed ones fit as they are.
     const plain = render(CLASSIC, ls001({ lineCount: 3 })).boxes.find((b) => b.id === `lines.${doc.lines[0]!.id}.title`)!;
     expect(plain.w).toBeGreaterThan(title.w);
@@ -423,17 +427,12 @@ describe("images and payment QRs (DS3)", () => {
     writeFileSync(join(out, "ls-001-images-and-qr.pdf"), pdf(design, euro(), { logo: LOGO, signature: SIG }));
   });
 
-  it("outlines the place of an image there is none of while editing, and keeps that room, undrawn, in print", () => {
+  it("takes no room for an image there is none of — a business with no logo yet — on the page or in the PDF", () => {
     const design = withAll();
-    const edit = render(design, euro(), "edit");
-    const print = render(design, euro(), "print");
-    const images = (r: typeof edit) => r.placed.filter((p) => p.kind === "image");
-    expect(images(edit).map((p) => [p.key, p.drawn])).toEqual([["logo", "outline"], ["signature", "outline"]]);
-    expect(images(print).map((p) => [p.key, p.drawn])).toEqual([["logo", "room"], ["signature", "room"]]);
-    // The same room, at the same place: the Page view is the PDF.
-    expect(images(print).map((p) => [p.page, p.y.toFixed(2), p.h.toFixed(2)])).toEqual(images(edit).map((p) => [p.page, p.y.toFixed(2), p.h.toFixed(2)]));
-    const at = new Map(edit.boxes.map((b) => [`${b.id}@${b.page},${b.y.toFixed(2)}`, b]));
-    for (const b of print.boxes) expect(at.has(`${b.id}@${b.page},${b.y.toFixed(2)}`), `${b.id} moved`).toBe(true);
+    for (const mode of ["edit", "print"] as const) expect(render(design, euro(), mode).placed.filter((p) => p.kind === "image"), mode).toEqual([]);
+    // The title sits where it would without a logo block.
+    const y = (d: Design) => render(d, euro(), "print").boxes.find((b) => b.id === "issueDate")!.y;
+    expect(y(design)).toBeCloseTo(y(CLASSIC), 3);
   });
 
   it("draws the EPC transfer QR of the amount due, and the link QR with its link beneath", () => {
@@ -486,6 +485,110 @@ describe("images and payment QRs (DS3)", () => {
       last = pages;
       // Everything fits its page: nothing hangs past the bottom margin.
       for (const p of placed) expect(p.y + p.h, `${p.key} at ${n} lines`).toBeLessThanOrEqual(841.89 - CLASSIC.margins.bottom + 0.5);
+    }
+  });
+});
+
+describe("every starter holds up (DS4)", () => {
+  const PAGE = { width: 595.28, height: 841.89 };
+  const PARAGRAPHS = new Set(["notes", "footerText"]);
+  /** LS-001 with long values everywhere a user can type one. */
+  const long = (): Document => {
+    const d = ls001({ lineCount: 12 });
+    const words = (n: number) => Array.from({ length: n }, (_, i) => ["consulting", "integration", "calibration", "Międzynarodowe", "verification", "Aufwandsentschädigung"][i % 6]).join(" ");
+    return {
+      ...d,
+      seller: {
+        ...d.seller,
+        name: "Kestrel Labs Société à Responsabilité Limitée — Ingénierie et Instrumentation Avancées",
+        address: { lines: ["Avenue Hassan II, Immeuble Les Jardins de l'Atlas, 4ème étage, bureau 12", "Quartier industriel Sidi Bernoussi"], city: "Casablanca", postalCode: "20250", country: "MA" },
+        contact: { email: "facturation.departement.comptabilite@kestrellabs-instrumentation.example", phone: "+212 5 37 00 00 00" },
+      },
+      buyer: { ...d.buyer!, name: "Łódź Systems Spółka z ograniczoną odpowiedzialnością Oddział w Warszawie", address: { lines: ["ul. Marszałkowska 142 lok. 18, Centrum Biurowe Królewska Brama"], city: "Warszawa", postalCode: "00-061", country: "PL" } },
+      lines: d.lines.map((l, i) => ({ ...l, title: `${words(4 + (i % 5))} ${i}`, ...(i % 2 === 0 ? { description: words(30) } : {}), quantity: "1250.5", unitPrice: 987654321 })),
+      notes: words(80),
+      footerText: words(40),
+      paymentAccount: { id: "acc-long", holder: "Kestrel Labs Société à Responsabilité Limitée", bankName: "Banque Populaire du Centre-Sud, agence Casablanca Anfa", iban: "MA64 0110 0000 0000 1234 5678 9012", bic: "BCPOMAMC", rib: "190810000000123456789012", accountNumber: "0000123456789012", routingCode: "190810" },
+    } as Document;
+  };
+  /** One line, nothing optional. */
+  const short = (): Document => {
+    const d = ls001({ lineCount: 1 });
+    const { discount: _d, dueDate: _due, terms: _t, paymentAccount: _p, ...rest } = d;
+    return { ...rest, annexes: [], lines: d.lines.map((l) => ({ ...l, citations: [], description: undefined }) as never), buyer: { name: "Acme", address: { lines: [] }, taxIds: [] } } as unknown as Document;
+  };
+  /** A new draft: no line, no client. */
+  const empty = (): Document => {
+    const d = ls001({ lineCount: 0 });
+    const { buyer: _b, discount: _d, ...rest } = d;
+    return { ...rest, annexes: [] } as unknown as Document;
+  };
+  /** Arabic names, address and lines. */
+  const rtl = (): Document => {
+    const d = ls001({ lineCount: 8 });
+    return {
+      ...d,
+      buyer: { ...d.buyer!, name: "شركة الأطلس للتجارة والخدمات", address: { lines: ["شارع محمد الخامس، رقم ٤٢"], city: "الرباط", country: "MA" } },
+      lines: d.lines.map((l, i) => ({ ...l, title: `خدمات الاستشارة الهندسية ${i + 1}`, citations: [], ...(i % 2 ? { description: "تشمل المعايرة والتحقق في الموقع" } : {}) })),
+      annexes: [],
+      notes: "شكراً لتعاملكم معنا. يرجى الدفع خلال ثلاثين يوماً.",
+    } as Document;
+  };
+  const cases = [
+    ["long data", long],
+    ["short data", short],
+    ["an empty draft", empty],
+    ["right-to-left data", rtl],
+  ] as const;
+
+  for (const design of STARTER_DESIGNS) {
+    for (const [name, make] of cases) {
+      it(`${design.id}: ${name} stays within the page`, () => {
+        const doc = make();
+        if (name === "long data") writeFileSync(join(out, `holds-${design.id}-long.pdf`), pdf(design, doc));
+        for (const mode of ["print", "edit"] as const) {
+          const { boxes, pages } = render(design, doc, mode);
+          const left = design.margins.left - 0.5;
+          const right = PAGE.width - design.margins.right + 0.5;
+          for (const b of boxes) {
+            expect(b.x, `${mode}: ${b.id} starts left of the margin`).toBeGreaterThanOrEqual(left);
+            expect(b.x + b.w, `${mode}: ${b.id} runs past the right margin`).toBeLessThanOrEqual(right);
+            // A paragraph may break across pages (notes, footer text): its box is the whole paragraph's.
+            if (!PARAGRAPHS.has(b.id)) expect(b.y + b.h, `${mode}: ${b.id} runs past the page's foot`).toBeLessThanOrEqual(PAGE.height - design.margins.bottom + 0.5);
+          }
+          expect(boxes.find((b) => b.id === "issueDate")?.page, `${mode}: the header on page 1`).toBe(1);
+          for (const line of doc.lines) {
+            const parts = boxes.filter((b) => b.id.startsWith(`lines.${line.id}.`));
+            expect(new Set(parts.map((p) => p.page)).size, `${mode}: ${line.id} split`).toBe(1);
+          }
+          const used = new Set(boxes.map((b) => b.page));
+          for (let p = 1; p <= pages; p++) expect(used.has(p), `${mode}: page ${p} empty`).toBe(true);
+        }
+        if (name === "right-to-left data") expect(pdf(design, doc).toString("latin1")).toContain("NotoSansArabic");
+      });
+    }
+  }
+
+  it("are eight, each different from the others in at least two ways, and pass the contrast checks", () => {
+    expect(STARTER_DESIGNS.map((d) => d.id)).toEqual(["classic", "columns", "bold", "minimal", "colourful", "letterhead", "compact", "creative"]);
+    const traits = (d: Design) => ({
+      fonts: `${d.theme.font.heading}/${d.theme.font.body}`,
+      colours: JSON.stringify(d.theme.color),
+      header: JSON.stringify([d.sections[0]].map((s) => [s!.columns.length, s!.shaded, s!.divider, s!.columns.map((c) => c.blocks.map((b) => b.kind))])),
+      parties: JSON.stringify(d.sections.slice(1).filter((s) => s.columns.some((c) => c.blocks.some((b) => b.kind === "party"))).map((s) => [s.columns.length, s.shaded, s.divider])),
+      bands: JSON.stringify(d.sections.flatMap((s) => s.columns.flatMap((c) => c.blocks)).map((b) => (b.kind === "items" ? [b.header, b.rows] : b.kind === "totals" ? b.due : null)).filter(Boolean)),
+      spacing: JSON.stringify([d.theme.density, d.margins, d.theme.size]),
+    });
+    for (const a of STARTER_DESIGNS) {
+      for (const b of STARTER_DESIGNS) {
+        if (a === b) continue;
+        const ta = traits(a);
+        const tb = traits(b);
+        const differ = (Object.keys(ta) as Array<keyof typeof ta>).filter((k) => ta[k] !== tb[k]);
+        expect(differ.length, `${a.id} vs ${b.id}: ${differ.join(", ")}`).toBeGreaterThanOrEqual(2);
+      }
+      expect(designContrast(a), a.id).toEqual([]);
+      expect(parseDesign(JSON.parse(JSON.stringify(a))), a.id).toMatchObject({ ok: true });
     }
   });
 });

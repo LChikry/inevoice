@@ -23,6 +23,7 @@ import { BUNDLED_FONTS } from "@inevoice/render";
 import { useEffect, useId, useRef, useState } from "react";
 import { useCommand, useQuery } from "../engine";
 import { MARGIN_MM, mmToPt, ptToMm } from "./designUnits";
+import { DesignGallery, type PreviewSource } from "./DesignGallery";
 import { LayoutEditor, TableOptions, type BusinessImages } from "./LayoutPanel";
 
 /** The page's width, pt, by paper size. */
@@ -39,7 +40,7 @@ const PAPER_WIDTH = { a4: 595.28, letter: 612 } as const;
  * reads well; a colour picked freely is checked against WCAG AA where it
  * prints, with a one-click fix.
  */
-export function DesignPanel({ doc, design, editable }: { doc: Document; design: Design; editable: boolean }) {
+export function DesignPanel({ doc, design, editable, preview }: { doc: Document; design: Design; editable: boolean; preview: PreviewSource }) {
   const run = useCommand();
   const library = useQuery({ type: "designs" });
   const saved = library?.designs ?? [];
@@ -58,6 +59,8 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
         set: (which, hash) => void run({ type: "editBusiness", id: owner.id, edit: { op: "set", path: [which], value: hash } }),
       }
     : undefined;
+  const [browsing, setBrowsing] = useState(false);
+  const [said, say] = useState("");
   const use = accentUse(design);
   const problems = designContrast(design);
   usePreviewFonts();
@@ -66,33 +69,28 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
     <div className="design-panel">
       <section className="side-section" aria-labelledby="design-heading">
         <h2 id="design-heading">Design</h2>
-        <label className="field">
-          <span>Shown in</span>
-          <select
-            disabled={!editable}
-            value={doc.designId}
-            onChange={(e) => void run({ type: "editDocument", id: doc.id, edit: { op: "set", path: ["designId"], value: e.target.value } })}
-          >
-            <optgroup label="Starters">
-              {STARTER_DESIGNS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </optgroup>
-            {saved.length > 0 ? (
-              <optgroup label="Your designs">
-                {saved.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            {/* A saved design deleted since, or one not in this library yet: still the one shown. */}
-            {!starter && !saved.some((d) => d.id === doc.designId) ? <option value={doc.designId}>{design.name}</option> : null}
-          </select>
-        </label>
+        <div className="design-current">
+          <span className="design-current-name">{design.name}</span>
+          {editable ? (
+            <button
+              type="button"
+              className="btn btn-small"
+              aria-expanded={browsing}
+              aria-controls={`gallery-${doc.id}`}
+              onClick={() => setBrowsing(!browsing)}
+            >
+              {browsing ? "Close the designs" : "Change design"}
+            </button>
+          ) : null}
+        </div>
+        {editable && library !== undefined && !starter && !saved.some((d) => d.id === design.id) ? (
+          <p className="side-note">Deleted from your designs: this draft keeps it until you choose another.</p>
+        ) : null}
+        {browsing && editable ? (
+          <div id={`gallery-${doc.id}`}>
+            <DesignGallery doc={doc} saved={saved} source={preview} say={say} />
+          </div>
+        ) : null}
         {!editable ? (
           <p className="side-note">An issued document keeps the design it was issued in.</p>
         ) : starter ? (
@@ -107,6 +105,22 @@ export function DesignPanel({ doc, design, editable }: { doc: Document; design: 
             ) : null}
           </>
         )}
+        {editable ? (
+          <button
+            type="button"
+            className="btn btn-small btn-quiet design-save"
+            onClick={() =>
+              void run({ type: "duplicateDesign", designId: design.id, documentId: doc.id }).then(
+                (r) => r.ok && say("Saved as your own design, now used by this draft: it is under Your designs. Ctrl/Cmd+Z goes back."),
+              )
+            }
+          >
+            Save as my design
+          </button>
+        ) : null}
+        <p className="visually-hidden" role="status" aria-live="polite">
+          {said}
+        </p>
       </section>
 
       <fieldset className="side-section design-group" disabled={!editable}>

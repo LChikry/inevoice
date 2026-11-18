@@ -37,6 +37,7 @@ import {
   freezeImages,
   imagePath,
   DesignRecordSchema,
+  isStarterId,
   parseDesign,
   starterDesign,
   type Design,
@@ -169,6 +170,9 @@ const SCHEMAS = {
 } as const;
 
 /** What a design edit may change; its blocks are DS2's, the rest the record's own. */
+/** A document's fields set by a choice (a select, the gallery), not typed: each change is its own undo step. */
+const CHOICE_FIELDS: ReadonlySet<string> = new Set(["designId", "currency", "language", "paperSize"]);
+
 const DESIGN_FIELDS: ReadonlySet<string> = new Set(["name", "theme", "margins", "pageFooter", "sections"]);
 
 /** One record's part of a command: the patches that made it and undo it. */
@@ -415,6 +419,12 @@ export class Engine {
         return this.editDocument(client, commandId, c.id, c.edit, c.continues === true);
       case "editDesign":
         return this.editDesign(client, commandId, c);
+      case "duplicateDesign":
+        return this.duplicateDesign(client, commandId, c.designId, c.documentId);
+      case "deleteDesign":
+        return this.deleteDesign(client, commandId, c.designId);
+      case "useDesignForDrafts":
+        return this.useDesignForDrafts(client, commandId, c.designId);
       case "duplicateDocument":
         return this.duplicateDocument(client, commandId, c.id, c.newId);
       case "deleteDraft": {
@@ -771,8 +781,11 @@ export class Engine {
     if (!made) return Promise.resolve({ ok: true });
     this.validate("documents", made.next);
     // Typing coalesces: a field's keystrokes, or a column's name or formula, are one undo step.
+    // A choice made in one click — a design from the gallery, a currency — is a step of its own
+    // (README 54's rule for designs), however quickly the next one follows.
+    const chosen = edit.op === "set" && edit.path.length === 1 && CHOICE_FIELDS.has(String(edit.path[0]));
     const coalesce =
-      edit.op === "set"
+      edit.op === "set" && !chosen
         ? `documents/${id}/${JSON.stringify(edit.path)}`
         : edit.op === "editColumn" && (edit.changes.name !== undefined || edit.changes.formula !== undefined) && Object.keys(edit.changes).length === 1
           ? `documents/${id}/column/${edit.columnId}/${Object.keys(edit.changes)[0]}`
@@ -864,6 +877,81 @@ export class Engine {
    * keeps its look), else the starter of that id, else Classic — a design
    * not here yet (sync, an import in progress) shows in Classic until it is.
    */
+  /** A design the user can pick: a starter, or a live saved one. Anything else is refused. */
+  private pickableDesign(id: string): Design {
+    if (isStarterId(id)) return starterDesign(id);
+    const saved = this.records.designs.get(id);
+    if (!saved || saved.deletedAt !== undefined) throw refuse("notFound", "That design is not in this library");
+    return designOf(saved);
+  }
+
+  private duplicateDesign(client: string, commandId: string, designId: string, documentId: string | undefined): Promise<CommandResult> {
+    const from = this.pickableDesign(designId);
+    const doc = documentId === undefined ? undefined : this.get("documents", documentId);
+    if (doc && (doc.status !== "draft" || doc.deletedAt !== undefined)) throw refuse("refused", "An issued document keeps the design it was issued in");
+    const id = this.newId();
+    const taken = [...this.records.designs.values()].filter((d) => d.deletedAt === undefined).map((d) => d.name);
+    const record: DesignRecord = {
+      ...structuredClone(from),
+      id,
+      name: copyName(from.name, taken, "copy"),
+      createdAt: new Date(this.now()).toISOString(),
+      lastChange: this.currentStamp(),
+    };
+    this.validate("designs", record);
+    const changes: Array<RecordChange & { record: Document | DesignRecord }> = [
+      {
+        table: "designs",
+        id,
+        // Created whole, so undoing the step tombstones it (as for any record made here).
+        forward: [{ op: "replace", path: [], value: record as never }],
+        inverse: [{ op: "add", path: ["deletedAt"], value: new Date(this.now()).toISOString() }],
+        record,
+      },
+    ];
+    if (doc) {
+      const pointed = this.produce("documents", doc, (draft) => {
+        draft.designId = id;
+      });
+      if (pointed) {
+        this.validate("documents", pointed.next);
+        changes.push({ table: "documents", id: doc.id, ...pointed, record: pointed.next });
+      }
+    }
+    return this.commit(client, commandId, "duplicateDesign", changes, { label: doc ? "Save as my design" : "Duplicate design" }).then((r) =>
+      r.ok ? { ok: true, value: id } : r,
+    );
+  }
+
+  private deleteDesign(client: string, commandId: string, designId: string): Promise<CommandResult> {
+    if (isStarterId(designId)) throw refuse("refused", "A starter design is part of the app: it cannot be deleted");
+    const saved = this.records.designs.get(designId);
+    if (!saved) throw refuse("notFound", "That design is not in this library");
+    if (saved.deletedAt !== undefined) return Promise.resolve({ ok: true });
+    const at = new Date(this.now()).toISOString();
+    const made = this.produce("designs", saved, (draft) => {
+      draft.deletedAt = at;
+    })!;
+    // The drafts on it keep their look: `resolveDesign` reads a tombstoned design.
+    return this.commit(client, commandId, "deleteDesign", [{ table: "designs", id: designId, ...made, record: made.next }], { label: "Delete design" });
+  }
+
+  private useDesignForDrafts(client: string, commandId: string, designId: string): Promise<CommandResult> {
+    this.pickableDesign(designId);
+    const changes: Array<RecordChange & { record: Document | DesignRecord }> = [];
+    for (const doc of this.records.documents.values()) {
+      if (doc.status !== "draft" || doc.deletedAt !== undefined || doc.designId === designId) continue;
+      const made = this.produce("documents", doc, (draft) => {
+        draft.designId = designId;
+      });
+      if (!made) continue;
+      this.validate("documents", made.next);
+      changes.push({ table: "documents", id: doc.id, ...made, record: made.next });
+    }
+    if (changes.length === 0) return Promise.resolve({ ok: true });
+    return this.commit(client, commandId, "useDesignForDrafts", changes, { label: "Use design for all drafts" });
+  }
+
   private resolveDesign(id: string): Design {
     const saved = this.records.designs.get(id);
     return saved ? designOf(saved) : starterDesign(id);
@@ -1396,7 +1484,7 @@ export class Engine {
     }
     const designs = [...this.records.designs.values()]
       .filter((d) => d.deletedAt === undefined)
-      .map((d) => ({ id: d.id, name: d.name, usedBy: usedBy.get(d.id) ?? 0 }))
+      .map((d) => ({ id: d.id, name: d.name, usedBy: usedBy.get(d.id) ?? 0, design: designOf(d) }))
       .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
     return { designs };
   }

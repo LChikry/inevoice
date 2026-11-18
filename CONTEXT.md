@@ -390,6 +390,16 @@ design") is a record of the user's own (`designs`, PLAN decision 27), made
 when a starter is first changed from the **theme editor** — "Classic
 (edited)" — and edited in place after that; deleting one tombstones it, and
 a draft that still names it keeps its look. *In the code since DS1.*
+The starters (DS4, in the gallery's order): **Classic**, **Columns**,
+**Bold**, **Minimal**, **Colourful**, **Letterhead**, **Compact**,
+**Creative**.
+
+**Design gallery** — the Design tab's *Change design*: every starter and
+every saved design as a preview of the document's own first page; choosing
+one shows the draft in it. A saved design can be **duplicated**,
+**deleted** (undo brings it back) or used for **all drafts**; *Save as my
+design* copies the design in use into a saved one the draft then uses.
+*In the code since DS4.*
 
 **Theme editor** — the side panel's **Design** tab beside the Page view: the
 draft's design, its **font pairing** (a heading and a body family chosen to

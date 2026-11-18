@@ -194,6 +194,19 @@ export const CommandSchema = z.discriminatedUnion("type", [
    * undo step, as typing does; any other value is a step of its own.
    */
   z.strictObject({ type: z.literal("editDesign"), documentId: IdSchema, edit: SetSchema }),
+  /**
+   * A saved copy of a design — a starter or a saved one (DS4): "Bold
+   * (copy)". With `documentId`, that draft is shown in the copy ("save as
+   * my design"). One undo step. Answers the copy's id.
+   */
+  z.strictObject({ type: z.literal("duplicateDesign"), designId: IdSchema, documentId: IdSchema.optional() }),
+  /**
+   * Delete a saved design (tombstoned): it leaves the list; the drafts that
+   * use it keep their look, and undo brings it back. A starter cannot be.
+   */
+  z.strictObject({ type: z.literal("deleteDesign"), designId: IdSchema }),
+  /** Show every draft in one design — issued documents keep theirs — as one undo step. */
+  z.strictObject({ type: z.literal("useDesignForDrafts"), designId: IdSchema }),
   z.strictObject({ type: z.literal("duplicateDocument"), id: IdSchema, newId: IdSchema.optional() }),
   z.strictObject({ type: z.literal("deleteDraft"), id: IdSchema }),
   /** Issue a draft. Its warnings must have been shown: `acceptWarnings` says they were. */

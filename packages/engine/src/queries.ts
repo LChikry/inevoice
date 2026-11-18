@@ -90,6 +90,8 @@ export interface DesignSummary {
   name: string;
   /** Live drafts shown in it. */
   usedBy: number;
+  /** The design itself: the gallery previews it. */
+  design: Design;
 }
 
 export interface Designs {

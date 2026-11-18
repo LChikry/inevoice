@@ -20,3 +20,10 @@ export function useRenderClient(): RenderClient {
   client ??= new RenderClient(create);
   return client;
 }
+
+/** The app's way to start a render worker: for a second client of one's own (the design gallery's previews). */
+export function useRenderWorkerFactory(): () => Worker {
+  const create = useContext(RenderContext);
+  if (!create) throw new Error("useRenderWorkerFactory outside a RenderProvider");
+  return create;
+}

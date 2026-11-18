@@ -787,7 +787,7 @@ describe("designs (DS1, PLAN decision 27)", () => {
     const copyId = h.doc(draft).designId;
     expect(copyId).not.toBe("classic");
     expect(view(h, draft).design).toMatchObject({ id: copyId, name: "Classic (edited)", theme: { color: { accent: "#1d4ed8" } } });
-    expect(designs(h)).toEqual([{ id: copyId, name: "Classic (edited)", usedBy: 1 }]);
+    expect(designs(h)).toEqual([{ id: copyId, name: "Classic (edited)", usedBy: 1, design: expect.objectContaining({ id: copyId }) }]);
     expect(await h.storage.get("designs", copyId)).toMatchObject({ name: "Classic (edited)" });
 
     await h.ok({ type: "undo" });
@@ -825,7 +825,7 @@ describe("designs (DS1, PLAN decision 27)", () => {
     const id = h.doc(draft).designId;
     const other = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
     await h.ok({ type: "editDocument", id: other, edit: { op: "set", path: ["designId"], value: id } });
-    expect(designs(h)).toEqual([{ id, name: "Classic (edited)", usedBy: 2 }]);
+    expect(designs(h)).toEqual([{ id, name: "Classic (edited)", usedBy: 2, design: expect.objectContaining({ id }) }]);
     await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: ["name"], value: "House style" } });
     await h.ok({ type: "editDesign", documentId: other, edit: { op: "set", path: ["theme", "color", "accent"], value: "#0f766e" } });
     expect(h.doc(other).designId).toBe(id); // a saved design is edited in place, not copied again
@@ -974,6 +974,61 @@ describe("designs (DS1, PLAN decision 27)", () => {
     expect(report.problems).toEqual([]);
     expect(backup.library().businesses[0]!.logo).toBe(logo);
     expect(new TextDecoder().decode((await backup.engine.readAsset(logo))!.bytes)).toBe("logo");
+  });
+
+  it("takes back one design pick at a time, however quickly they follow (DS4)", async () => {
+    const h = await harness();
+    const { draft } = await setUp(h);
+    for (const id of ["bold", "minimal", "creative"]) {
+      await h.ok({ type: "editDocument", id: draft, edit: { op: "set", path: ["designId"], value: id } });
+      h.clock.now += 300;
+    }
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).designId).toBe("minimal");
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).designId).toBe("bold");
+  });
+
+  it("saves any design as the user's own, deletes one (its drafts keep their look), uses one for every draft (DS4)", async () => {
+    const h = await harness();
+    const { draft, biz, client } = await setUp(h);
+    // "Save as my design" on a starter: a copy, the draft on it — one undo step.
+    const mine = (await h.ok({ type: "duplicateDesign", designId: "bold", documentId: draft })) as string;
+    expect(h.doc(draft).designId).toBe(mine);
+    expect(designs(h).map((d) => [d.name, d.usedBy])).toEqual([["Bold (copy)", 1]]);
+    await h.ok({ type: "undo" });
+    expect(h.doc(draft).designId).toBe("classic");
+    expect(designs(h)).toEqual([]);
+    await h.ok({ type: "redo" });
+    expect(h.doc(draft).designId).toBe(mine);
+    // A copy of a copy is numbered, not "(copy) (copy)"; it leaves the draft where it is.
+    h.clock.now += 2000;
+    const again = (await h.ok({ type: "duplicateDesign", designId: mine })) as string;
+    expect(designs(h).map((d) => d.name).sort()).toEqual(["Bold (copy 2)", "Bold (copy)"]);
+    expect(h.doc(draft).designId).toBe(mine);
+    expect(designs(h).find((d) => d.id === again)!.design.theme).toEqual(designs(h).find((d) => d.id === mine)!.design.theme);
+
+    // Deleting a design the draft uses: gone from the list, the draft keeps its look; undo brings it back.
+    await h.ok({ type: "deleteDesign", designId: mine });
+    expect(designs(h).map((d) => d.id)).toEqual([again]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view(h, draft).design).toMatchObject({ id: mine, theme: { color: { accent: "#1d4ed8" } } });
+    await h.ok({ type: "undo" });
+    expect(designs(h).map((d) => d.id).sort()).toEqual([mine, again].sort());
+    expect(await h.run({ type: "deleteDesign", designId: "classic" })).toMatchObject({ ok: false, error: { code: "refused" } });
+
+    // One design for every draft — issued documents keep theirs — as one undo step.
+    const second = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    const issued = (await h.ok({ type: "createDraft", businessId: biz, clientId: client })) as string;
+    const line = h.doc(issued).lines[0]!.id;
+    await h.ok({ type: "editDocument", id: issued, edit: { op: "set", path: ["lines", { id: line }, "title"], value: "Audit" } });
+    await h.ok({ type: "editDocument", id: issued, edit: { op: "set", path: ["lines", { id: line }, "tax"], value: { category: "S", rate: "20" } } });
+    await h.ok({ type: "issue", id: issued, acceptWarnings: true });
+    const before = h.doc(issued).designId;
+    await h.ok({ type: "useDesignForDrafts", designId: "creative" });
+    expect([h.doc(draft).designId, h.doc(second).designId, h.doc(issued).designId]).toEqual(["creative", "creative", before]);
+    await h.ok({ type: "undo" });
+    expect([h.doc(draft).designId, h.doc(second).designId]).toEqual([mine, h.library().businesses[0]!.defaults.designId]);
   });
 
   it("keeps saved designs across a restart, in backups, and in the .invoice package of a draft that uses one", async () => {

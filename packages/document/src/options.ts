@@ -73,10 +73,14 @@ export const MARGIN_PRESETS: ReadonlyArray<{ id: string; name: string; margins: 
 /** The spacing the density slider offers: compact to airy (the schema allows 0.6–1.6). */
 export const DENSITY = { min: 0.75, max: 1.3, step: 0.05 } as const;
 
-/** A name for a starter's copy that no live design has yet: "Classic (edited)", then "(edited 2)"… */
-export function copyName(starter: string, taken: readonly string[]): string {
-  const base = starter.slice(0, 60); // a name is at most 80 characters
+/**
+ * A name for a copy that no live design has yet: "Classic (edited)" (a
+ * starter changed) or "Bold (copy)" (duplicated), then "(… 2)", "(… 3)".
+ * A copy of a copy keeps one suffix: "Bold (copy)" copied is "Bold (copy 2)".
+ */
+export function copyName(name: string, taken: readonly string[], word: "edited" | "copy" = "edited"): string {
+  const base = name.replace(/ \((edited|copy)( \d+)?\)$/, "").slice(0, 60); // a name is at most 80 characters
   const names = new Set(taken);
-  if (!names.has(`${base} (edited)`)) return `${base} (edited)`;
-  for (let n = 2; ; n++) if (!names.has(`${base} (edited ${n})`)) return `${base} (edited ${n})`;
+  if (!names.has(`${base} (${word})`)) return `${base} (${word})`;
+  for (let n = 2; ; n++) if (!names.has(`${base} (${word} ${n})`)) return `${base} (${word} ${n})`;
 }

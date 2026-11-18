@@ -136,6 +136,15 @@ function DocumentOpen({
       }),
     [doc, view.totals, editable, adding, images.paths, qr],
   );
+  // The gallery's previews (DS4): this document in print, in any design.
+  const preview = useMemo(
+    () => ({
+      data: (d: Design) =>
+        recordView(doc, view.totals, { mode: "print", images: images.paths, ...(draw ? { qr: { kinds: qrKinds(d), draw } } : {}) }).data,
+      images: images.files,
+    }),
+    [doc, view.totals, images, draw],
+  );
   // Whose Han characters these most likely are: the client's country, the
   // business's, then the browser's languages (the font loaded for them).
   const han = useMemo(
@@ -271,7 +280,7 @@ function DocumentOpen({
           <div role="tabpanel" id="side-design" aria-labelledby="side-tab-design">
             <ErrorBoundary region="the design" id="design">
               <Suspense fallback={<div className="design-panel" aria-busy="true" />}>
-                <DesignPanel doc={doc} design={design} editable={editable} />
+                <DesignPanel doc={doc} design={design} editable={editable} preview={preview} />
               </Suspense>
             </ErrorBoundary>
           </div>

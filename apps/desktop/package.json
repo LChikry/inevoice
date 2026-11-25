@@ -1,0 +1,35 @@
+{
+  "name": "@inevoice/desktop",
+  "productName": "Inevoice",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "build:dev-tools": "tsc --noEmit && INEVOICE_DEV_TOOLS=1 node build.mjs",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@inevoice/core": "workspace:*",
+    "@inevoice/document": "workspace:*",
+    "@inevoice/engine": "workspace:*",
+    "@inevoice/formats": "workspace:*",
+    "@inevoice/pdf": "workspace:*",
+    "@inevoice/render": "workspace:*",
+    "@inevoice/storage": "workspace:*",
+    "@inevoice/ui": "workspace:*",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.4",
+    "electron": "45.4.1",
+    "vite": "8.1.5"
+  }
+}

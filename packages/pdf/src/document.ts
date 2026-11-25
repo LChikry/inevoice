@@ -48,10 +48,15 @@ function annexDocuments(language: Language, annexes: readonly ExportAnnex[]): An
   }));
 }
 
-/** The document's pages, then each annex stamped: the PDF that is sent. Its pages alone when it has no annex. */
-export async function sentPdf(pages: Uint8Array, language: Language, annexes: readonly ExportAnnex[]): Promise<Uint8Array> {
+/**
+ * The document's pages, then each annex stamped: the PDF that is sent. Its
+ * pages alone when it has no annex. `bannerFont`: the banners' font (Inter
+ * 600) when the caller has it — the issue renderer does, and on the desktop
+ * must give it (`mergeWithAnnexes`).
+ */
+export async function sentPdf(pages: Uint8Array, language: Language, annexes: readonly ExportAnnex[], bannerFont?: Uint8Array): Promise<Uint8Array> {
   if (annexes.length === 0) return pages;
-  return mergeWithAnnexes(pages, annexDocuments(language, annexes));
+  return mergeWithAnnexes(pages, annexDocuments(language, annexes), bannerFont);
 }
 
 /**

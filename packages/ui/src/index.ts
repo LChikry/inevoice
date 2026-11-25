@@ -6,4 +6,5 @@ export { RenderProvider, useRenderClient } from "./render";
 export { armThrow, catchUnhandled, ErrorBoundary, ErrorNotices, reportError } from "./errors";
 export { RenderBench } from "./next/RenderBench";
 export { AppShell, parseRoute, type Route } from "./app/AppShell";
+export { StorageError } from "./app/StorageError";
 export { DocumentScreen } from "./page/DocumentScreen";

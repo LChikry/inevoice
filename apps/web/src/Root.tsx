@@ -1,11 +1,10 @@
 import { broadcastTransport, EngineClient } from "@inevoice/engine";
-import { AppShell, armThrow, EngineProvider, RenderBench, RenderProvider, reportError } from "@inevoice/ui";
+import { AppShell, armThrow, EngineProvider, RenderBench, RenderProvider, reportError, StorageError } from "@inevoice/ui";
 import "@inevoice/ui/page.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
 import { ENGINE_CHANNEL, ENGINE_HOLDER } from "./names";
 import { UpdateBanner } from "./UpdateBanner";
-import { StorageError } from "./ui/StorageError";
 
 /**
  * The app. This tab starts its engine worker — which serves only if it wins
@@ -69,7 +68,7 @@ export function Root() {
       </RenderProvider>
     );
   }
-  if (failure) return <StorageError details={failure} />;
+  if (failure) return <StorageError details={failure} hint="closing any other Inevoice tabs first can help" />;
   if (!connected) return <div className="loading">Loading…</div>;
   return (
     <EngineProvider client={client}>

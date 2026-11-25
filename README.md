@@ -34,8 +34,19 @@ pnpm install
 pnpm dev          # Vite dev server on :5173
 pnpm test         # vitest, in Node (one file in jsdom)
 pnpm typecheck
-pnpm build
+pnpm build        # the web app (apps/web/dist) and the desktop app (apps/desktop/dist)
+pnpm start:desktop  # the desktop app, as last built (Electron)
 ```
+
+The desktop app (`apps/desktop`, task DT1) runs what `pnpm build` built:
+`pnpm --filter @inevoice/desktop build:dev-tools` builds it with the
+development tools in (Developer › Seed the worked example, which wipes the
+library file and seeds the worked example; `__seedFixture()` in its
+DevTools does the same). Its library is
+`~/Library/Application Support/Inevoice/library.sqlite` on macOS (the app's
+data folder elsewhere), a SQLite file any SQLite tool opens; its log is
+`~/Library/Logs/Inevoice/inevoice.log` — main's, the utility process's and
+the window's console in one place.
 
 Timings are taken on a performance build: `pnpm --filter @inevoice/web
 build:perf` (production React with the development tools below), served by
@@ -58,8 +69,9 @@ packages/core        the data model and domain functions: record/ (business,
                      checks, credit notes), format/ (money, dates, labels),
                      formula/ (the formula language, computed columns)
 packages/storage     the storage port: port.ts, rules.ts (every rule, once),
-                     memory and IndexedDB adapters, one contract suite; the
-                     tables include the user's saved designs (DS1)
+                     memory, IndexedDB and SQLite (node:sqlite; desktop,
+                     `@inevoice/storage/sqlite`) adapters, one contract
+                     suite; the tables include the user's saved designs (DS1)
 packages/engine      the engine: commands, op log, undo, subscriptions,
                      issuing, archives; the view↔engine protocol, EngineClient
 packages/formats     what leaves and comes back: the backup and the .invoice
@@ -78,10 +90,23 @@ packages/ui          the views (React), talking only to the engine: app/
                      the Design tab — the theme editor),
                      sheet/ (the Sheet view: grid, keyboard, Columns panel,
                      import from CSV/XLSX and export to CSV)
-apps/web             the application: Root, the engine and render workers,
-                     names, the dev seed
+apps/web             the web application: Root, the engine and render workers,
+                     names, the dev seed (the worked example itself is
+                     `@inevoice/ui/dev`, shared with the desktop)
+apps/desktop         the desktop application (Electron, DT1): main (windows,
+                     menu, the app protocol, the utility process's life),
+                     preload (the `window.inevoice` bridge), utility (engine +
+                     SQLite + issue renderer), renderer (the same packages/ui;
+                     the page's render worker); build.mjs
 spikes/typst         rendering-engine spike (not built; see its README)
 ```
+
+On the desktop the processes are: **main** (Electron's: windows, menu, the
+`inevoice://app` protocol, starting the utility process), the **window**
+(sandboxed renderer: the UI and the page's render worker) and the **utility
+process** (Node: the engine, the SQLite library, issuing's renderer). The
+window's engine traffic goes over a `MessageChannelMain` port straight to
+the utility process; main only hands out the ports.
 
 Dependencies point one way: `core` knows nothing of the others; `document`
 depends on `core`; `storage` on `core` and the design model
@@ -415,6 +440,46 @@ the part they protect — when a task removes one, it removes it here too.
     `ui`, which keep side effects. `evals/bundle.check.ts` holds the size
     in the gate.
 
+### The desktop (`apps/desktop`, DT1)
+
+60. **Main never carries data.** It hands each window one end of a
+    `MessageChannelMain` and the utility process the other; every engine
+    message goes over that port. A utility process that dies is started
+    again and every window gets a new port; the views resend what was
+    unanswered (applied once, by command id). Main's own IPC (connect, quit,
+    the dev reset) is refused from any frame but the app's top frame, and
+    the utility process's control messages are parsed by
+    `shared/messages.ts`.
+61. **A Blob never crosses an Electron port as itself.** It arrives as
+    `null`, silently (Electron 45). `portTransport` (`@inevoice/engine`)
+    carries the Blobs of a `command` and a `result` as bytes, in order with
+    the messages around them; a new message that can hold a Blob must be
+    added to its `carriesBlobs`.
+62. **Every response of `inevoice://app` carries the app's CSP; only the
+    render worker's script adds `'unsafe-eval'`.** typst.ts 0.7's compiler
+    builds functions from strings at start, so without it no page can be
+    drawn — but every test passes, and so does the web, which has no
+    policy. The worker is told by its file name (`render.worker-*.js`,
+    `policyFor` in `main/protocol.ts`): renaming `render.worker.ts`, or a
+    second entry with that name, changes who may evaluate strings. The
+    desktop eval draws LS-001 to catch it.
+63. **The menu has no Undo or Redo item.** A menu item with Cmd+Z takes
+    the key before the page and runs Chromium's text undo, not the
+    engine's (invariant 45); likewise no zoom items (Cmd+=/− are the Page
+    view's).
+64. **One app, one writer of the library file.** A second launch focuses
+    the first (single-instance lock): two engines would each hold the
+    library in memory and write over each other. Quitting asks every
+    window to settle its commands (at most 3 s), then the utility process
+    awaits `idle()` and closes the file before it exits (killed after 5 s).
+65. **Code the utility process runs never finds a file by
+    `new URL(path, import.meta.url)`.** A browser bundle rewrites that URL
+    to the emitted file; the Node bundle does not, and the path is wrong.
+    Such bytes come from the caller (the banner font, `sentPdf`'s
+    `bannerFont`) or by `?url` (fonts and WASM, read from the utility's own
+    `assets/`). Issuing failed this way (DT1; the desktop eval issues
+    LS-001).
+
 ### The database's name
 
 19. **The app's IndexedDB database is `"inevoice"`.** The engine worker,
@@ -429,7 +494,13 @@ the part they protect — when a task removes one, it removes it here too.
 In the code since M3; the engine (M4) is its only user.
 
 20. **`IndexedDbStorage(name)` has no default name.** The app names its
-    database; each test opens a fresh one.
+    database; each test opens a fresh one. Likewise `SqliteStorage(path)`:
+    the desktop's is `<userData>/library.sqlite`; tests use `":memory:"`.
+    The SQLite adapter plans and writes a changeset inside one
+    `BEGIN IMMEDIATE`; a SQLite transaction survives `await`s, so 22 is
+    Dexie's alone. Records are stored as JSON (every record is JSON by its
+    schema); the columns beside `value` are copies kept for keys and
+    indexes, never read as the record.
 21. **Every rule of `apply` is in `rules.ts`, once.** An adapter supplies
     reads of what it stores (`Stored`) and writes the plan `planChangeset`
     returns, in the same transaction; it never checks a rule itself, or two
@@ -465,16 +536,19 @@ in jsdom: `packages/render/src/patch.test.ts`, because the property it guards
   defect back. Today: no frame of the page painted at another size while
   typing, field boxes on their text across a 300-line document, one undo
   step for an IME composition, Cmd/Ctrl+Z from a non-Latin layout, two
-  fields undone one at a time.
+  fields undone one at a time. `desktop.eval.ts` launches the built
+  desktop app (`apps/desktop/dist`, macOS) in a profile of its own: LS-001
+  drawn under the CSP, edited, undone and kept over a restart; LS-001
+  issued by the utility process; the security baseline seen from the page.
 - **`pnpm perf`** (`evals/*.perf.ts`, not in the gate) measures the
   budgets on the production build in Chrome, plain and at 4× CPU, and
   writes them to `evals/.perf/`: `budgets.perf.ts` (register, Sheet view,
   typing at 300 lines), `design.perf.ts` (each theme-editor control on
-  LS-001). The CPU throttle seems to slow the page's thread more than the
+  LS-001), `desktop.perf.ts` (the desktop's cold start to a usable Home). The CPU throttle seems to slow the page's thread more than the
   render worker's: 4× hardly moves the compile-bound times measured so far.
 - `packages/storage/src/contract.test.ts` is the port's contract: every
   case runs against every adapter in its `adapters` list, through
-  `StoragePort` alone — a new adapter (SQLite, DT2) is added there. Each
+  `StoragePort` alone — memory, IndexedDB and SQLite (DT1) all run it. Each
   data-guarding rule was checked by mutation (the M3 log lists them).
 - `packages/render/src/export.test.ts` lays out LS-001 with the WASM Typst
   the web ships, merges real annexes and reads the result back with pdf.js —

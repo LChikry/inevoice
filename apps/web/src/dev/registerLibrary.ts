@@ -15,7 +15,7 @@ import {
 } from "@inevoice/core";
 import { CLASSIC, FIXTURE_BUSINESS, fixtureLines, ls001 } from "@inevoice/document";
 import { writeArchive } from "@inevoice/formats";
-import { makePdf } from "./minimalPdf";
+import { makePdf } from "@inevoice/ui/dev";
 
 /**
  * `n` generated documents as a backup — for the register's budgets (SV3:

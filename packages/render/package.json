@@ -9,7 +9,8 @@
     "./node": "./src/node.ts",
     "./base.css": "./src/typst-base.css",
     "./worker": "./src/worker.ts",
-    "./host": "./src/host-entry.ts"
+    "./host": "./src/host-entry.ts",
+    "./issue": "./src/issue.ts"
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",

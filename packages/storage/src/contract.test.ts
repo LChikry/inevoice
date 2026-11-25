@@ -20,6 +20,7 @@ import {
 } from "./fixtures";
 import { IndexedDbStorage } from "./indexeddb";
 import { MemoryStorage } from "./memory";
+import { SqliteStorage } from "./sqlite";
 import {
   ChangesetRejected,
   type Changeset,
@@ -31,13 +32,15 @@ import {
 /**
  * The contract every v3 storage adapter keeps, run against each of them.
  * Everything here goes through `StoragePort` alone, so an adapter for a new
- * backend (SQLite, task DT2) is added to `adapters` and must pass it as is.
+ * backend is added to `adapters` and must pass it as is (SQLite was, in DT1).
  */
 
 const adapters: Array<[string, () => StoragePort]> = [
   ["MemoryStorage", () => new MemoryStorage()],
   // fake-indexeddb, as every storage test: a fresh database per case.
   ["IndexedDbStorage", () => new IndexedDbStorage(`v3-${crypto.randomUUID()}`)],
+  // node:sqlite, a fresh in-memory database per case.
+  ["SqliteStorage", () => new SqliteStorage(":memory:")],
 ];
 
 /** The problems a changeset was refused with; fails the test if it was applied. */

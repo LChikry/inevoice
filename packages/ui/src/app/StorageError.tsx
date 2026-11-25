@@ -23,7 +23,11 @@ function TryAgain({ describedBy }: { describedBy: string }) {
   );
 }
 
-export function StorageError({ details }: { details: string }) {
+/**
+ * `hint`: what may help on this platform, before "Try again" (the web: other
+ * tabs holding the library; desktop: nothing).
+ */
+export function StorageError({ details, hint }: { details: string; hint?: string }) {
   const detailsRef = useRef<HTMLPreElement>(null);
   const [copy, setCopy] = useState<"idle" | "copied" | "selected">("idle");
   const copyDetails = async () => {
@@ -43,8 +47,8 @@ export function StorageError({ details }: { details: string }) {
     <main className="storage-state">
       <h1 id="storage-state-title">Inevoice could not open your data</h1>
       <p id="storage-state-body">
-        Nothing was deleted. Try again — closing any other Inevoice tabs first can help. If it
-        keeps happening, copy the details below into a bug report.
+        Nothing was deleted. Try again{hint ? ` — ${hint}` : ""}. If it keeps happening, copy the
+        details below into a bug report.
       </p>
       <pre className="storage-state-details" ref={detailsRef}>
         {details}

@@ -194,7 +194,16 @@ In the code (`packages/engine`, task M4).
 **Engine** — the one owner of the data: it keeps the library in memory,
 applies commands, writes them to storage with their operations, and answers
 queries. It runs off the UI thread — a worker on the web, one per origin
-(the tab whose worker holds the engine lock serves every tab).
+(the tab whose worker holds the engine lock serves every tab); the
+**utility process** on the desktop.
+
+**Utility process** (desktop) — the Node process that hosts the engine,
+the **library file** and issuing's renderer; each window talks to it over
+a port of its own, never through main.
+
+**Library file** (desktop) — the SQLite file the library lives in
+(`library.sqlite` in the app's data folder). On the web the library is the
+IndexedDB database `"inevoice"`.
 
 **Command** — one user intention sent to the engine (`editDocument`,
 `issue`, `undo`…), validated where it enters. Answered once its change is

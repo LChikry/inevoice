@@ -24,7 +24,11 @@ export type { FontFile };
  * each on-demand font that prints a character of it — what an issued record
  * keeps.
  */
-export function createPdfRenderer(fetchBytes: (url: string) => Promise<Uint8Array> = fetchFont) {
+export function createPdfRenderer(
+  fetchBytes: (url: string) => Promise<Uint8Array> = fetchFont,
+  /** The WASM streamed from its URL (a browser), or read as bytes through `fetchBytes` (Node: the desktop's utility process). */
+  options: { wasm: "url" | "bytes" } = { wasm: "url" },
+) {
   let bundled: Promise<FontFile[]> | undefined;
   const optional = new Map<OptionalFontId, FontFile>();
   let host: { renderer: WasmRenderer; ids: string } | undefined;
@@ -46,8 +50,8 @@ export function createPdfRenderer(fetchBytes: (url: string) => Promise<Uint8Arra
       const ids = [...optional.keys()].join();
       if (!host || host.ids !== ids) {
         const { host: renderer } = await WasmRenderer.start({
-          compilerModule: () => compilerWasm,
-          rendererModule: () => rendererWasm,
+          compilerModule: options.wasm === "bytes" ? () => fetchBytes(compilerWasm) : () => compilerWasm,
+          rendererModule: options.wasm === "bytes" ? () => fetchBytes(rendererWasm) : () => rendererWasm,
           fonts: [...base, ...optional.values()].map((f) => f.bytes),
           fallbackFamilies: [...optional.keys()].map((id) => OPTIONAL_FONTS[id].family),
         });

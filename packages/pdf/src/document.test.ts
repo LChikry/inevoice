@@ -1,4 +1,5 @@
-import { PDFDocument, degrees } from "pdf-lib";
+import { readFileSync } from "node:fs";
+import { PDFDict, PDFDocument, PDFName, degrees } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { annexBanner, draftFiles, issuedFiles, pageCount, sentPdf, splitSentPdf, type ExportAnnex } from "./document";
 
@@ -29,6 +30,21 @@ describe("a document's PDF files", () => {
   it("sends the document's pages, then each annex's, in order", async () => {
     const sent = await sentPdf(await pdfOf([500, 501]), "en", [await annex("A", [600]), await annex("B", [700, 701])]);
     expect(await widths(sent)).toEqual([500, 501, 600, 700, 701]);
+  });
+
+  it("stamps the banners in the font it is given, reading no file of its own", async () => {
+    // The desktop's issue path (a Node bundle) cannot find the module's own
+    // font file: there the font comes from the caller, who has it already.
+    const given = new Uint8Array(readFileSync(new URL("../../document/fonts/NotoSans_600SemiBold.ttf", import.meta.url)));
+    const sent = await sentPdf(await pdfOf([500]), "en", [await annex("A", [600])], given);
+    const doc = await PDFDocument.load(sent);
+    const fonts = doc.context
+      .enumerateIndirectObjects()
+      .map(([, o]) => o)
+      .filter((o): o is PDFDict => o instanceof PDFDict && o.get(PDFName.of("Type")) === PDFName.of("Font"))
+      .map((f) => String(f.get(PDFName.of("BaseFont"))));
+    expect(fonts.some((f) => f.includes("NotoSans"))).toBe(true);
+    expect(fonts.some((f) => f.includes("Inter"))).toBe(false);
   });
 
   it("sends the pages untouched when there is no annex", async () => {

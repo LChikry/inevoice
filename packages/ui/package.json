@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./page.css": "./src/next/page.css",
-    "./app.css": "./src/app/app.css"
+    "./app.css": "./src/app/app.css",
+    "./shell.css": "./src/app/shell.css",
+    "./dev": "./src/dev/index.ts"
   },
   "dependencies": {
     "@inevoice/core": "workspace:*",

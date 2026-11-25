@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { it } from "vitest";
-import { makePdf } from "../apps/web/src/dev/minimalPdf";
+import { makePdf } from "../packages/ui/src/dev/minimalPdf";
 
 /**
  * The library every eval starts from, as a backup the app restores through

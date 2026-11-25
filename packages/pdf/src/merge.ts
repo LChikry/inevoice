@@ -45,20 +45,33 @@ async function readAsset(url: URL): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-let fontBytes: Promise<Uint8Array> | undefined;
-function bannerFontBytes(): Promise<Uint8Array> {
-  fontBytes ??= readAsset(BANNER_FONT_URL);
-  return fontBytes;
+/**
+ * The banner's font: the one the caller gives, or this module's own copy of
+ * Inter 600, read from beside it. A caller that has the font already gives
+ * it — the desktop's issue path must: its Node bundle does not carry the
+ * file this URL names (a browser bundle rewrites the URL, a Node one does not).
+ */
+let ownFont: Promise<Uint8Array> | undefined;
+function bannerFontBytes(given?: Uint8Array): Promise<Uint8Array> {
+  if (given) return Promise.resolve(given);
+  // A read that failed is tried again next time, not remembered.
+  ownFont ??= readAsset(BANNER_FONT_URL).catch((err: unknown) => {
+    ownFont = undefined;
+    throw err;
+  });
+  return ownFont;
 }
 
-let coverage: Promise<(codePoint: number) => boolean> | undefined;
-/** Which codepoints the banner font can actually draw. */
-function bannerCoverage(): Promise<(codePoint: number) => boolean> {
-  coverage ??= bannerFontBytes().then((bytes) => {
+/** Which codepoints a banner font can actually draw, once per font. */
+const coverages = new WeakMap<Uint8Array, (codePoint: number) => boolean>();
+function bannerCoverage(bytes: Uint8Array): (codePoint: number) => boolean {
+  let covers = coverages.get(bytes);
+  if (!covers) {
     const font = fontkit.create(bytes) as { hasGlyphForCodePoint(cp: number): boolean };
-    return (cp: number) => font.hasGlyphForCodePoint(cp);
-  });
-  return coverage;
+    covers = (cp: number) => font.hasGlyphForCodePoint(cp);
+    coverages.set(bytes, covers);
+  }
+  return covers;
 }
 
 /**
@@ -202,13 +215,11 @@ async function bytesOf(a: AnnexDocument): Promise<Uint8Array> {
  * The price is the whole face (~160 kB deflated) per document, which is why
  * `appendStamped` only embeds when there is at least one annex to stamp.
  */
-async function prepareBanner(doc: PDFDocument) {
+async function prepareBanner(doc: PDFDocument, given?: Uint8Array) {
   doc.registerFontkit(fontkit);
-  const [font, canEncode] = await Promise.all([
-    bannerFontBytes().then((bytes) => doc.embedFont(bytes, { subset: false })),
-    bannerCoverage(),
-  ]);
-  return { font, canEncode };
+  const bytes = await bannerFontBytes(given);
+  const font = await doc.embedFont(bytes, { subset: false });
+  return { font, canEncode: bannerCoverage(bytes) };
 }
 
 /**
@@ -216,9 +227,9 @@ async function prepareBanner(doc: PDFDocument) {
  * page. Both export shapes are this same operation onto a different starting
  * document.
  */
-async function appendStamped(out: PDFDocument, annexes: readonly AnnexDocument[]): Promise<void> {
+async function appendStamped(out: PDFDocument, annexes: readonly AnnexDocument[], bannerFont?: Uint8Array): Promise<void> {
   if (annexes.length === 0) return;
-  const { font, canEncode } = await prepareBanner(out);
+  const { font, canEncode } = await prepareBanner(out, bannerFont);
 
   for (const a of annexes) {
     try {
@@ -239,13 +250,14 @@ async function appendStamped(out: PDFDocument, annexes: readonly AnnexDocument[]
 }
 
 /** Append each annex's pages after `invoiceBytes`, stamping a banner on its
- *  first page. Returns the merged PDF bytes. */
+ *  first page (in `bannerFont`, when given: Inter 600's bytes). Returns the merged PDF bytes. */
 export async function mergeWithAnnexes(
   invoiceBytes: Uint8Array,
   annexes: readonly AnnexDocument[],
+  bannerFont?: Uint8Array,
 ): Promise<Uint8Array> {
   const out = await PDFDocument.load(invoiceBytes);
-  await appendStamped(out, annexes);
+  await appendStamped(out, annexes, bannerFont);
   return out.save();
 }
 

@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { catchUnhandled, ErrorBoundary, reportError } from "@inevoice/ui";
 import { Root } from "./Root";
+import "@inevoice/ui/shell.css";
 import "./shell.css";
 
 // Development only: __seedFixture() wipes the library and seeds the worked

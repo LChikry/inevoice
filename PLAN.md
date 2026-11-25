@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-18, after DS4)
+## Hand-off — where the work stands (2026-11-25, after DT1)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -61,9 +61,12 @@ independent. Everything is on `main`; the gate is green (see the newest log
 entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
-on the web (desktop PDF/A waits for DT1/DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4, DS1–DS4. First-screen JS is 147.5 kB gzip (the entry and the chunks it
-preloads; README invariant 50); the gate holds it under 150.
+on the web (desktop PDF/A waits for DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
+SV4, DS1–DS4, DT1 (the desktop app: `pnpm build`, then `pnpm start:desktop`).
+First-screen JS is 148.7 kB gzip (the entry and the chunks it preloads;
+README invariant 50; DS4's log said 147.5, but its own commit rebuilt on
+2026-11-25 gives 148.7 chunk for chunk — DT1 added nothing); the gate
+holds it under 150, which is now close.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
 back — not every defect (CLAUDE.md › Verifying, the owner's rule).
@@ -103,6 +106,20 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 (the owner's); at 4× throttling, typing at 300 lines still waits over
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
+
+**Left by DT1 (2026-11-25; see its log entry).** (1) Windows and Linux:
+not launched (CI waits on R0; the VMs are DT4's); the desktop evals skip
+off macOS. (2) Electron's fuses are DT4's (the unpackaged app runs
+Electron's own binary). (3) The render worker's script may evaluate
+strings (typst.ts 0.7, README 62): worth an upstream issue to typst.ts —
+the owner's call, like P3's. (4) DT10, native Typst for the page, measured
+1.5–1.9× faster compiles. (5) A download (Download PDF) opens Electron's
+default save panel; native dialogs are DT3's. (6) The utility process
+keeps a closed window's undo history until it restarts (a window that
+crashes never says `bye`). (7) Typing Cmd+Z by hand on the desktop was
+not seen: the computer-use tool sends key positions, and on this Mac's
+AZERTY layout its Cmd+Z arrives as Cmd+W; the eval's Cmd+Z (a key event
+to the page) undoes, and the menu has no item that could take the key.
 
 **Left by DS4 (2026-11-18; see its log entry).** (1) Gallery previews
 are small (~140 px): the designs differ most in their headers — crop to
@@ -167,9 +184,11 @@ bundled (precached: README invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** DT1–DT5 → A1–A3 (A1 also gets: a
+**Next, in order:** DT2–DT5 (DT10 any time after DT1; before A1 if A1
+should calibrate on it) → A1–A3 (A1 also gets: a
 design change compiles the whole document, ~75 ms of the ~100 ms a theme
-control takes — `evals/design.perf.ts`).
+control takes — `evals/design.perf.ts`; the desktop's cold start is
+`evals/desktop.perf.ts`).
 Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
@@ -223,8 +242,8 @@ exactly as the PDF (README invariant 44).
 | DS3 | Images, logo, signature, payment QR | DS2 | done |
 | DS4 | Design gallery | DS3 | done |
 | **Phase 6 — desktop** | | | |
-| DT1 | Electron shell, security baseline, utility process | M4 | todo |
-| DT2 | SQLite adapter, backups, issued-PDF folder | DT1, M3 | todo |
+| DT1 | Electron shell, security baseline, utility process | M4 | done (CI on Windows/Linux waits on R0) |
+| DT2 | Backups, issued-PDF folder, crash-consistent library (adapter done in DT1) | DT1, M3 | todo |
 | DT3 | Native integration | DT1 | todo |
 | DT4 | Installers for all three OSes, unsigned | DT1 | todo |
 | DT5 | Updates: automatic on Windows/Linux, a notice on macOS | DT4 | todo |
@@ -232,6 +251,7 @@ exactly as the PDF (README invariant 44).
 | DT7 | Release pipeline on GitHub | DT4, DT5, R0 | waits on R0 |
 | DT8 | Microsoft Store listing (free, Microsoft-signed) | DT4, **Owner** | todo |
 | DT9 | Signed builds: Apple notarization, Windows signing | DT4, **Owner** | later (owner) |
+| DT10 | Native Typst for the desktop page renderer (measure first) | DT1 | todo |
 | **Phase 7 — alpha release** | | | |
 | A1 | Performance harness, budgets calibrated | PV2, SV1, DT2 | todo |
 | A2 | First run and onboarding | V1, SV3 | todo |
@@ -592,6 +612,35 @@ it, write it here as an amendment.
     data (it would not show what the PDF will be). The starters grew to
     eight (ids appended), each tested with the pagination series in every
     pairing and with long, short, empty and right-to-left data.
+
+31. **The desktop: a thin main, the engine in a utility process on
+    node:sqlite, the page renderer a worker in the window** (2026-11-25,
+    DT1). Main does windows, the menu, the `inevoice://app` protocol and
+    the utility process's life; it hands each window one end of a
+    `MessageChannelMain` and never carries an engine message. The utility
+    process hosts the engine on `SqliteStorage` — Node's own `node:sqlite`
+    (Electron 45's Node 24, SQLite 3.54, unflagged), so no native module is
+    rebuilt per Electron version (DT2's choice, made here because the
+    utility process needs a storage that lasts) — and issuing's renderer,
+    the same typst.ts WASM as the page, run in Node (one Typst build for
+    the page and every PDF: README 44). The page's renderer stays a worker
+    in the window, exactly as on the web: its SVG diffs, field boxes and
+    warm spare (README 32) are built on a worker; it is already off the
+    window's main thread and never passes through main; in the utility
+    process every render would share the engine's thread (a 300-line
+    compile, 90–170 ms, would delay commands). Measured for the record:
+    native Typst (`typst-ts-node-compiler`, same version) compiles 1.5–1.9×
+    faster than the WASM build — LS-001 11.6 against 17.0 ms, 300 lines 90
+    against 168 ms (compile + field query, median of 10, Node, this Mac) —
+    the case for **DT10** (A1's 300-line budget). The app's CSP has one
+    exception: typst.ts 0.7's compiler cannot start without evaluating
+    strings, so the render worker's script alone allows it (README 62).
+    Rejected: the engine in main (a busy main stalls every window's input
+    and menus); the page renderer in the utility process now (the reasons
+    above; DT10 measures it with native Typst); `better-sqlite3` (a native
+    module to rebuild and sign per platform, for nothing `node:sqlite`
+    lacks); a JSON-file stop-gap until DT2 (throwaway code, and a whole
+    file rewritten per keystroke); `'unsafe-eval'` for the whole app.
 
 ## Open decisions — Owner
 
@@ -1327,7 +1376,65 @@ Apply, duplicate, save as my design.
 edits LS-001; Electron's security checklist reviewed item by item in the log;
 cold start measured (budget ≤ 1.5 s).
 
+**Found while investigating (2026-11-25).** (a) The utility process needs a
+storage that lasts: Node has no IndexedDB, and the only desktop storage
+planned was DT2's SQLite adapter. DT1 takes the adapter itself — node:sqlite,
+which Electron 45's Node 24 provides unflagged (SQLite 3.54) — and DT2
+keeps backups, the issued-PDF folder and the kill-mid-write check. (b) A
+`Blob` posted from the window to the utility process over an Electron
+port arrives as `null`, silently (probed, Electron 45.4.1); backups and
+imports are Blobs. (c) Native Typst compiles 1.5–1.9× faster than the WASM
+build (LS-001: 11.6 against 17.0 ms; 300 lines: 90 against 168 ms, Node,
+this Mac), but the page's SVG diffs, field boxes and warm spare are built
+on a worker: see decision 31.
+
+**Acceptance checks** (written before implementing, 2026-11-25):
+1. `apps/desktop` on Electron's current stable (45.x), built by `pnpm build`
+   and typechecked by `pnpm typecheck`; `pnpm --filter @inevoice/desktop
+   start` launches the built app.
+2. Main does windows, menus, the protocol and the utility process's life
+   only: no record, command or query passes through it. The window's
+   engine traffic goes over a `MessageChannelMain` port straight to the
+   utility process; a reloaded window gets a new port; a utility process
+   that dies is started again and the window reconnects, its unanswered
+   commands resent (the engine applies each once).
+3. The utility process hosts the engine on `SqliteStorage` (in the app's
+   data folder) and the issue renderer; `SqliteStorage` passes the M3
+   contract suite as is.
+4. Every message crossing a boundary is validated: engine messages by the
+   protocol's schemas (as on the web), main ↔ utility control messages and
+   the preload's IPC by schemas of their own; IPC from any frame but the
+   app's own top frame is refused. A Blob crosses the port as bytes and
+   arrives a Blob (unit test), in order with the messages around it.
+5. Security, checked in the running app, not only in code:
+   `contextIsolation`, `sandbox`, no `nodeIntegration` (`require` and
+   `process` undefined in the page), `webSecurity` on; the app served from
+   `inevoice://app`, never `file://`; a strict CSP sent as a header on every
+   response (no `unsafe-eval`, no remote origin); navigation away and new
+   windows refused; every permission request and check denied; the preload
+   exposes one typed API through `contextBridge`, no Electron object.
+   Electron's security checklist reviewed item by item in the log.
+6. The same `packages/ui` as the web app. Live, in the built app: Home
+   opens; the worked example is seeded (development tools build); LS-001
+   opens; a field edited on the page and undone; a design switched in the
+   gallery; a PDF exported; the data still there after a reload and after
+   quitting and starting again. Main, utility and renderer logs free of
+   errors; no CSP violation.
+7. Cold start to a usable Home measured on this Mac (budget ≤ 1.5 s), cold
+   and warm, as is; the number reported, not "fast".
+8. Quitting waits for the engine's writes (`idle()`) before the utility
+   process ends: an edit typed just before Cmd+Q is there after a restart.
+
 ### DT2 — SQLite adapter, backups, issued-PDF folder
+
+**Amended 2026-11-25 (DT1).** DT1 needed a storage in the utility process
+and took the adapter: `SqliteStorage` (`@inevoice/storage/sqlite`,
+node:sqlite — decision 31) passes the contract suite, WAL with
+`synchronous = FULL`, the library at `<userData>/library.sqlite`, the
+unique keys in the database (`sqlite.test.ts`). What is left here:
+the kill-mid-write check, the snapshots and their restore, the issued-PDF
+folder — and a schema version in the file (`PRAGMA user_version`) before
+A4, when migrations come back.
 
 **Do.** SQLite adapter (choose `node:sqlite` if Electron's Node provides it
 unflagged, else `better-sqlite3` with electron-rebuild — record it) passing the
@@ -1368,6 +1475,15 @@ checksums.
   instructions for SmartScreen: *More info › Run anyway*. If cross-building
   from macOS fails, build inside the Windows VM.
 - **Linux:** AppImage and deb, `x64` and `arm64`.
+*From DT1:* flip Electron's fuses in the packaged app (`@electron/fuses`:
+`RunAsNode` off, `EnableNodeOptionsEnvironmentVariable` off,
+`EnableNodeCliInspectArguments` off, `EnableEmbeddedAsarIntegrityValidation`
+and `OnlyLoadAppFromAsar` on, `GrantFileProtocolExtraPrivileges` off,
+`EnableCookieEncryption` on) — the unpackaged app runs Electron's own
+binary, whose fuses DT1 cannot change; ship the utility's and the
+renderer's copies of Typst's WASM and fonts once (each is ~60 MB in `dist`
+today, the same files twice), and take the app menu's name from
+`productName` (unpackaged, macOS shows "Electron").
 **Done when.** On the Mac: a build *downloaded through a browser* (so it
 carries the quarantine flag) opens by following the written instructions —
 screenshots of each step. In the Windows and Linux VMs: each installer
@@ -1437,6 +1553,22 @@ code-signing policy page; the certificate names "SignPath Foundation" as
 publisher), or a purchased certificate. Signing secrets live in CI (DT7).
 **Done when.** No Gatekeeper or SmartScreen warning on clean machines;
 `spctl -a -vv` accepts the Mac app; the Mac app updates itself.
+
+### DT10 — Native Typst for the desktop page renderer (measure first)
+
+**Why.** Native Typst compiles 1.5–1.9× faster than the WASM build the page
+uses (decision 31: 300 lines, 90 against 168 ms) — the compile is what
+keeps typing at 300 lines over budget (hand-off item 3).
+**Do.** On the desktop, a render host behind `RenderClient`'s
+`WorkerLike` seam that compiles with `typst-ts-node-compiler` (in a
+process or worker of its own, never the engine's thread) and hands its
+vector output to the WASM SVG renderer the page patches from; field boxes
+from the native query. Check first that native and WASM lay out alike
+(README 44: the page is the PDF — the issue renderer is WASM) on the
+pagination series; ship the per-OS binaries (DT4).
+**Done when.** Edit → pixels at 300 lines measured on both hosts, plain
+and 4×; the faster ships only if every layout test agrees; else the
+numbers are logged and the task closed.
 
 ---
 
@@ -1529,6 +1661,127 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-11-25 — DT1 closed: the desktop app — Electron shell, security
+  baseline, utility process.** Done alone (review not independent: my own
+  diff against CLAUDE.md and the checks, with probes). *Acceptance checks:*
+  written first, in DT1's task text (1–8), with what the investigation
+  found (a–c). *Built:* `apps/desktop` on Electron 45.4.1 (the current
+  stable line; 45.5.0 was a day old and pnpm's release-age policy refused
+  it — not overridden; `allowBuilds: electron` lets its binary download):
+  main (`main/`: protocol, security, engineHost, menu), preload
+  (`window.inevoice`: connectEngine, onEngineFailed, onQuit, and in a
+  development tools build dev.resetLibrary), the utility process
+  (`utility/`: `SqliteStorage` + `Engine` + `createIssueRenderer`), the
+  renderer (the same `packages/ui`; the page's render worker in the
+  window, decision 31); `build.mjs` (Vite: renderer, CommonJS preload,
+  ES-module main and utility with every dependency bundled). Shared with
+  the web rather than copied: the issue renderer (`@inevoice/render/issue`,
+  the web's engine worker now uses it), the "could not open your data"
+  screen and the shell's CSS (`@inevoice/ui`, `@inevoice/ui/shell.css`),
+  the worked-example seed (`@inevoice/ui/dev`). New in packages:
+  `SqliteStorage` (contract suite: 66 cases green on SQLite; plus a
+  library reopened from its file, the database's own unique keys, a write
+  SQLite refuses rolling back the changeset — each probed: an exclusive
+  range bound, a dropped asset's bytes, an unparsed issued record, no
+  ROLLBACK, a non-unique number index each failed a test), `portTransport`
+  (Blobs as bytes, in order — probed: posting out of order and returning
+  bytes instead of a Blob each failed a test). *Found by running it, each
+  fixed and guarded:* (1) **no page could be drawn** under the app's CSP —
+  typst.ts 0.7's compiler builds six functions from strings at start
+  (four stand-in file callbacks and a stand-in package registry in its
+  Rust code, `new Function('m','return import(m)')` in its font loader),
+  whatever it is given (tried with an access model and a registry: the
+  same six); every unit test passed and the web, with no policy, was
+  fine. Only the render worker's script now allows it (README 62; unit
+  test of `policyFor`; the desktop eval fails with "The page could not be
+  drawn: Evaluating a string…" when the exception is removed). zod's
+  probe (`Function("")`, in a try) is the only other evaluation and falls
+  back. (2) **issuing failed**: `packages/pdf` found its banner font by
+  `new URL(…, import.meta.url)`, which the Node bundle does not rewrite —
+  ENOENT in the utility process, the draft never issued. `sentPdf` now
+  takes the banner font from its caller (the issue renderer has Inter 600
+  loaded; test: a given font is the one embedded), and a failed read of
+  its own copy is retried rather than cached (README 65; the desktop eval
+  fails when the font is not passed). (3) Node's `URL` gives a custom
+  scheme the origin `"null"`: the IPC sender check refused the app's own
+  window until `isAppUrl` compared scheme and host (unit test). (4) The
+  Developer menu acted on the focused window only. *Verified live* (the
+  built app, `build:dev-tools`, driven with the computer-use tools and
+  over CDP; screenshots and the exported PDF's first page in the notes
+  folder): Home opened; Developer › Seed the worked example stopped the
+  engine, deleted the library file, started a fresh engine, reloaded and
+  seeded; LS-001 drawn as on the web; a line's description edited on the
+  page (the rendered page held it, Undo became active), Cmd+Z took it back
+  — the key event sent to the page (CDP): the computer-use tool sends key
+  positions, and on this Mac's AZERTY layout its Cmd+Z reached the page as
+  Cmd+W (it closed nothing); the Edit menu lists Cut, Copy, Paste, Paste
+  and Match Style, Delete, Select All and macOS's own items, no Undo; the
+  gallery's previews rendered (its own render worker) and Colourful was
+  picked; Download PDF opened the save panel and wrote 5 pages (2 +
+  3 annex pages, Colourful, Typst 0.14.2 + pdf-lib); a title typed and the
+  app quit at once from the menu — the library file (read with `sqlite3`)
+  held it, the WAL checkpointed to 0 bytes, and the restarted app showed
+  it and Colourful; `kill -9` of the utility process: main started a new
+  one in 142 ms, the window reconnected by itself and an edit made after
+  it reached the file; issuing LS-001 (eval, built app): numbered
+  KESTREL-26-0001, its stored PDF 5 pages. Logs (main, `[utility]`,
+  `[renderer …]` in `~/Library/Logs/Inevoice/inevoice.log`): no error and
+  no CSP violation in use; two warnings from typst.ts's WASM loader
+  ("deprecated parameters for the initialization function"), as on the
+  web. *Measured:* cold start to a usable Home (launch → the register's
+  rows in the DOM and a frame painted; Playwright's Electron launcher, so
+  its CDP attach is counted): 1,085 ms on the first launch after a build
+  (no V8 code cache yet), then 538–613 ms, median 594 ms (6 runs; budget
+  1.5 s) — main ready in 47–114 ms, the library opened in 1–14 ms, the
+  window shown 322–590 ms after main started. The same measure is now
+  `evals/desktop.perf.ts` (`pnpm perf`): 480–506 ms, median 495 ms (8
+  launches, the evals' fixture library). Not measured: a first launch
+  after a reboot (the OS file cache was warm), 4× throttling (CDP
+  throttling applies to a page, not to a process start). The desktop
+  renderer's first screen is 148.4 kB gzip (from disk, not the network);
+  `dist` is 123 MB, the WASM and fonts twice (DT4). *Electron's security
+  checklist,* item by item (electronjs.org/docs/latest/tutorial/security):
+  1 secure content only — everything from `inevoice://app` (standard,
+  secure, fetch, code cache), remote fetch, image, script and frame
+  refused in the running app; 2 no Node for remote content — there is no
+  remote content, and `nodeIntegration` off everywhere (in workers and
+  subframes too); 3 context isolation — on (`require`, `process`,
+  `module` undefined in the page); 4 sandbox — `app.enableSandbox()` and
+  per window; 5 permission requests — every one refused and logged
+  (notifications, media, geolocation, clipboard-read seen refused live),
+  checks refused, device and display-media handlers refuse; one grant:
+  `clipboard-sanitized-write` for the app's own origin ("Copy details");
+  6 `webSecurity` on; 7 CSP — a header on every response: `default-src
+  'none'`, scripts `'self' 'wasm-unsafe-eval'`, no remote origin, no
+  inline script; seen live: a string timer, an inline script, a remote
+  script and an iframe all refused (`securitypolicyviolation`); the one
+  exception is the render worker (README 62); 8 no
+  `allowRunningInsecureContent`; 9 no experimental features; 10 no
+  `enableBlinkFeatures`; 11–12 `<webview>` — `webviewTag` off and
+  `will-attach-webview` refused; 13 navigation — `will-navigate`,
+  `will-redirect` and `will-frame-navigate` refuse anything not
+  `inevoice://app` (a clicked link and `location.href` seen refused and
+  logged; `file://` too); 14 new windows — the open handler denies
+  (`window.open` returned null, logged); 15 `shell.openExternal` — not
+  used; 16 current Electron — 45.4.1; 17 IPC senders — main's handlers
+  refuse any frame but the app's top frame, the utility's control
+  messages and the preload's payloads are checked; 18 no `file://` — the
+  app protocol resolves only files inside the renderer's folder (encoded
+  dots, backslashes, NUL, a symbolic link out all refused: unit test);
+  19 fuses — DT4's (the unpackaged app runs Electron's own binary;
+  `GrantFileProtocolExtraPrivileges` still shows as
+  `--allow-file-access-from-files` on the renderer until then); 20 no
+  Electron API exposed — the bridge gives five functions, no
+  `ipcRenderer`. Also: one instance (a second launch quit and left the
+  first, seen live), `nosniff`, COOP same-origin. *Evals:*
+  `evals/desktop.eval.ts` (3, part of `pnpm eval`, macOS): LS-001 drawn,
+  edited, undone, redone and kept over a restart; issued by the utility
+  process; the security baseline from the page — each defect put back
+  made its eval fail with the symptom. *Gate:* 925 tests, typecheck, both
+  builds, evals 9/9. *Not verified:* Windows and Linux (no CI before R0;
+  VMs are DT4's); VoiceOver (nothing new to read); the `impeccable`
+  critique (no new UI: the error screen moved, unchanged but for its hint).
 
 - **2026-11-18 — DS4 closed: eight starter designs and the design
   gallery.** Done alone (review not independent). *Acceptance checks:*

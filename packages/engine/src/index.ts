@@ -37,5 +37,6 @@ export {
   type Transport,
 } from "./protocol";
 export { serveAsLeader, serveEngine, type Locks } from "./host";
+export { portTransport, type PortEnd } from "./port";
 export { EngineClient, type AssetBytes } from "./client";
 export { dueDateFor } from "./edits";

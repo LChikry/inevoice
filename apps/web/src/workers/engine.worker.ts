@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { broadcastTransport, Engine, serveAsLeader, type IssueRenderer } from "@inevoice/engine";
+import { createIssueRenderer } from "@inevoice/render/issue";
 import { BYTES_STORE, IndexedDbStorage } from "@inevoice/storage";
 import { DATABASE, ENGINE_CHANNEL, ENGINE_LOCK, OLD_DATABASES } from "../names";
 
@@ -12,42 +13,8 @@ import { DATABASE, ENGINE_CHANNEL, ENGINE_LOCK, OLD_DATABASES } from "../names";
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const name = `w${crypto.getRandomValues(new Uint32Array(2)).join("")}`.slice(0, 40);
 
-/**
- * Issuing renders the PDF here, from the same design (the engine's, the
- * draft's own) and record view as the page. Typst (WASM, fonts) loads on the first issue only, and stays.
- */
-let renderer: ReturnType<typeof startRenderer> | undefined;
-function startRenderer() {
-  return Promise.all([import("@inevoice/render/host"), import("@inevoice/document"), import("@inevoice/document/qr"), import("@inevoice/pdf")]).then(
-    ([render, doc, qr, pdf]) => ({ render, pdfRenderer: render.createPdfRenderer(), doc, qr, pdf }),
-  );
-}
-const issueRenderer: IssueRenderer = {
-  async render(document, totals, annexes, design, images) {
-    renderer ??= startRenderer();
-    const { render, pdfRenderer, doc, qr, pdf: files } = await renderer;
-    // The design's images are its own by now (issuing froze the logo and signature into pictures).
-    const { data } = doc.recordView(document, totals, {
-      mode: "print",
-      images: Object.fromEntries(images.map((i) => [i.hash, i.path])),
-      qr: { kinds: doc.qrKinds(design), draw: (text) => qr.qrSvg(text).svg },
-    });
-    // The same font choice as the page made (the fonts loaded on demand).
-    const prefer = render.hanPreference([document.buyer?.address.country, document.seller.address.country], scope.navigator.languages);
-    const { pdf: pages, fonts } = await pdfRenderer.pdf(JSON.stringify(design), JSON.stringify(data), prefer, images);
-    // Stored as sent: the document's pages, then its annexes, stamped.
-    const sent = await files.sentPdf(new Uint8Array(pages), document.language, annexes);
-    return {
-      pdf: new Uint8Array(sent),
-      design: { designId: document.designId, design: JSON.parse(JSON.stringify(design)) },
-      fonts: fonts.map((f) => ({
-        bytes: new Uint8Array(f.bytes),
-        mediaType: f.name.endsWith(".otf") ? ("font/otf" as const) : ("font/ttf" as const),
-        originalName: f.name,
-      })),
-    };
-  },
-};
+// Issuing renders the PDF here (Typst loads on the first issue only, and stays).
+const issueRenderer: IssueRenderer = createIssueRenderer({ languages: () => scope.navigator.languages });
 
 /**
  * The databases earlier builds left, deleted before the library opens

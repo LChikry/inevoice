@@ -782,7 +782,7 @@ export class Engine {
     this.validate("documents", made.next);
     // Typing coalesces: a field's keystrokes, or a column's name or formula, are one undo step.
     // A choice made in one click — a design from the gallery, a currency — is a step of its own
-    // (README 54's rule for designs), however quickly the next one follows.
+    // (ARCHITECTURE 54's rule for designs), however quickly the next one follows.
     const chosen = edit.op === "set" && edit.path.length === 1 && CHOICE_FIELDS.has(String(edit.path[0]));
     const coalesce =
       edit.op === "set" && !chosen

@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
  * Counted as the browser loads it: the entry script and every chunk
  * `index.html` preloads. It was 176.6 kB until 2026-11-17, when the
  * packages that do nothing on import declared `"sideEffects": false`
- * (README invariant 50) and it fell to 140.8 kB: Dexie, immer and the engine had ridden along because the main
+ * (ARCHITECTURE invariant 50) and it fell to 140.8 kB: Dexie, immer and the engine had ridden along because the main
  * thread imports `EngineClient` from the engine's index. That is easy to
  * bring back — a side-effect import, a value import from `@inevoice/storage`
  * in the UI — so the ceiling sits close above what is measured. Raise it

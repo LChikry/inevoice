@@ -5,7 +5,7 @@ detail lives in the files below. Read them before changing code.
 
 | File | Read it for |
 |---|---|
-| `README.md` | What runs today, layout, the invariants of the current code |
+| `ARCHITECTURE.md` | What runs today, layout, the invariants of the current code |
 | `CONTEXT.md` | Vocabulary and the domain rules every rewrite must keep |
 | `PLAN.md` | The work: tasks, order, status, acceptance checks, decisions |
 
@@ -91,7 +91,7 @@ Nothing is deployed and no user data exists yet, so:
 - **Enforce real rules where the data lives** — unique indexes, ranges, closed
   unions, non-empty strings — in the schema and in storage, not in a form.
 - **Do not mirror a pattern because it exists.** Much of this code predates
-  these standards; `README.md` lists what is load-bearing today.
+  these standards; `ARCHITECTURE.md` lists what is load-bearing today.
 
 **Local data is test data until the first public alpha (task A4).** A change
 may start the database afresh instead of migrating it — say so in the commit
@@ -115,7 +115,7 @@ flips: migrate it, and test the migration (see *Reliability*).
 4. **Verify live** (below). A task with a UI or runtime effect is not done
    until it has been seen working.
 5. **Close it.** Update `PLAN.md` (status, what was measured, anything left
-   over), `CONTEXT.md` (new terms) and `README.md` (invariants added or
+   over), `CONTEXT.md` (new terms) and `ARCHITECTURE.md` (invariants added or
    retired), in the same change. Keep the gate green.
 
 ## Verifying
@@ -148,7 +148,7 @@ There are no ADRs. Record a decision where the next reader will trip over it:
 
 - **Why this code is shaped this way** → a comment at the site, self-contained
   (never "see doc X").
-- **A rule that is invisible in the code it constrains** → `README.md`
+- **A rule that is invisible in the code it constrains** → `ARCHITECTURE.md`
   invariants.
 - **A domain term or rule** → `CONTEXT.md`.
 - **A direction-level choice** (a library, a format, an architecture) → the

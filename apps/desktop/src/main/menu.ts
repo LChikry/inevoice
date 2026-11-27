@@ -7,7 +7,7 @@ import { Menu, type MenuItemConstructorOptions } from "electron";
  * **No Undo or Redo item.** A menu item with Cmd/Ctrl+Z takes the key
  * before the page sees it and runs Chromium's own text undo, which knows
  * nothing of the engine's history — Cmd+Z would undo letters in a field
- * instead of the last change (README invariant 45: history shortcuts go
+ * instead of the last change (ARCHITECTURE invariant 45: history shortcuts go
  * through `historyKey`, in the page). The clipboard items stay: on macOS
  * Cmd+C/X/V/A reach a text field only through the Edit menu.
  *

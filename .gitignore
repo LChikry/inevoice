@@ -11,3 +11,7 @@ evals/.fixtures/
 evals/test-results/
 evals/playwright-report/
 evals/.perf/
+
+# Screenshots of other invoices kept for design reference; they hold real
+# names and amounts, so they never leave this machine.
+design-reference/

@@ -64,7 +64,7 @@ entry for the counts and the bundle). The app is the v3 app, at the root URL.
 on the web (desktop PDF/A waits for DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
 SV4, DS1–DS4, DT1 (the desktop app: `pnpm build`, then `pnpm start:desktop`).
 First-screen JS is 148.7 kB gzip (the entry and the chunks it preloads;
-README invariant 50; DS4's log said 147.5, but its own commit rebuilt on
+ARCHITECTURE invariant 50; DS4's log said 147.5, but its own commit rebuilt on
 2026-11-25 gives 148.7 chunk for chunk — DT1 added nothing); the gate
 holds it under 150, which is now close.
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
@@ -76,7 +76,7 @@ back — not every defect (CLAUDE.md › Verifying, the owner's rule).
 2. *(Done 2026-11-16: undo after an IME edit, the typing flash and the
    field boxes' drift — see the log; the owner confirmed the undo.)*
 3. **300 lines while typing.** *(The ~1.5 s wait at each worker restart is
-   gone since 2026-11-17: a warm spare takes over — README invariant 32.)*
+   gone since 2026-11-17: a warm spare takes over — ARCHITECTURE invariant 32.)*
    Edit → pixels is 133 ms median, p95 248 ms at 300 lines (harness, 1×);
    at 4× throttling 242 ms median, p95 859 ms. For A1: the compile.
 4. Opening a 300-line document costs two long tasks (174 and 189 ms) —
@@ -111,7 +111,7 @@ timing in headless Chrome (below).
 not launched (CI waits on R0; the VMs are DT4's); the desktop evals skip
 off macOS. (2) Electron's fuses are DT4's (the unpackaged app runs
 Electron's own binary). (3) The render worker's script may evaluate
-strings (typst.ts 0.7, README 62): worth an upstream issue to typst.ts —
+strings (typst.ts 0.7, ARCHITECTURE 62): worth an upstream issue to typst.ts —
 the owner's call, like P3's. (4) DT10, native Typst for the page, measured
 1.5–1.9× faster compiles. (5) A download (Download PDF) opens Electron's
 default save panel; native dialogs are DT3's. (6) The utility process
@@ -159,7 +159,7 @@ colour the table header and band the totals: DS2's block styles should
 draw on accent and fill (a filled table header, banded totals) and offer
 them in the Design tab. (2) A font pairing can add a page: LS-001 is 2
 pages in Inter, 3 in Elegant and Editorial — Source Sans 3's line box
-(ascender to descender, README 30) is ~18 % taller; set the leading per
+(ascender to descender, ARCHITECTURE 30) is ~18 % taller; set the leading per
 family and run the pagination series in every pairing (DS4's tests). (3)
 The unit column (item 5). (4) Saved designs have no list, delete,
 duplicate or "apply to all drafts" yet — DS4's gallery (the engine has no
@@ -180,7 +180,7 @@ and the view reading the document's design through it instead of
 points the document at it, in one undo step. Contrast: WCAG AA between ink /
 muted / accent and the page (and the fill). Fonts: only "Inter" and "Noto
 Sans" are bundled (`FONT_FAMILIES`) — a pairing needs more OFL families,
-bundled (precached: README invariant 40) or on demand like the CJK ones
+bundled (precached: ARCHITECTURE invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
@@ -199,9 +199,9 @@ run, VoiceOver); SV2's leftovers are in its 2026-11-09 log entry.
 then committed; `idle()` before a hand-over); the record view's field map
 (`packages/document/src/view.ts`) is what the page editor edits through
 (`packages/ui/src/page/fieldCommands.ts`); the render worker is disposable
-(README invariant 32); engine-backed inputs keep a queue of pending echoes
+(ARCHITECTURE invariant 32); engine-backed inputs keep a queue of pending echoes
 (`packages/ui/src/fields.tsx`, `PageEditor.tsx`); the Page view is laid out
-exactly as the PDF (README invariant 44).
+exactly as the PDF (ARCHITECTURE invariant 44).
 
 ## Status board
 
@@ -214,7 +214,7 @@ exactly as the PDF (README invariant 44).
 | Q3 | Error boundaries and a single error sink | — | done |
 | Q4 | Fields commit while typing | — | dropped |
 | Q5 | Two tabs cannot overwrite each other | — | dropped |
-| R0 | GitHub repository and CI gate | **Owner** | later (owner) |
+| R0 | GitHub repository and CI gate | **Owner** | in progress (public repo created 2026-11-27; CI, templates, branch protection todo) |
 | **Phase 1 — foundations** | | | |
 | M1 | Data model v3: record, design, assets, issued | — | done |
 | M2 | Invoice series, issuing, credit notes | M1 | done |
@@ -568,7 +568,7 @@ it, write it here as an amendment.
     hold no blocks. Every edit is the sections array or one section by id
     through `editDesign`, checked whole by `DesignSchema` (no section id
     twice; the title, the number, both parties, the lines and the totals
-    always printed — README 53). The layout editor's operations are pure
+    always printed — ARCHITECTURE 53). The layout editor's operations are pure
     functions (`document/src/layout.ts`), tested without a browser; the
     panel only calls them. Design version 2; no version-1 data was kept
     (alpha). Rejected: editing the tree in place (paths into nested groups,
@@ -623,9 +623,9 @@ it, write it here as an amendment.
     rebuilt per Electron version (DT2's choice, made here because the
     utility process needs a storage that lasts) — and issuing's renderer,
     the same typst.ts WASM as the page, run in Node (one Typst build for
-    the page and every PDF: README 44). The page's renderer stays a worker
+    the page and every PDF: ARCHITECTURE 44). The page's renderer stays a worker
     in the window, exactly as on the web: its SVG diffs, field boxes and
-    warm spare (README 32) are built on a worker; it is already off the
+    warm spare (ARCHITECTURE 32) are built on a worker; it is already off the
     window's main thread and never passes through main; in the utility
     process every render would share the engine's thread (a 300-line
     compile, 90–170 ms, would delay commands). Measured for the record:
@@ -634,7 +634,7 @@ it, write it here as an amendment.
     against 168 ms (compile + field query, median of 10, Node, this Mac) —
     the case for **DT10** (A1's 300-line budget). The app's CSP has one
     exception: typst.ts 0.7's compiler cannot start without evaluating
-    strings, so the render worker's script alone allows it (README 62).
+    strings, so the render worker's script alone allows it (ARCHITECTURE 62).
     Rejected: the engine in main (a busy main stalls every window's input
     and menus); the page renderer in the utility process now (the reasons
     above; DT10 measures it with native Typst); `better-sqlite3` (a native
@@ -672,7 +672,7 @@ docs. **Move the IndexedDB database** from `"invoice-maker"` to `"inevoice"`
 in the same change, with a migration: the owner wants every old name gone,
 and renaming the database without moving its data would hide the owner's
 local invoices. The move copies exactly once, loses nothing at any step and
-is tested against the databases older builds left (README invariant 19).
+is tested against the databases older builds left (ARCHITECTURE invariant 19).
 While the move runs the app shows "Loading…"; while another tab or window
 blocks it, a screen saying to close those; if it fails, a full-screen error
 with the details and Try again — not the app's toast or alert, because a
@@ -929,7 +929,7 @@ hash.
   Built, then removed on 2026-11-04: there is no data to carry (decision
   18).
 - **From M1** (the model is in `packages/core/src/v3.ts`; its rules are
-  `README.md` invariants 13–18):
+  `ARCHITECTURE.md` invariants 13–18):
   - Tables for businesses, clients, documents, **payments** (records of their
     own, decision 17 — indexed by document), assets, issued records and
     operations. Businesses, clients, draft documents and payments are
@@ -1172,7 +1172,7 @@ it; this is the change that does.
   `packages/core` (the root export becomes today's `v3` entry, and the `/v3`
   sub-paths go), the v2 storage port and `DexieAdapter`, `apps/web/src/data/`
   and TanStack Query, and `spikes/typst` (P2 took what it needed).
-- README: remove the invariants that protected v2 (4, 5, 6's react-pdf
+- ARCHITECTURE: remove the invariants that protected v2 (4, 5, 6's react-pdf
   parts, 8–12, 13, 17) and keep the v3 ones true; CONTEXT: the v2 terms
   (acronym sequence, slot/variant, template preset, schema version,
   draft/final) leave *In the code*.
@@ -1180,7 +1180,7 @@ it; this is the change that does.
 **Done when.** The gate passes; nothing imports react-pdf, the v2 model or the
 v2 port; in the browser pane the app opens on an empty library, the worked
 example (`__seedFixture()`, rewritten for v3) loads, and a document is
-created, edited, issued and exported end to end; the README invariants
+created, edited, issued and exported end to end; the ARCHITECTURE invariants
 describe what is true.
 
 ---
@@ -1564,7 +1564,7 @@ keeps typing at 300 lines over budget (hand-off item 3).
 process or worker of its own, never the engine's thread) and hands its
 vector output to the WASM SVG renderer the page patches from; field boxes
 from the native query. Check first that native and WASM lay out alike
-(README 44: the page is the PDF — the issue renderer is WASM) on the
+(ARCHITECTURE 44: the page is the PDF — the issue renderer is WASM) on the
 pagination series; ship the per-OS binaries (DT4).
 **Done when.** Edit → pixels at 300 lines measured on both hosts, plain
 and 4×; the faster ships only if every layout test agrees; else the
@@ -1662,6 +1662,19 @@ owner's target users), optional EIN on the business.
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
 
+- **2026-11-27 — R0, owner's step: the public repository.** The repository
+  is public at github.com/LChikry/inevoice, `origin`, `main` pushed (the
+  `plan/*` branches stay local). Before the first push the history was
+  rewritten (git filter-repo) to drop `design-reference/`: its screenshots
+  held real names, emails and amounts. The folder is now gitignored and
+  stays on the owner's disk; `PLAN.md`'s DS-phase mention of it is
+  historical. The old `README.md` (what runs, layout, invariants) is now
+  `ARCHITECTURE.md`, and every "README invariant N" in the plan and the
+  code's comments says ARCHITECTURE; `README.md` is the public front page,
+  with screenshots in `docs/images/` taken from the dev build with the
+  worked example. Left for R0: the CI workflow, issue and PR templates,
+  branch protection.
+
 - **2026-11-25 — DT1 closed: the desktop app — Electron shell, security
   baseline, utility process.** Done alone (review not independent: my own
   diff against CLAUDE.md and the checks, with probes). *Acceptance checks:*
@@ -1693,7 +1706,7 @@ measured, what could not be verified, follow-ups.
   Rust code, `new Function('m','return import(m)')` in its font loader),
   whatever it is given (tried with an access model and a registry: the
   same six); every unit test passed and the web, with no policy, was
-  fine. Only the render worker's script now allows it (README 62; unit
+  fine. Only the render worker's script now allows it (ARCHITECTURE 62; unit
   test of `policyFor`; the desktop eval fails with "The page could not be
   drawn: Evaluating a string…" when the exception is removed). zod's
   probe (`Function("")`, in a try) is the only other evaluation and falls
@@ -1702,7 +1715,7 @@ measured, what could not be verified, follow-ups.
   ENOENT in the utility process, the draft never issued. `sentPdf` now
   takes the banner font from its caller (the issue renderer has Inter 600
   loaded; test: a given font is the one embedded), and a failed read of
-  its own copy is retried rather than cached (README 65; the desktop eval
+  its own copy is retried rather than cached (ARCHITECTURE 65; the desktop eval
   fails when the font is not passed). (3) Node's `URL` gives a custom
   scheme the origin `"null"`: the IPC sender check refused the app's own
   window until `isAppUrl` compared scheme and host (unit test). (4) The
@@ -1756,7 +1769,7 @@ measured, what could not be verified, follow-ups.
   'none'`, scripts `'self' 'wasm-unsafe-eval'`, no remote origin, no
   inline script; seen live: a string timer, an inline script, a remote
   script and an iframe all refused (`securitypolicyviolation`); the one
-  exception is the render worker (README 62); 8 no
+  exception is the render worker (ARCHITECTURE 62); 8 no
   `allowRunningInsecureContent`; 9 no experimental features; 10 no
   `enableBlinkFeatures`; 11–12 `<webview>` — `webviewTag` off and
   `will-attach-webview` refused; 13 navigation — `will-navigate`,
@@ -1795,14 +1808,14 @@ measured, what could not be verified, follow-ups.
   (no field outside the text width or past the foot, no split line, no
   empty page, Noto Sans Arabic embedded). *Found by those tests and
   fixed:* (1) a long amount printed over the tax column — number columns
-  now keep their values' longest word (README 58; DS2's "item column
+  now keep their values' longest word (ARCHITECTURE 58; DS2's "item column
   keeps a third" yields when a dozen columns print — its test now says
   so); (2) the table's end marker, edit-only, sat in a block of its own
   and added block spacing while editing: Minimal's footer went to page 3
   on the Page view and stayed on page 2 in the PDF — it now sits inside
-  the table's block (README 57); (3) a logo block without a logo kept
+  the table's block (ARCHITECTURE 57); (3) a logo block without a logo kept
   blank room in print (DS3's rule): Letterhead left a gap on every
-  logo-less invoice — a missing image now takes no room (README 57
+  logo-less invoice — a missing image now takes no room (ARCHITECTURE 57
   amended); (4) Minimal set a one-line invoice on 2 pages in Inter: its
   footer was retuned. A probe confirmed (1)'s fix by eye, not by test:
   Typst reports a field's text width already clamped to its column, so no
@@ -1811,7 +1824,7 @@ measured, what could not be verified, follow-ups.
   design"), `deleteDesign` (tombstone; drafts keep their look; refused for
   a starter), `useDesignForDrafts` — one undo step each; the `designs`
   query carries each design; a design picked, a currency, a language, a
-  paper size are each their own undo step (README 59 — found live: four
+  paper size are each their own undo step (ARCHITECTURE 59 — found live: four
   quick picks undid as one). *UI:* "Change design" opens the gallery —
   previews of this document in every starter and saved design, rendered
   in a second worker (decision 30); "Save as my design"; Duplicate / All
@@ -1842,7 +1855,7 @@ measured, what could not be verified, follow-ups.
   `transferQrText` (core: EPC069-12 v002, total — added to the
   never-throws list), `qrSvg` (document/qr, uqr), `freezeImages` at issue,
   `designAssets` for storage and archives; storage checks businesses,
-  designs and issued records' frozen designs for their images (README
+  designs and issued records' frozen designs for their images (ARCHITECTURE
   55); images go to each render worker once (56); a missing image or QR
   keeps its room in print (57 — found live: a logo block without a logo
   outlined room on the page that the PDF did not keep). *UI:* "Add to
@@ -1891,7 +1904,7 @@ measured, what could not be verified, follow-ups.
   (lines | banded) and `header` (none | shaded | accent), the totals'
   `due` band; `DesignSchema` refuses a design that leaves off the title,
   the number, a party, the lines or the totals, a second lines table or
-  totals, and two sections of one id (README 53). `layout.ts`: the
+  totals, and two sections of one id (ARCHITECTURE 53). `layout.ts`: the
   editor's operations as pure functions (move a section; a block within its
   column, across columns and sections; step a block with the keyboard;
   column count; a split snapping to 25/33/40/50/60/67/75 % within 3; hide
@@ -1903,7 +1916,7 @@ measured, what could not be verified, follow-ups.
   with a band, every totals row is inset like it (the band first wrapped
   "Balance due"); the item column keeps a third of the table, the others
   narrowing together (8 custom columns tested); **every family's text box
-  is Inter's** (README 30): before, every non-Inter pairing set LS-001 on 3
+  is Inter's** (ARCHITECTURE 30): before, every non-Inter pairing set LS-001 on 3
   pages (the hand-off said Elegant and Editorial; all five did), now 2, a
   field as tall and as high on the page in every pairing; the pagination
   series runs in 6 pairings × 2 starters against Inter's page counts.
@@ -1912,7 +1925,7 @@ measured, what could not be verified, follow-ups.
   shaded section checks the accent on the fill, a block styled in the
   accent at a small size asks 4.5:1; the fix button uses it. *Engine:*
   `editDesign` takes `sections` (whole, or one by `{ id }`); only a number
-  or a string coalesces (README 54) — tested by two quick moves on one
+  or a string coalesces (ARCHITECTURE 54) — tested by two quick moves on one
   path, proved by putting the old rule back (fails: one undo took both).
   *UI:* the Design tab's "Lines and totals" (header, rows, the five
   optional columns — the unit among them —, descriptions, the amount due,
@@ -1992,7 +2005,7 @@ measured, what could not be verified, follow-ups.
   starter's accent is its ink: no visible change). *Fonts:* Source Serif
   4, Source Sans 3, Playfair Display, IBM Plex Sans (OFL, 400–700, from
   `@expo-google-fonts`' TTFs, licences beside them) and Noto Sans Arabic
-  500/600 — bundled and precached (README 52); the hand-off's "Arabic
+  500/600 — bundled and precached (ARCHITECTURE 52); the hand-off's "Arabic
   prints lighter" is fixed (test: an Arabic name at 600 embeds
   NotoSansArabic-SemiBold, and fails without the file). A render test per
   pairing (no font warning, the families embedded; it fails with
@@ -2058,7 +2071,7 @@ measured, what could not be verified, follow-ups.
   result paints in **13–17 ms**; the harness reports ~330 ms because, in
   headless Chrome, the deferred result commits only when the next key
   arrives (300 ms later) — not yet explained, so not a measurement (A1).
-  *Warm spare* (`RenderClient`, README 32): past the soft limit a second
+  *Warm spare* (`RenderClient`, ARCHITECTURE 32): past the soft limit a second
   worker starts, renders the last request once unseen, and takes over at
   the hard limit or when typing pauses. Before (same harness): 4 / 8 waits
   over 500 ms, worst **1,555 / 2,131 ms**, 88 of 120 keystrokes reaching
@@ -2094,7 +2107,7 @@ measured, what could not be verified, follow-ups.
   the first sheet of an .xlsx read on our zip container with a small XML
   scanner (shared strings, rich text, date and percent styles, 1904 dates,
   15 significant digits) — no spreadsheet library (the maintained ones are
-  300 kB+ or not on npm); `writeCsv` (README invariant 49). *Engine:*
+  300 kB+ or not on npm); `writeCsv` (ARCHITECTURE invariant 49). *Engine:*
   `importClients` (one changeset, one undo step, each record parsed).
   *UI:* `sheet/importTable.ts` (pure: mapping guessed from EN/FR headings,
   lines and clients planned, `linesEdit` fills a new draft's blank line
@@ -2103,7 +2116,7 @@ measured, what could not be verified, follow-ups.
   Import button kept in view), `ExportCsv` (asks comma or semicolon layout,
   this computer's first — the owner's Excel is French), Sheet bar
   Import…/Export CSV, Clients Import…, Home Export CSV. Paste now reads the
-  range's numbers and dates by its own cells (README invariant 48). A custom
+  range's numbers and dates by its own cells (ARCHITECTURE invariant 48). A custom
   date column's codec reads ISO only (other text made the whole edit
   refused). *Measured:* 10,000-row CSV (643 kB) read 33 ms + planned 49 ms
   (dev build, visible pane — one-off, on choosing a file). *Checked live*
@@ -2116,7 +2129,7 @@ measured, what could not be verified, follow-ups.
   stay whole (as text, behind an invisible tab); `=1+1`, `@SUM(1)`, `-1+2`,
   `+33 6…`, `=HYPERLINK(…)` show as text, not run; numbers are numbers;
   accents intact. *Bundle:* the first screen carried Dexie, immer and the
-  engine because our packages did not declare `sideEffects: false` (README
+  engine because our packages did not declare `sideEffects: false` (ARCHITECTURE
   invariant 50); with it, the first screen went from 176.6 to 140.8 kB
   gzip, counting the chunks `index.html` preloads (the entry alone fell
   from 183 to 93 kB, but some shared code moved into preloaded chunks: this
@@ -2228,7 +2241,7 @@ measured, what could not be verified, follow-ups.
   points, and the SVG was sized from the exact page width, so the drawing
   was shrunk and centred — up to 10 px off at the ends. Sized from its
   viewBox, boxes are within 0.1 px of their text across the document
-  (measured against the drawn glyphs' boxes). README invariant 47.
+  (measured against the drawn glyphs' boxes). ARCHITECTURE invariant 47.
   *Review:* by the implementing agent, not independent. *Not verified by
   the owner yet:* the flash fix (the probe stands in).
 
@@ -2404,7 +2417,7 @@ measured, what could not be verified, follow-ups.
   `set ["columns", {id}, key]`, `removeColumn`); live check in the UI
   ("Hours × Rate" driving the price, an error in a cell, the column on the
   page, screenshots); review; docs (CONTEXT terms *formula*, *computed
-  column*; README invariant: computed cells are never stored, driven
+  column*; ARCHITECTURE invariant: computed cells are never stored, driven
   fields follow every edit).
 
 - **2026-11-07 — SV1, the Sheet view's grid.** `packages/ui/src/sheet/`:
@@ -2489,7 +2502,7 @@ measured, what could not be verified, follow-ups.
   mixed a region's report with a notice; focus is moved to a fallback that
   replaced it; the fallback no longer claims nothing was lost.
   `catchUnhandled` runs before the first render. Docs made true (hand-off,
-  README invariants 39–40 and a path). Left: the v2 clean-up runs on every
+  ARCHITECTURE invariants 39–40 and a path). Left: the v2 clean-up runs on every
   start until A4 removes it (noted in its code).
 
 - **2026-11-07 — Q2, the offline web app.** `vite-plugin-pwa` 2.0 (Workbox):
@@ -2558,7 +2571,7 @@ measured, what could not be verified, follow-ups.
   the bundled faces with `@font-face` (they had never been declared: the
   page editor's input matched the printed text only where Inter was
   installed). The interim M4 screen's dead CSS went; `next.css` is
-  `page.css`. README invariants 2–6 and 8–13, 17, 19, 20 rewritten or
+  `page.css`. ARCHITECTURE invariants 2–6 and 8–13, 17, 19, 20 rewritten or
   retired; CONTEXT's v2 terms removed.
   *Not done:* `spikes/typst` was to be deleted, but the owner has an
   uncommitted edit in it: it is out of the workspace (no longer built or
@@ -3048,7 +3061,7 @@ measured, what could not be verified, follow-ups.
   into a library that has a business. M2: what issue checks since decision
   20. P1: the four design ids. DT2: the contract suite and `planChangeset`.
   The task that drops the v2 tables also retires Q0's move and
-  `migrated:v2`'s `v2Changed` check (README invariants 19, 23).
+  `migrated:v2`'s `v2Changed` check (ARCHITECTURE invariants 19, 23).
   *Review round 1 (same day).* An independent review confirmed the
   migration lossless on the worked example as the app saves it, exactly
   once across concurrent tabs, safe at every failure point, the v2 tables
@@ -3067,7 +3080,7 @@ measured, what could not be verified, follow-ups.
   the v2 data, is kept and noted; one v3 cannot use is dropped and noted.
   K5: each check decision 20 moved has its task — M2 (numbering code,
   names, countries, the printed account, email form, and confirming `Z`
-  on converted 0% lines), C2 (address lines past three). K6: README
+  on converted 0% lines), C2 (address lines past three). K6: ARCHITECTURE
   invariant 23 and M5's text say what lives only in the v2 tables
   (skipped rows, rows saved after the conversion, template presets) and
   must be carried before they are dropped. K7: unknown keys at every depth
@@ -3169,7 +3182,7 @@ measured, what could not be verified, follow-ups.
   skill (it works through sub-agents, which this session was told not to
   use).
   *Follow-ups.* Q3: send the open's failure and the "kept" notice through
-  `reportError`. M3: keep or fold in the move (README invariant 19). A kept
+  `reportError`. M3: keep or fold in the move (ARCHITECTURE invariant 19). A kept
   former database has no way out in the app, and the alert repeats each load
   (round 1 below drops the export-and-import advice and adds M5's task).
   *Live check (orchestrator, on 39c67a2).* A real v4 `"invoice-maker"` in
@@ -3210,7 +3223,7 @@ measured, what could not be verified, follow-ups.
   *Measured.* Gate green: 39 test files, 531 tests. Main bundle
   `index-B59CgqHq.js` 505.28 kB / 153.76 kB gzip — past Vite's 500 kB chunk
   warning since the move (502 kB in round 0). react-pdf is not what makes it
-  large — it is already out of the main chunk, in `pdfWorker-*.js` (README
+  large — it is already out of the main chunk, in `pdfWorker-*.js` (ARCHITECTURE
   invariant 4); what shrinks it is P4 retiring the HTML variants and the
   editor half of `@inevoice/templates` (corrected in round 2). Mutations,
   each now failing tests: fingerprint as a row count (5), as keys only (5),
@@ -3371,7 +3384,7 @@ measured, what could not be verified, follow-ups.
   `__proto__`, `constructor`, `prototype`, and a `__proto__` cell is
   reported. R6: clocks end at the year 9999; `receiveHlc` refuses a remote
   more than an hour ahead; a fractional wall clock is floored. R7: code
-  lists are append-only (README invariant 18). R8: the allocation comment
+  lists are append-only (ARCHITECTURE invariant 18). R8: the allocation comment
   says "largest lines", which is the rule. R9: coverage counters count the
   computed conditions, per property; a weak-generator copy now fails. R10:
   clock stamps (`lastChange`) on business, client, document and payment,
@@ -3404,7 +3417,7 @@ measured, what could not be verified, follow-ups.
   different rounding loads). S2: `sellerSnapshot`/`buyerSnapshot` return a
   result instead of an empty party, which had dropped `clientId` silently.
   S3: `computeTotals` sums only payments recorded against the document;
-  every path that writes payments checks the bound (README invariant 15).
+  every path that writes payments checks the bound (ARCHITECTURE invariant 15).
   S4: a refused fast clock is not cured by fixing the clock; the message
   says so, and M4's text now asks for a recovery path and for `lastChange`
   stamps to pass the same drift rule. S5: `currencyExponent` no longer
@@ -3431,7 +3444,7 @@ measured, what could not be verified, follow-ups.
   (DT4, DT5, DT7 rewritten; DT8 Store and DT9 signing added); Windows and
   Linux tested in VMs, for function only.
 - **2026-10-25 — Planning.** Docs reorganised: ADRs removed (their rules folded
-  into `README.md` invariants, `CONTEXT.md` › *Rules* and code comments),
+  into `ARCHITECTURE.md` invariants, `CONTEXT.md` › *Rules* and code comments),
   `CLAUDE.md` rewritten around performance, UX/UI and reliability, product and
   audience documented, planned vocabulary added to `CONTEXT.md`. Typst spike
   built and measured (`spikes/typst/README.md`): go, with conditions.

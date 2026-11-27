@@ -37,7 +37,7 @@ export type Color = string;
  * Font families the app bundles (OFL), as Typst knows them — each in four
  * weights, 400 to 700, so no style asks for a weight its family lacks. The
  * renderer falls back to Noto for scripts they lack. Stored in designs and
- * frozen in issued records: append, never rename or remove (README 29).
+ * frozen in issued records: append, never rename or remove (ARCHITECTURE 29).
  */
 export const FONT_FAMILIES = [
   "Inter",

@@ -43,7 +43,7 @@ import { ASSET_NAMING_TABLES, hashAssetWrites, namesAsset, planChangeset, type P
  *   first read, so no other connection (a backup, DT2) writes between the
  *   rules' reads and the writes; any failure rolls it back whole. Unlike
  *   IndexedDB, a SQLite transaction stays open across `await`s, so the
- *   rules' async reads need no special care (README invariant 22 is
+ *   rules' async reads need no special care (ARCHITECTURE invariant 22 is
  *   Dexie's).
  * - **The database enforces the keys too**: issued documents are unique by
  *   (business, series, fiscal year, sequence) and by (business, number), as
@@ -51,7 +51,7 @@ import { ASSET_NAMING_TABLES, hashAssetWrites, namesAsset, planChangeset, type P
  * - **WAL**, with `synchronous = FULL`: a commit is on disk when `apply`
  *   resolves, and readers never block the writer.
  *
- * One process owns the file: the engine is its only writer (README 23).
+ * One process owns the file: the engine is its only writer (ARCHITECTURE 23).
  */
 export class SqliteStorage implements StoragePort {
   private readonly db: DatabaseSync;

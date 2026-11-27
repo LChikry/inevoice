@@ -10,7 +10,7 @@ import { ToUtilitySchema, type FromUtility } from "../shared/messages";
 /**
  * The utility process: the engine, its storage (SQLite, in the app's data
  * folder) and issuing's renderer — the desktop's counterpart of the web's
- * engine worker, and the only owner of the data (README invariant 23).
+ * engine worker, and the only owner of the data (ARCHITECTURE invariant 23).
  * Every window is served over its own port (`connect`), with the engine
  * protocol validated at both ends as on the web; nothing reaches it through
  * main but its control messages (start, connect, stop), checked too.

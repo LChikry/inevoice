@@ -42,7 +42,7 @@ export const CONTENT_SECURITY_POLICY = [
  * import(m)')` in its font loader), whatever is configured, so under the
  * page's policy no page could be drawn. The worker has no DOM, reaches
  * nothing but the app's own files, and evaluates only typst.ts's constant
- * strings — never user text, which reaches Typst as data (README 27). The
+ * strings — never user text, which reaches Typst as data (ARCHITECTURE 27). The
  * page itself, pdf.js's worker and every other script keep the strict
  * policy. Drop this when typst.ts stops evaluating strings.
  */

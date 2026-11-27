@@ -57,7 +57,7 @@ app works offline.
 
 ### The Sheet view: work like a spreadsheet
 
-![The Sheet view beside the page: the same invoice as a grid](docs/images/sheet-view.png)
+![The Sheet view: the invoice's lines as a grid, with the computed Amount column](docs/images/sheet-view.png)
 
 - A grid of the invoice's lines, beside the page and in step with it.
 - Fast keyboard entry, paste from Excel or Google Sheets, import from CSV

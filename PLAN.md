@@ -1672,7 +1672,10 @@ measured, what could not be verified, follow-ups.
   `ARCHITECTURE.md`, and every "README invariant N" in the plan and the
   code's comments says ARCHITECTURE; `README.md` is the public front page,
   with screenshots in `docs/images/` taken from the dev build with the
-  worked example. Left for R0: the CI workflow, issue and PR templates,
+  worked example. The worked example's business is now the fictional
+  Kestrel Labs SARL in Rabat (series code KESTREL), rewritten through the
+  whole history along with the tests and this plan, and the commits carry
+  no AI co-author trailers. Left for R0: the CI workflow, issue and PR templates,
   branch protection.
 
 - **2026-11-25 — DT1 closed: the desktop app — Electron shell, security

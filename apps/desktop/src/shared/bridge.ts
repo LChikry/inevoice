@@ -3,6 +3,7 @@
  * the preload exposes. No schema library: the preload bundles this file,
  * and each payload is checked by hand where it arrives.
  */
+import type { ComputerLibrary, LibraryStatus, Outcome } from "./library";
 
 /** The IPC channels between the preload and main. */
 export const IPC = {
@@ -18,7 +19,51 @@ export const IPC = {
   settled: "app:settled",
   /** window → main (invoke, development tools builds only): wipe the library and start the engine afresh. */
   resetLibrary: "dev:reset-library",
+  /** window → main (invoke): the snapshots and the issued-PDF folder (`LibraryStatus`). */
+  libraryStatus: "library:status",
+  /** main → window: the status changed. */
+  libraryStatusChanged: "library:status-changed",
+  /** window → main (invoke): take a snapshot now. */
+  takeSnapshot: "library:take-snapshot",
+  /** window → main (invoke, a snapshot id): put that snapshot in the library's place; every window reloads. */
+  restoreSnapshot: "library:restore-snapshot",
+  /** window → main (invoke): the system's folder chooser, for the issued-PDF folder. */
+  choosePdfFolder: "library:choose-pdf-folder",
+  /** window → main (invoke): stop copying issued PDFs. */
+  stopPdfFolder: "library:stop-pdf-folder",
+  /** window → main (send, "snapshots" or "pdf"): open that folder in the file manager. */
+  showFolder: "library:show-folder",
 } as const;
+
+/** A snapshot's id: its file name in the snapshots folder (never a path). */
+export function isSnapshotId(raw: unknown): raw is string {
+  return typeof raw === "string" && raw.length <= 80 && /^(daily|manual|before-restore)-[0-9T-]+Z\.sqlite$/.test(raw);
+}
+
+/** `showFolder`'s payload. */
+export function isFolderName(raw: unknown): raw is "snapshots" | "pdf" {
+  return raw === "snapshots" || raw === "pdf";
+}
+
+/** An answer main gives the page. */
+export function isOutcome(raw: unknown): raw is Outcome {
+  const o = raw as { ok?: unknown; message?: unknown } | null;
+  return typeof o === "object" && o !== null && (o.ok === true || (o.ok === false && typeof o.message === "string"));
+}
+
+/** The status main relays (it was validated by schema where it came from, the utility process; checked again here in shape). */
+export function isLibraryStatus(raw: unknown): raw is LibraryStatus {
+  const s = raw as Partial<LibraryStatus> | null;
+  return (
+    typeof s === "object" &&
+    s !== null &&
+    Array.isArray(s.snapshots) &&
+    s.snapshots.every((x) => isSnapshotId(x?.id) && typeof x.takenAt === "string" && typeof x.bytes === "number") &&
+    typeof s.pdfFolder === "object" &&
+    s.pdfFolder !== null &&
+    (s.pdfFolder.path === null || typeof s.pdfFolder.path === "string")
+  );
+}
 
 /** `settle`'s payload: a non-negative integer id. */
 export function isSettleId(raw: unknown): raw is number {
@@ -59,6 +104,8 @@ export interface DesktopBridge {
    * Main waits at most a few seconds.
    */
   onQuit(settle: () => Promise<void>): void;
+  /** The library's snapshots and the issued-PDF folder (PLAN DT2). */
+  readonly library: ComputerLibrary;
   /** Development tools builds only. */
   readonly dev?: {
     /** Wipes the library file and starts the engine afresh; resolves when it is up. */

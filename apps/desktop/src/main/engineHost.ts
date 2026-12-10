@@ -1,6 +1,7 @@
 import { MessageChannelMain, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 import { IPC } from "../shared/bridge";
-import { FromUtilitySchema, type ToUtility } from "../shared/messages";
+import type { LibraryStatus, Outcome } from "../shared/library";
+import { FromUtilitySchema, type Request, type ToUtility } from "../shared/messages";
 
 /**
  * The utility process that hosts the engine, as main sees it: started,
@@ -17,16 +18,47 @@ export class EngineHost {
   /** When the last starts happened: an engine dying again and again is not restarted forever. */
   private readonly starts: number[] = [];
   private failure: string | undefined;
+  /** The utility process's last word on snapshots and the issued-PDF folder. */
+  private lastStatus: LibraryStatus | undefined;
+  private readonly statusListeners = new Set<(status: LibraryStatus) => void>();
+  /** Requests sent and not answered, by id: answered with a failure if the process dies first. */
+  private readonly pending = new Map<number, (outcome: Outcome) => void>();
+  private requestSeq = 0;
 
   constructor(
     private readonly options: {
       entry: string;
       library: string;
+      /** The snapshots folder. */
+      snapshots: string;
+      /** The issued-PDF folder chosen, read at every start. */
+      pdfFolder: () => string | null;
       appVersion: string;
       languages: () => string[];
       log: (message: string) => void;
     },
   ) {}
+
+  /** The latest status, once the utility process has sent one. */
+  get status(): LibraryStatus | undefined {
+    return this.lastStatus;
+  }
+
+  onStatus(listener: (status: LibraryStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => void this.statusListeners.delete(listener);
+  }
+
+  /** Sends `request` to the utility process; resolves with its answer (a failure if it is not running or dies first). */
+  request(request: Request): Promise<Outcome> {
+    const child = this.child;
+    if (!child || this.stopping) return Promise.resolve({ ok: false, message: this.failure ?? "The engine is not running" });
+    const id = ++this.requestSeq;
+    return new Promise<Outcome>((resolve) => {
+      this.pending.set(id, resolve);
+      child.postMessage({ type: "request", id, request } satisfies ToUtility);
+    });
+  }
 
   /** Starts the utility process (once; again after a crash). */
   start(): void {
@@ -53,15 +85,35 @@ export class EngineHost {
         return;
       }
       const m = parsed.data;
-      if (m.type === "ready") this.options.log(`engine ${m.engine} serving ${this.options.library}`);
-      else if (m.type === "failed") this.options.log(`the engine could not open the library: ${m.message}`);
-      else this.options.log("engine stopped: every write landed, the library is closed");
+      switch (m.type) {
+        case "ready":
+          this.options.log(`engine ${m.engine} serving ${this.options.library}`);
+          return;
+        case "failed":
+          this.options.log(`the engine could not open the library: ${m.message}`);
+          return;
+        case "stopped":
+          this.options.log("engine stopped: every write landed, the library is closed");
+          return;
+        case "status":
+          this.lastStatus = m.status;
+          for (const l of this.statusListeners) l(m.status);
+          return;
+        case "answer": {
+          const resolve = this.pending.get(m.id);
+          this.pending.delete(m.id);
+          resolve?.(m.outcome);
+          return;
+        }
+      }
     });
     let exited!: () => void;
     this.running = new Promise<void>((resolve) => (exited = resolve));
     child.on("exit", (code) => {
       this.child = undefined;
       exited();
+      for (const resolve of this.pending.values()) resolve({ ok: false, message: "The engine stopped before it answered. Try again." });
+      this.pending.clear();
       if (this.stopping) return;
       // Not asked to stop: it crashed or was killed. Start again; every window
       // gets a port to the new engine, and its views resend what was unanswered.
@@ -69,7 +121,14 @@ export class EngineHost {
       this.start();
       for (const wc of this.windows) this.connect(wc);
     });
-    this.post({ type: "start", library: this.options.library, appVersion: this.options.appVersion, languages: this.options.languages() });
+    this.post({
+      type: "start",
+      library: this.options.library,
+      snapshots: this.options.snapshots,
+      pdfFolder: this.options.pdfFolder(),
+      appVersion: this.options.appVersion,
+      languages: this.options.languages(),
+    });
   }
 
   /** Gives `contents` a port to the engine (and one to every later engine). */

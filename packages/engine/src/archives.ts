@@ -50,6 +50,36 @@ export async function documentContents(storage: StoragePort, id: string): Promis
   });
 }
 
+/**
+ * The documents `from` holds issued that `here` lacks or holds only as a
+ * draft, each carried as `documentContents` carries one, merged — or
+ * undefined if there are none. For a library replaced by an older copy of
+ * itself (a snapshot restored, desktop): an invoice that was sent never
+ * vanishes from it, nor leaves a gap in the numbering.
+ */
+export async function issuedMissing(
+  from: StoragePort,
+  here: (id: string) => Document | undefined,
+): Promise<ArchiveContents | undefined> {
+  const carried: ArchiveContents[] = [];
+  for (const doc of await from.listDocuments({ status: "issued" })) {
+    if (here(doc.id)?.status === "issued") continue;
+    const contents = await documentContents(from, doc.id);
+    if (contents) carried.push(contents);
+  }
+  if (carried.length === 0) return undefined;
+  const once = <T extends { id: string }>(lists: T[][]): T[] => [...new Map(lists.flat().map((r) => [r.id, r])).values()];
+  return {
+    businesses: once(carried.map((c) => c.businesses)),
+    clients: once(carried.map((c) => c.clients)),
+    documents: once(carried.map((c) => c.documents)),
+    payments: once(carried.map((c) => c.payments)),
+    designs: once(carried.map((c) => c.designs)),
+    issuedRecords: [...new Map(carried.flatMap((c) => c.issuedRecords).map((r) => [r.document.id, r])).values()],
+    assets: [...new Map(carried.flatMap((c) => c.assets).map((a) => [a.asset.hash, a])).values()],
+  };
+}
+
 async function contentsOf(
   storage: StoragePort,
   r: { businesses: Business[]; clients: Client[]; documents: Document[]; payments: Payment[]; designs: DesignRecord[] },

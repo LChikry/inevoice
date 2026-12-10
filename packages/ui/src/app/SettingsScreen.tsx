@@ -19,6 +19,11 @@ import { STARTER_DESIGNS } from "@inevoice/document";
 import { useCommand, useQuery } from "../engine";
 import { ParsedInput, TextArea, TextInput } from "../fields";
 import { ImageChooser } from "../page/images";
+import { useComputer } from "./computer";
+import { lazy, Suspense } from "react";
+
+// Desktop only ("This computer"): never in the web's first screen.
+const ThisComputer = lazy(() => import("./ThisComputer").then((m) => ({ default: m.ThisComputer })));
 import { parseDecimal } from "@inevoice/core";
 
 /**
@@ -28,6 +33,7 @@ import { parseDecimal } from "@inevoice/core";
  */
 export function SettingsScreen() {
   const library = useQuery({ type: "directory" });
+  const computer = useComputer();
   // New drafts start in this design; a saved one (DS1) as well as a starter.
   const savedDesigns = useQuery({ type: "designs" })?.designs ?? [];
   const run = useCommand();
@@ -291,6 +297,11 @@ export function SettingsScreen() {
           {b.numbering.series.length === 0 ? ` (series ${defaultSeries("invoice").template})` : null}
         </p>
       </section>
+      {computer ? (
+        <Suspense fallback={null}>
+          <ThisComputer />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { business, client, draft, issued, issueWrites } from "./fixtures";
 import { ChangesetRejected } from "./port";
-import { SqliteStorage } from "./sqlite";
+import { LIBRARY_SCHEMA_VERSION, SqliteStorage } from "./sqlite";
 
 /**
  * What the SQLite adapter guarantees beyond the contract suite: a library
@@ -104,5 +104,49 @@ describe("a write SQLite refuses", () => {
     await store.apply({ writes: [{ op: "put", table: "clients", record: client("good") }] });
     expect((await store.listClients()).map((c) => c.id)).toEqual(["good"]);
     store.close();
+  });
+});
+
+describe("the library file's schema version", () => {
+  it("is written into a new file", () => {
+    const file = freshFile();
+    new SqliteStorage(file).close();
+    const db = new DatabaseSync(file);
+    expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(LIBRARY_SCHEMA_VERSION);
+    db.close();
+  });
+
+  it("refuses a file a newer Inevoice made, and leaves it as it was", () => {
+    const file = freshFile();
+    const db = new DatabaseSync(file);
+    db.exec(`PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION + 1}; CREATE TABLE later (x TEXT)`);
+    db.close();
+    expect(() => new SqliteStorage(file)).toThrow(/newer version of Inevoice/);
+    const after = new DatabaseSync(file);
+    expect(after.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(LIBRARY_SCHEMA_VERSION + 1);
+    // Not turned into a library: none of the library's tables were added.
+    expect(after.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r["name"])).toEqual(["later"]);
+    expect(after.prepare("PRAGMA journal_mode").get()?.["journal_mode"]).toBe("delete");
+    after.close();
+  });
+
+  it("refuses a file that is not a database", () => {
+    const file = freshFile();
+    const fsw = fs as unknown as { writeFileSync(path: string, data: string): void };
+    fsw.writeFileSync(file, "not a database, but long enough to have a header of sorts ".repeat(20));
+    expect(() => new SqliteStorage(file)).toThrow();
+  });
+});
+
+describe("closing", () => {
+  it("resolves once the file is closed, after what was applied before", async () => {
+    const file = freshFile();
+    const store = new SqliteStorage(file);
+    const applied = store.apply({ writes: [{ op: "put", table: "businesses", record: business() }] });
+    await store.close();
+    await applied;
+    // Closed: the WAL was checkpointed into the file and removed.
+    const fse = fs as unknown as { existsSync(path: string): boolean };
+    expect(fse.existsSync(`${file}-wal`)).toBe(false);
   });
 });

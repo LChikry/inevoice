@@ -8,3 +8,12 @@ export { RenderBench } from "./next/RenderBench";
 export { AppShell, parseRoute, type Route } from "./app/AppShell";
 export { StorageError } from "./app/StorageError";
 export { DocumentScreen } from "./page/DocumentScreen";
+export {
+  ComputerContext,
+  useComputer,
+  type ComputerLibrary,
+  type LibraryStatus,
+  type Outcome,
+  type SnapshotInfo,
+  type SnapshotKind,
+} from "./app/computer";

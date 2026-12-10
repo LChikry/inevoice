@@ -51,7 +51,7 @@ download (Windows on ARM also runs `x64` builds under emulation).
 **No GitHub repository yet** (decision 14). Work and commit locally, running
 the gate before every commit; tasks that need GitHub say so and wait.
 
-## Hand-off — where the work stands (2026-11-25, after DT1)
+## Hand-off — where the work stands (2026-12-10, after DT2)
 
 Read this first if you are picking the plan up. Agents have run M2 → SV2 and
 closed PV1–PV3 at the owner's request ("implement the plan; commit, review
@@ -61,12 +61,14 @@ independent. Everything is on `main`; the gate is green (see the newest log
 entry for the counts and the bundle). The app is the v3 app, at the root URL.
 
 **Done:** M2, M4, M5, P1, P2 (the 300-line budget is open — see below), P3
-on the web (desktop PDF/A waits for DT2), V1, Q3, Q2, PV1–PV3, SV2, SV3,
-SV4, DS1–DS4, DT1 (the desktop app: `pnpm build`, then `pnpm start:desktop`).
-First-screen JS is 148.7 kB gzip (the entry and the chunks it preloads;
-ARCHITECTURE invariant 50; DS4's log said 147.5, but its own commit rebuilt on
-2026-11-25 gives 148.7 chunk for chunk — DT1 added nothing); the gate
-holds it under 150, which is now close.
+on the web (desktop PDF/A needs the native compiler: DT10), V1, Q3, Q2, PV1–PV3, SV2, SV3,
+SV4, DS1–DS4, DT1 (the desktop app: `pnpm build`, then `pnpm start:desktop`),
+DT2 (snapshots and their restore, the issued-PDF folder, the schema version).
+First-screen JS is 149.7 kB gzip (the entry and the chunks it preloads;
+ARCHITECTURE invariant 50; 148.7 after DT1, DT2 added 1.0 kB — the error
+screen's snapshot recovery; "This computer" loads lazily, desktop only);
+the gate holds it under 150: **0.3 kB of room** — the next first-screen
+addition needs a cut first (or a raised ceiling, argued in the log).
 **Evals** (`evals/`, `pnpm eval`) are part of the gate: they guard the
 defects that are major regressions or bad experiences, or that keep coming
 back — not every defect (CLAUDE.md › Verifying, the owner's rule).
@@ -106,6 +108,15 @@ Left: VoiceOver on the register, "Add to the page" and the import dialog
 (the owner's); at 4× throttling, typing at 300 lines still waits over
 500 ms for 7 keystrokes in 120 (the compile itself); the harness's search
 timing in headless Chrome (below).
+
+**Left by DT2 (2026-12-10; see its log entry).** (1) The native folder
+dialog was not seen (the live run stubbed it). (2) Windows and Linux paths,
+and MSIX's virtualised `userData` (DT8). (3) From the critique (26/40):
+relative times ("2 hours ago"), an action button in the folder-problem
+toast, an older snapshot to choose on the error screen (only the newest is
+offered), long folder paths abbreviated, and undo for "Stop saving
+copies". (4) VoiceOver on the card, the notice and the error screen
+(owner's).
 
 **Left by DT1 (2026-11-25; see its log entry).** (1) Windows and Linux:
 not launched (CI waits on R0; the VMs are DT4's); the desktop evals skip
@@ -184,12 +195,12 @@ bundled (precached: ARCHITECTURE invariant 40) or on demand like the CJK ones
 (decision 26), and the CJK fallbacks must stay after any choice. Write the
 storage change as a decision in this file first.
 
-**Next, in order:** DT2–DT5 (DT10 any time after DT1; before A1 if A1
+**Next, in order:** DT3–DT5 (DT10 any time after DT1; before A1 if A1
 should calibrate on it) → A1–A3 (A1 also gets: a
 design change compiles the whole document, ~75 ms of the ~100 ms a theme
 control takes — `evals/design.perf.ts`; the desktop's cold start is
 `evals/desktop.perf.ts`).
-Owner-blocked: R0, DT6–DT9, A4's decisions, P3's upstream issue, deleting
+Owner-blocked: R0's branch protection (its CI workflow and templates are an agent's, but pushing them is the owner's call), DT6–DT9, A4's decisions, P3's upstream issue, deleting
 `spikes/typst/` (the owner has an uncommitted edit there: never touch it).
 SV1 stays "in progress" for its open measurements (60 fps, throttled
 run, VoiceOver); SV2's leftovers are in its 2026-11-09 log entry.
@@ -224,7 +235,7 @@ exactly as the PDF (ARCHITECTURE invariant 44).
 | **Phase 2 — one renderer** | | | |
 | P1 | Design model → Typst, starter designs at parity | M1 | done |
 | P2 | Render module (Typst host) from the spike | P1 | done (300-line budget open) |
-| P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | done on the web (desktop PDF/A with DT2; upstream issue: **Owner**) |
+| P3 | PDF export on Typst, annexes, PDF/A on desktop | P2 | done on the web (desktop PDF/A needs the native compiler: with DT10; upstream issue: **Owner**) |
 | P4 | Retire react-pdf and the HTML variants | — | merged into V1 |
 | **Phase 3 — Page view** | | | |
 | PV1 | Page canvas: pages, zoom, rendering | P2, M4 | done |
@@ -243,7 +254,7 @@ exactly as the PDF (ARCHITECTURE invariant 44).
 | DS4 | Design gallery | DS3 | done |
 | **Phase 6 — desktop** | | | |
 | DT1 | Electron shell, security baseline, utility process | M4 | done (CI on Windows/Linux waits on R0) |
-| DT2 | Backups, issued-PDF folder, crash-consistent library (adapter done in DT1) | DT1, M3 | todo |
+| DT2 | Backups, issued-PDF folder, crash-consistent library (adapter done in DT1) | DT1, M3 | done 2026-12-10 (leftovers in its log entry) |
 | DT3 | Native integration | DT1 | todo |
 | DT4 | Installers for all three OSes, unsigned | DT1 | todo |
 | DT5 | Updates: automatic on Windows/Linux, a notice on macOS | DT4 | todo |
@@ -1451,6 +1462,61 @@ migrate.
 **Done when.** Contract suite green on SQLite; killing the app mid-write leaves
 a consistent database; a snapshot restores; issued PDFs appear in the folder.
 
+**Found while investigating (2026-12-10).** (a) `node:sqlite`'s `backup()`
+(Node ≥ 22.16, and Electron 45's Node 24) runs on Node's thread pool: from a
+read-only connection of its own, in one step, it copied an 82 MB library in
+152 ms while the event loop kept ticking and another connection kept
+writing — a consistent copy that neither blocks nor waits for the engine
+(probe). (b) Restoring a snapshot replaces the library with an older one:
+invoices issued since would vanish, leaving a gap in the numbering and no
+record of a PDF that was sent. They are carried into the restored library
+(the archive import M5 built). (c) The snapshots matter most when the
+library cannot be opened at all; the "could not open your data" screen
+must offer them. (d) A number's template may hold `/` (`2026/0001`): a
+file name is made from it, never a path.
+
+**Acceptance checks** (written before implementing, 2026-12-10):
+1. **Snapshots.** The utility process copies the library with SQLite's
+   backup API (its own read-only connection, one step) into
+   `<userData>/Snapshots/` when the newest daily copy is over 24 h old — at
+   start and hourly while running — to a temporary name, checked with
+   `quick_check`, then renamed; it keeps the 7 newest daily copies. A copy
+   that fails leaves no file and is reported. Unit tests.
+2. **Restore.** Desktop only, in Settings › This computer: each snapshot
+   with its date, time and size; *Restore…* asks once (it names the date,
+   and says the library as it is now is kept as a snapshot and invoices
+   issued since are kept). The windows' commands settle; the utility
+   process closes the engine, copies the library aside ("before restoring"),
+   puts the snapshot in its place (no stale `-wal`/`-shm`), reopens it and
+   carries in every issued document the snapshot lacks (its issued record,
+   PDF as sent, payments, client and business); the windows reload on the
+   restored library. Unit test on real files; seen live.
+3. **Recovery.** When the library cannot be opened and a snapshot exists,
+   the error screen offers to restore the newest; the unreadable file is
+   moved into the snapshots folder, never deleted. Seen live on a corrupted
+   file.
+4. **Issued-PDF folder.** Off until the user picks a folder (a native
+   dialog, Settings › This computer). Then each issued document's PDF as
+   sent is written to `<folder>/<fiscal year>/<number>.pdf` (characters a
+   file name cannot hold replaced), through a temporary file and a rename,
+   never over another file (a name held by other bytes gets " (2)"); picking
+   a folder also writes those issued before. A write that fails is shown
+   with a next step (a notice and the Settings card) and tried again at the
+   next issue or start. The choice is kept in `<userData>/settings.json`,
+   validated when read. Unit tests; seen live: LS-001 issued, its PDF in
+   the folder.
+5. **Killed mid-write.** The app killed (`kill -9`, main and utility
+   process) while text is being typed: on the next start the library passes
+   `PRAGMA integrity_check` and holds everything typed at least a second
+   before the kill. Eval (data loss is what evals are for).
+6. **Schema version.** The library file carries `PRAGMA user_version = 1`;
+   a file with a higher one is refused, unchanged, with a message saying a
+   newer Inevoice made it. Unit test.
+7. Every new message is validated where it arrives (main ↔ utility by
+   schema, IPC payloads by hand, `settings.json` by schema); main still
+   carries no record (ARCHITECTURE 60): snapshot and folder status only.
+8. The gate, the evals, and a live run of the built desktop app.
+
 ### DT3 — Native integration
 
 **Do.** Native menus with shortcuts, single-instance lock, window state saved,
@@ -1661,6 +1727,71 @@ owner's target users), optional EIN on the business.
 
 Newest first. One entry per closed task: date, task, what changed, what was
 measured, what could not be verified, follow-ups.
+
+- **2026-12-10 — DT2 closed: snapshots and their restore, the issued-PDF
+  folder, a crash-consistent library.** Done alone (review not
+  independent: my own diff against CLAUDE.md and the acceptance checks,
+  with probes; the `impeccable` critique by two subagents). *Acceptance
+  checks:* written first, in DT2's task text (1–8), with what the
+  investigation found (a–d). *Built:* `Snapshots` (`apps/desktop/src/utility/snapshots.ts`:
+  SQLite's backup API from a read-only connection, one step, to a
+  `.partial-` name, `quick_check`, renamed; daily at start + 15 s and
+  hourly, manual, and "before restoring"; keeps 7 / 5 / 3), restore
+  (the library moved aside as a "before restoring" snapshot — or
+  `unreadable-…` when it cannot be read —, the snapshot copied in, and
+  the documents issued since carried back by `Engine.carryIssued`, M5's
+  archive import over `issuedMissing`), `PdfFolder` (`<folder>/<fiscal
+  year>/<number>.pdf`, file names made safe, temp + rename, never over
+  other bytes, catch-up at start and when chosen, every failure with a
+  next step), `Settings` (`<userData>/settings.json`, zod), the schema
+  version (`PRAGMA user_version = 1`; a newer file refused unchanged),
+  `SqliteStorage.close()`. Main ↔ utility gained requests and a status
+  (schemas), main a folder dialog and "Show in Finder" (`showItemInFolder`,
+  never `openPath`: it could launch an app bundle); the window gets
+  `window.inevoice.library` (`ComputerLibrary`, `@inevoice/ui`'s
+  `computer.ts`). UI: Settings › "This computer" (the PDF folder; the
+  snapshots, each with its date, kind and size, *Restore…* asking once
+  in place), a notice after a restore with *Undo restore* (restores the
+  "before restoring" copy), and the "could not open your data" screen
+  offering the newest snapshot. *Found by running it:* Electron's Node 24
+  refuses `backup()`'s `rate: -1` (Node 22.21 in the tests took it):
+  2³¹−1 pages instead (ARCHITECTURE 66); a read-only check of a WAL
+  snapshot left `-wal`/`-shm` in the snapshots folder, and a read-write
+  check of a damaged library deleted the `-wal` beside it — snapshots are
+  checked read-write, the library read-only, the kept copy sealed to
+  `journal_mode = DELETE` (68; a unit test caught the second); a restore
+  that failed was lost when the windows reloaded — it is now in the
+  status; the error was shown twice when a snapshot failed; dates came out
+  in the system's French (now en-GB, as Settings' months). *Measured*
+  (live, the built app on this Mac): a snapshot 4–41 ms for 172 KB–9.5 MB;
+  a restore ~116 ms seen from main, the library reopened in 2–8 ms;
+  first-screen JS 149.7 kB gzip (+1.0: the error screen's recovery; the
+  card and notice are a lazy chunk, 2.2 kB, loaded on desktop only — an
+  eager import first measured 150.9 and failed the gate). *Seen live:* a
+  daily snapshot ~15 s after start; LS-001 issued with a PDF folder chosen
+  → `2026/KESTREL-26-0001.pdf` (`%PDF-1.7`); the folder renamed away → a
+  notice and the card's problem, then caught up when it came back;
+  restoring a manual snapshot; a corrupted library → the error screen →
+  restored, the register back; the confirm's focus and Escape; the notice
+  aligned with the page column. No CSP violations; the log held only the
+  expected "could not open". *Evals:* `desktop-library.eval.ts` — killed
+  with `SIGKILL` (every app process) while typing, three rounds: the
+  library passes `integrity_check` and holds what was typed 1.2 s before
+  (with a 3 s write delay put back into the storage it failed: "holds
+  Instrumentation run 02 one"); a snapshot restored goes back, keeps the
+  invoice issued since (number, record, PDF) and undoes (with the carry
+  removed it failed: no "1 document issued since was kept").
+  `desktop.helpers.ts` shares the launch. *Gate:* 948 tests in 61 files,
+  typecheck, build, 11 evals and the bundle check, green. *Critique:*
+  26/40 (`impeccable`, two isolated subagents); fixed: the error screen's
+  hierarchy (restoring is the primary action, focused), the notice with
+  Undo after a restore, the confirm (Cancel focused, Escape, focus back
+  to its row, the copy), accessible names for each row's *Restore…*, a
+  status for "Snapshot taken.", no folder toast over Settings. *Not
+  verified:* the native folder dialog (stubbed); Windows, Linux and MSIX
+  paths; VoiceOver; a first start after a reboot. *Follow-ups:* the
+  hand-off's "Left by DT2"; P3's desktop PDF/A moves to DT10 (it needs the
+  native compiler; DT2 never held it).
 
 - **2026-11-27 — R0, owner's step: the public repository.** The repository
   is public at github.com/LChikry/inevoice, `origin`, `main` pushed (the

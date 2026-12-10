@@ -66,3 +66,31 @@ body {
   font: inherit;
   cursor: pointer;
 }
+
+
+/* The error screen's buttons: one size, one focus ring (the app's own
+   button styles are not loaded with it). */
+.storage-state .btn-primary {
+  font: inherit;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid #1f46c4;
+  background: #1f46c4;
+  color: #fff;
+  cursor: pointer;
+}
+
+.storage-state button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.storage-state button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1f46c4;
+}
+
+.storage-state .storage-state-actions + .storage-state-details {
+  margin-top: 20px;
+}

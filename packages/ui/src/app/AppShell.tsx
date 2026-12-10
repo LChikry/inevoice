@@ -1,12 +1,16 @@
-import { useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { useUndoShortcuts } from "../engine";
 import { DocumentScreen } from "../page/DocumentScreen";
 import { ClientsScreen } from "./ClientsScreen";
 import { Home } from "./Home";
 import { SettingsScreen } from "./SettingsScreen";
+import { useComputer } from "./computer";
 import { useQuery } from "../engine";
 import { Setup } from "./Setup";
 import { ErrorBoundary, ErrorNotices } from "../errors";
+
+// Desktop only, and only after a restore: never in the web's first screen.
+const RestoredNotice = lazy(() => import("./ThisComputer").then((m) => ({ default: m.RestoredNotice })));
 
 /**
  * The v3 app: Home (every document), a document in the Page view, clients,
@@ -31,6 +35,7 @@ function subscribe(cb: () => void) {
 
 export function AppShell({ base }: { base: string }) {
   useUndoShortcuts();
+  const computer = useComputer();
   const hash = useSyncExternalStore(subscribe, () => location.hash, () => "");
   const route = parseRoute(hash, base);
   const library = useQuery({ type: "directory" });
@@ -66,6 +71,12 @@ export function AppShell({ base }: { base: string }) {
       ) : null}
       <ErrorNotices />
       <main className="app-main">
+        {/* Desktop: after a snapshot was restored, what happened and the way back. */}
+        {computer && route.name !== "doc" ? (
+          <Suspense fallback={null}>
+            <RestoredNotice />
+          </Suspense>
+        ) : null}
         {/* Keyed by route: leaving a region that failed starts it afresh. */}
         {route.name === "doc" ? (
           <ErrorBoundary key={route.id} region="this document" id="document" wayOut={{ label: "Back to documents", go: () => navigate("home") }}>

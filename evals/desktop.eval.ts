@@ -1,10 +1,10 @@
-import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { itemTitle, launch as launchIn, LIBRARY, LS001, openDrawn } from "./desktop.helpers";
 
 /**
  * The desktop app's evals (PLAN DT1), on what `pnpm build` last built in
@@ -20,11 +20,6 @@ import { fileURLToPath } from "node:url";
  * bundle does not carry, and no invoice could be issued.
  */
 
-const APP = fileURLToPath(new URL("../apps/desktop/", import.meta.url));
-const ELECTRON = join(APP, "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron");
-const LIBRARY = fileURLToPath(new URL("./.fixtures/library.zip", import.meta.url));
-const LS001 = "doc-ls-001";
-
 test.skip(process.platform !== "darwin", "the desktop evals launch the macOS Electron binary");
 
 let profile: string;
@@ -33,27 +28,7 @@ test.beforeEach(() => {
 });
 test.afterEach(() => rmSync(profile, { recursive: true, force: true }));
 
-async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await _electron.launch({ executablePath: ELECTRON, args: [APP, `--user-data-dir=${profile}`], cwd: APP });
-  const page = await app.firstWindow();
-  return { app, page };
-}
-
-/** The Page view of `doc`, its pages drawn — or the reason they were not. */
-async function openDrawn(page: Page, doc: string): Promise<void> {
-  await page.evaluate((id) => (location.hash = `#/doc/${id}`), doc);
-  const failed = page.getByText("could not be drawn");
-  await expect(page.locator(".pv-field").first().or(failed)).toBeAttached({ timeout: 30_000 });
-  expect(await failed.allTextContents(), "the page's error instead of its pages").toEqual([]);
-}
-
-/** The `nth` line's title, as its field box on the page announces it (`Item: …`). */
-function itemTitle(page: Page, nth: number): Promise<string> {
-  return page.evaluate((i) => {
-    const box = [...document.querySelectorAll(".pv-field")].filter((e) => e.getAttribute("aria-label")?.startsWith("Item: "))[i];
-    return box?.getAttribute("aria-label")?.slice("Item: ".length) ?? "";
-  }, nth);
-}
+const launch = (): Promise<{ app: ElectronApplication; page: Page }> => launchIn(profile);
 
 test("opens LS-001 and draws its pages, edits it through the engine, keeps the edit over a restart", async () => {
   let { app, page } = await launch();
@@ -117,6 +92,7 @@ test("keeps its security baseline in the running app", async () => {
   expect(await page.evaluate(() => [typeof (globalThis as { require?: unknown }).require, typeof (globalThis as { process?: unknown }).process])).toEqual(["undefined", "undefined"]);
   expect(await page.evaluate(() => Object.keys((window as unknown as { inevoice: object }).inevoice).sort())).toEqual([
     "connectEngine",
+    "library",
     "onEngineFailed",
     "onQuit",
     "platform",

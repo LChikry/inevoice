@@ -1,19 +1,24 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, session, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { createWriteStream, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { APP_ORIGIN, APP_SCHEME, IPC, isSettleId } from "../shared/bridge";
+import { APP_ORIGIN, APP_SCHEME, IPC, isFolderName, isSettleId, isSnapshotId } from "../shared/bridge";
+import type { Outcome } from "../shared/library";
 import { EngineHost } from "./engineHost";
 import { appMenu } from "./menu";
 import { contentType, policyFor, resolveAppFile } from "./protocol";
 import { isAppUrl, lockContents, lockSession, windowPreferences } from "./security";
+import { Settings } from "./settings";
 
 /**
  * The main process: windows, menus, the app protocol and the utility
  * process's life — nothing else. It never holds a record nor relays a
  * command: a window's engine traffic goes over a port straight to the
  * utility process (`EngineHost`). Updates (DT5) and native dialogs (DT3)
- * join it here.
+ * join it here. Of the library's snapshots and the issued-PDF folder
+ * (DT2) it relays status and requests, chooses the folder (a native
+ * dialog) and keeps that choice (`settings.json`); the work is the utility
+ * process's.
  */
 
 const t0 = performance.now();
@@ -74,9 +79,13 @@ async function run(): Promise<void> {
   app.on("web-contents-created", (_e, contents) => lockContents(contents, log));
 
   const library = join(app.getPath("userData"), "library.sqlite");
+  const snapshotsFolder = join(app.getPath("userData"), "Snapshots");
+  const settings = new Settings(join(app.getPath("userData"), "settings.json"), log);
   const engine = new EngineHost({
     entry: UTILITY,
     library,
+    snapshots: snapshotsFolder,
+    pdfFolder: () => settings.current.pdfFolder,
     appVersion: app.getVersion(),
     languages: () => app.getPreferredSystemLanguages(),
     log,
@@ -93,6 +102,71 @@ async function run(): Promise<void> {
   };
   ipcMain.on(IPC.connectEngine, (event) => {
     if (fromApp(event)) engine.connect(event.sender);
+  });
+
+  // ---- the library's snapshots and the issued-PDF folder (DT2) ----
+  const refused: Outcome = { ok: false, message: "Refused" };
+  engine.onStatus((status) => {
+    for (const win of BrowserWindow.getAllWindows()) if (!win.webContents.isDestroyed()) win.webContents.send(IPC.libraryStatusChanged, status);
+  });
+  ipcMain.handle(IPC.libraryStatus, (event) => (fromApp(event) ? (engine.status ?? { snapshots: [], pdfFolder: { path: settings.current.pdfFolder } }) : undefined));
+  ipcMain.handle(IPC.takeSnapshot, (event) => (fromApp(event) ? engine.request({ type: "takeSnapshot" }) : refused));
+  ipcMain.handle(IPC.restoreSnapshot, async (event, raw: unknown): Promise<Outcome> => {
+    if (!fromApp(event) || !isSnapshotId(raw)) return refused;
+    log(`restoring the snapshot ${raw}`);
+    // Every window's commands answered (so written) before the library is replaced.
+    await settleWindows();
+    const outcome = await engine.request({ type: "restore", snapshot: raw });
+    log(outcome.ok ? `restored ${raw}` : `could not restore ${raw}: ${outcome.message}`);
+    // The library changed under every window: each starts again on it.
+    for (const win of BrowserWindow.getAllWindows()) if (!win.webContents.isDestroyed()) win.webContents.reload();
+    return outcome;
+  });
+  ipcMain.handle(IPC.choosePdfFolder, async (event): Promise<Outcome> => {
+    if (!fromApp(event)) return refused;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const options = {
+      title: "Folder for issued PDFs",
+      buttonLabel: "Choose",
+      message: "Inevoice saves a copy of each issued invoice's PDF here, in a folder per year.",
+      properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory">,
+      ...(settings.current.pdfFolder ? { defaultPath: settings.current.pdfFolder } : {}),
+    };
+    const chosen = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const path = chosen.filePaths[0];
+    if (chosen.canceled || !path) return { ok: true };
+    try {
+      settings.set({ pdfFolder: path });
+    } catch (err) {
+      return { ok: false, message: `The choice could not be kept: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    log(`issued PDFs go to ${path}`);
+    return engine.request({ type: "pdfFolder", path });
+  });
+  ipcMain.handle(IPC.stopPdfFolder, async (event): Promise<Outcome> => {
+    if (!fromApp(event)) return refused;
+    try {
+      settings.set({ pdfFolder: null });
+    } catch (err) {
+      return { ok: false, message: `The choice could not be kept: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    log("issued PDFs are no longer copied");
+    return engine.request({ type: "pdfFolder", path: null });
+  });
+  ipcMain.on(IPC.showFolder, (event, raw: unknown) => {
+    if (!fromApp(event) || !isFolderName(raw)) return;
+    // Only main's own paths: the page names which folder, never where. Shown
+    // in the file manager, never opened: `openPath` would launch an app
+    // bundle (a folder on macOS) that an edited settings.json named.
+    const status = engine.status;
+    if (raw === "snapshots") {
+      const newest = status?.snapshots[0];
+      shell.showItemInFolder(newest ? join(snapshotsFolder, newest.id) : snapshotsFolder);
+    } else {
+      const folder = settings.current.pdfFolder;
+      const last = status?.pdfFolder.path === folder ? status?.pdfFolder.last : undefined;
+      if (folder) shell.showItemInFolder(last ? join(folder, last) : folder);
+    }
   });
   if (__DEV_TOOLS__) {
     ipcMain.handle(IPC.resetLibrary, async (event) => {

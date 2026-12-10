@@ -1,5 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { ENGINE_PORT_MESSAGE, IPC, isFailureMessage, isSettleId, type DesktopBridge } from "../shared/bridge";
+import {
+  ENGINE_PORT_MESSAGE,
+  IPC,
+  isFailureMessage,
+  isLibraryStatus,
+  isOutcome,
+  isSettleId,
+  isSnapshotId,
+  type DesktopBridge,
+} from "../shared/bridge";
+import type { ComputerLibrary, LibraryStatus, Outcome } from "../shared/library";
 
 /**
  * The preload (sandboxed, isolated from the page): the one door between
@@ -20,6 +30,37 @@ ipcRenderer.on(IPC.enginePort, (event) => {
 
 const platform = process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux";
 
+/** An invoke whose answer is an `Outcome`; anything else main could send is a failure, said. */
+async function outcomeOf(channel: string, ...args: unknown[]): Promise<Outcome> {
+  try {
+    const raw: unknown = await ipcRenderer.invoke(channel, ...args);
+    return isOutcome(raw) ? raw : { ok: false, message: "Inevoice gave an answer it could not read. Try again." };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+const library: ComputerLibrary = {
+  platform,
+  async status() {
+    const raw: unknown = await ipcRenderer.invoke(IPC.libraryStatus);
+    return isLibraryStatus(raw) ? raw : { snapshots: [], pdfFolder: { path: null } };
+  },
+  onStatus(listener: (status: LibraryStatus) => void) {
+    const on = (_e: unknown, raw: unknown) => {
+      if (isLibraryStatus(raw)) listener(raw);
+    };
+    ipcRenderer.on(IPC.libraryStatusChanged, on);
+    return () => void ipcRenderer.removeListener(IPC.libraryStatusChanged, on);
+  },
+  takeSnapshot: () => outcomeOf(IPC.takeSnapshot),
+  restoreSnapshot: (id: string) =>
+    isSnapshotId(id) ? outcomeOf(IPC.restoreSnapshot, id) : Promise.resolve({ ok: false, message: "Not a snapshot" }),
+  choosePdfFolder: () => outcomeOf(IPC.choosePdfFolder),
+  stopPdfFolder: () => outcomeOf(IPC.stopPdfFolder),
+  showFolder: (which: "snapshots" | "pdf") => ipcRenderer.send(IPC.showFolder, which),
+};
+
 const bridge: DesktopBridge = {
   platform,
   versions: { app: __APP_VERSION__, electron: process.versions.electron ?? "", chrome: process.versions.chrome ?? "" },
@@ -39,6 +80,7 @@ const bridge: DesktopBridge = {
         .finally(() => ipcRenderer.send(IPC.settled, raw));
     });
   },
+  library,
   ...(__DEV_TOOLS__ ? { dev: { resetLibrary: () => ipcRenderer.invoke(IPC.resetLibrary) as Promise<void> } } : {}),
 };
 

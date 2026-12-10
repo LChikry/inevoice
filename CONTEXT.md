@@ -205,6 +205,22 @@ a port of its own, never through main.
 (`library.sqlite` in the app's data folder). On the web the library is the
 IndexedDB database `"inevoice"`.
 
+**Snapshot** (desktop) — a whole copy of the **library file**, made by the
+app once a day (the last 7 kept) or when the user asks, in the
+`Snapshots` folder beside it. **Restoring** one puts the library back as it
+was then: the library it replaces is kept as a "before restoring"
+snapshot, and every document issued since is carried in, so restoring
+never loses an invoice that was sent. Not a **backup** (one file the user
+saves and carries; restoring it merges).
+
+**Issued-PDF folder** (desktop) — a folder the user chooses where the app
+also saves a copy of each issued document's **PDF as sent**, by fiscal
+year (`2026/KESTREL-26-0001.pdf`). Off until chosen; never writes over a
+file. The library keeps the PDF either way.
+
+**This computer** — the Settings card for what belongs to the machine,
+not to the library: snapshots and the issued-PDF folder (desktop only).
+
 **Command** — one user intention sent to the engine (`editDocument`,
 `issue`, `undo`…), validated where it enters. Answered once its change is
 durable; a refused command changes nothing.

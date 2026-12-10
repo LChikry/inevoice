@@ -60,13 +60,26 @@ export class SqliteStorage implements StoragePort {
   private seq = 0;
   private readonly feed = new ChangeFeed();
   private closed = false;
+  private closing: Promise<void> | undefined;
   private readonly statements = new Map<string, StatementSync>();
 
-  /** `path`: the library's file, made if missing; `":memory:"` for tests. */
+  /**
+   * `path`: the library's file, made if missing; `":memory:"` for tests.
+   * Throws, leaving the file as it was, when it is not a library this
+   * version can read (a newer Inevoice made it).
+   */
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     try {
+      // Read before anything is written: a newer file is left exactly as it is.
+      const version = Number(this.db.prepare("PRAGMA user_version").get()?.["user_version"] ?? 0);
+      if (version > LIBRARY_SCHEMA_VERSION) {
+        throw new Error(
+          `This library was made by a newer version of Inevoice (library version ${version}; this one reads up to ${LIBRARY_SCHEMA_VERSION}). Install the newer version to open it.`,
+        );
+      }
       this.db.exec(SCHEMA);
+      if (version < LIBRARY_SCHEMA_VERSION) this.db.exec(`PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION}`);
       this.device = this.ensureDeviceId();
     } catch (err) {
       this.db.close();
@@ -295,11 +308,17 @@ export class SqliteStorage implements StoragePort {
     return this.feed.subscribe(listener);
   }
 
-  /** Closes the file once the changesets already applied have committed. */
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    void this.queue.then(() => this.db.close());
+  /**
+   * Closes the file once the changesets already applied have committed;
+   * resolves when it is closed (its WAL checkpointed into it), so the file
+   * can then be copied or replaced.
+   */
+  close(): Promise<void> {
+    if (!this.closing) {
+      this.closed = true;
+      this.closing = this.queue.then(() => this.db.close());
+    }
+    return this.closing;
   }
 
   private ensureOpen(): void {
@@ -360,6 +379,15 @@ const TABLE: Record<Table, string> = {
   assets: "assets",
   designs: "designs",
 };
+
+/**
+ * The library file's schema version (`PRAGMA user_version`). A file with a
+ * higher one was made by a newer Inevoice and is refused, untouched. Until
+ * the first public alpha (A4) a change to the tables may start the file
+ * afresh; from then on, raising this comes with a migration from every
+ * earlier version, tested on files the older builds made.
+ */
+export const LIBRARY_SCHEMA_VERSION = 1;
 
 /**
  * The library's tables. Until the first public alpha a change here may start

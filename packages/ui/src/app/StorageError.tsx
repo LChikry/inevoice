@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useSnapshotRecovery } from "./computer";
 
 /*
  * The whole screen while stored data cannot be used. Every other screen reads
@@ -9,13 +10,14 @@ import { useRef, useState } from "react";
  * the text — so a screen reader says what happened, not only "Try again".
  */
 
-function TryAgain({ describedBy }: { describedBy: string }) {
+function TryAgain({ describedBy, primary, disabled }: { describedBy: string; primary: boolean; disabled: boolean }) {
   return (
     <button
       type="button"
-      className="btn-primary"
-      autoFocus
-      aria-describedby={describedBy}
+      className={primary ? "btn-primary" : "btn-ghost"}
+      autoFocus={primary}
+      aria-describedby={primary ? describedBy : undefined}
+      disabled={disabled}
       onClick={() => window.location.reload()}
     >
       Try again
@@ -43,18 +45,46 @@ export function StorageError({ details, hint }: { details: string; hint?: string
     }
   };
 
+  // Desktop, with a snapshot: restoring it is the way out ("Try again" cannot mend a damaged file).
+  const recovery = useSnapshotRecovery();
   return (
     <main className="storage-state">
       <h1 id="storage-state-title">Inevoice could not open your data</h1>
-      <p id="storage-state-body">
-        Nothing was deleted. Try again{hint ? ` — ${hint}` : ""}. If it keeps happening, copy the
-        details below into a bug report.
-      </p>
+      {recovery ? (
+        <p id="storage-state-body">
+          Nothing was deleted. Inevoice made a snapshot of your library on {recovery.taken}: restoring it opens your library as
+          it was then, and the file that could not be opened is kept with the snapshots.
+        </p>
+      ) : (
+        <p id="storage-state-body">
+          Nothing was deleted. Try again{hint ? ` — ${hint}` : ""}. If it keeps happening, copy the details below into a bug report.
+        </p>
+      )}
+      {recovery?.problem ? <p role="alert">{recovery.problem}</p> : null}
+      <div className="storage-state-actions">
+        {recovery ? (
+          <button
+            type="button"
+            className="btn-primary"
+            autoFocus
+            aria-describedby="storage-state-title storage-state-body"
+            disabled={recovery.busy}
+            onClick={recovery.restore}
+          >
+            {recovery.busy ? "Restoring…" : "Restore this snapshot"}
+          </button>
+        ) : null}
+        <TryAgain describedBy="storage-state-title storage-state-body" primary={!recovery} disabled={recovery?.busy ?? false} />
+        {recovery ? (
+          <button type="button" className="btn-ghost" aria-label={`${recovery.reveal.label}: the snapshots folder`} onClick={recovery.reveal.go}>
+            {recovery.reveal.label}
+          </button>
+        ) : null}
+      </div>
       <pre className="storage-state-details" ref={detailsRef}>
         {details}
       </pre>
       <div className="storage-state-actions">
-        <TryAgain describedBy="storage-state-title storage-state-body" />
         <button type="button" className="btn-ghost" onClick={() => void copyDetails()}>
           {copy === "copied"
             ? "Copied"

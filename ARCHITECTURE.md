@@ -90,7 +90,9 @@ packages/render      the render module: typst.ts (WASM) host, its worker,
 packages/pdf         PDF files from Typst pages: annexes stamped and merged,
                      the PDF as sent, cut back into parts (pdf-lib)
 packages/ui          the views (React), talking only to the engine: app/
-                     (shell, Home, clients, business, backup), page/ (the Page
+                     (shell, Home, clients, business, backup; "This
+                     computer" — desktop only, lazy, over the
+                     `ComputerLibrary` the desktop provides), page/ (the Page
                      view: canvas, in-place editor, line tools, annexes, issue,
                      the Design tab — the theme editor),
                      sheet/ (the Sheet view: grid, keyboard, Columns panel,
@@ -99,9 +101,11 @@ apps/web             the web application: Root, the engine and render workers,
                      names, the dev seed (the worked example itself is
                      `@inevoice/ui/dev`, shared with the desktop)
 apps/desktop         the desktop application (Electron, DT1): main (windows,
-                     menu, the app protocol, the utility process's life),
+                     menu, the app protocol, the utility process's life,
+                     settings.json, the folder chooser),
                      preload (the `window.inevoice` bridge), utility (engine +
-                     SQLite + issue renderer), renderer (the same packages/ui;
+                     SQLite + issue renderer, snapshots, the issued-PDF
+                     folder — DT2), renderer (the same packages/ui;
                      the page's render worker); build.mjs
 spikes/typst         rendering-engine spike (not built; see its README)
 ```
@@ -443,7 +447,8 @@ the part they protect — when a task removes one, it removes it here too.
     first screen (176.6 kB gzip with the chunks it preloads; 140.8 kB with
     it, 2026-11-17). Code that must run on import belongs in `apps/web` or
     `ui`, which keep side effects. `evals/bundle.check.ts` holds the size
-    in the gate.
+    in the gate. Views only the desktop shows (`ThisComputer.tsx`) load
+    lazily behind `useComputer()`, so the web never fetches them.
 
 ### The desktop (`apps/desktop`, DT1)
 
@@ -484,6 +489,32 @@ the part they protect — when a task removes one, it removes it here too.
     `bannerFont`) or by `?url` (fonts and WASM, read from the utility's own
     `assets/`). Issuing failed this way (DT1; the desktop eval issues
     LS-001).
+66. **A snapshot never waits for the engine, nor the engine for it.**
+    The utility process copies the library with `node:sqlite`'s `backup()`
+    from a read-only connection of its own, in one step (`rate` =
+    2^31 − 1: Electron's Node 24 refuses `-1`, which Node 22 — the tests'
+    — accepts), on Node's thread pool; in WAL mode that step reads one
+    committed state while the engine writes on. Copying through the
+    engine's own connection, or in many steps, would see a transaction
+    the engine holds across `await`s, or restart on every write.
+67. **Restoring a snapshot carries in what was issued since.** The
+    library is replaced by an older copy of itself, so every document
+    the replaced library holds issued and the snapshot lacks (or holds as
+    a draft) comes back with its issued record, PDF as sent, payments,
+    client and business (`Engine.carryIssued`): an invoice that was sent
+    never vanishes and the numbering keeps no gap. Swapping the file alone
+    loses them (the desktop library eval fails).
+68. **Nothing in the snapshots folder is deleted but by the count kept.**
+    The library a restore replaces is kept (`before-restore-…`, or
+    `unreadable-…` with its `-wal`, never listed, never pruned). A
+    corrupt library is checked read-only: a read-write open of a file
+    that is not a database deletes the `-wal` beside it. A snapshot is
+    checked read-write: a read-only connection to a WAL file leaves
+    `-wal`/`-shm` behind (both probed).
+69. **Main shows a folder; it never opens one.** "Show in Finder" is
+    `shell.showItemInFolder`, on main's own paths (the snapshots folder,
+    the chosen PDF folder from `settings.json`): `openPath` on a path an
+    edited settings file names would launch an app bundle.
 
 ### The database's name
 

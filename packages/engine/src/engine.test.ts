@@ -766,6 +766,33 @@ describe("backups and .invoice packages (M5)", () => {
     expect(other.doc(second).status).toBe("issued");
     expect(report.notices.join(" ")).toMatch(/issued elsewhere as ACME-26-0002/);
   });
+
+  it("carries into an older copy of the library the documents issued since, and nothing else (a snapshot restored, DT2)", async () => {
+    const { h, issued, second } = await library();
+    // The snapshot: the library as it was before `second` was issued.
+    const older = await harness(new MemoryStorage({ deviceId: "dev-a" }));
+    await older.ok({ type: "importArchive", file: (await h.ok({ type: "exportLibrary" })) as Blob });
+    expect(await older.engine.carryIssued(h.storage)).toBeUndefined(); // nothing issued since
+
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "title"], value: "Report" } });
+    await h.ok({ type: "editDocument", id: second, edit: { op: "set", path: ["lines", 0, "tax"], value: { category: "S", rate: "20" } } });
+    expect(await h.ok({ type: "issue", id: second, acceptWarnings: false })).toBe("ACME-26-0002");
+    const third = (await h.ok({ type: "duplicateDocument", id: issued })) as string;
+    expect(await h.ok({ type: "issue", id: third, acceptWarnings: false })).toBe("ACME-26-0003");
+    // A draft made since is not carried: restoring is going back to the snapshot.
+    const draftSince = (await h.ok({ type: "duplicateDocument", id: issued })) as string;
+
+    const report = await older.engine.carryIssued(h.storage);
+    expect(report).toEqual({ documents: 2, problems: [] });
+    expect(older.doc(second)).toEqual(h.doc(second)); // the draft there is now issued, as here
+    expect(older.doc(third)).toEqual(h.doc(third)); // absent there, carried
+    expect(older.library().documents.map((d) => d.id)).not.toContain(draftSince);
+    const record = await older.storage.get("issuedRecords", third);
+    expect(new TextDecoder().decode((await older.engine.readAsset(record!.pdf))!.bytes)).toBe(`%PDF-1.7 ACME-26-0003 ${third}`);
+    // The numbering goes on from the last number issued, not from the snapshot's.
+    const next = (await older.ok({ type: "duplicateDocument", id: issued })) as string;
+    expect(await older.ok({ type: "issue", id: next, acceptWarnings: false })).toBe("ACME-26-0004");
+  });
 });
 
 describe("designs (DS1, PLAN decision 27)", () => {

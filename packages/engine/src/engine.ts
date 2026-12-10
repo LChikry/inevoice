@@ -45,7 +45,7 @@ import {
 } from "@inevoice/document";
 import { readArchive, writeArchive } from "@inevoice/formats";
 import { ChangesetRejected, type StoragePort, type Write } from "@inevoice/storage";
-import { documentContents, libraryContents, planImport, type ImportPlan } from "./archives";
+import { documentContents, issuedMissing, libraryContents, planImport, type ImportPlan } from "./archives";
 import {
   applyPatches,
   enablePatches,
@@ -1203,6 +1203,26 @@ export class Engine {
     if (!contents) throw refuse("notFound", "That document is not here");
     const file = await writeArchive(kind, contents, { appVersion: this.appVersion, createdAt: new Date(this.now()).toISOString() });
     return { ok: true, value: file };
+  }
+
+  /**
+   * After this library replaced a newer copy of itself (a snapshot restored,
+   * desktop, PLAN DT2): brings in every document `from` — that newer copy —
+   * holds issued and this library lacks or holds only as a draft, with its
+   * issued record, PDF as sent, payments, client and business, as an
+   * import would. Nothing else of `from` comes back: restoring is going
+   * back. Says how many documents came in (issued here now) and what was
+   * left out; undefined when there was nothing to carry.
+   */
+  async carryIssued(from: StoragePort): Promise<{ documents: number; problems: ImportReport["problems"] } | undefined> {
+    const contents = await issuedMissing(from, (id) => this.records.documents.get(id));
+    if (!contents) return undefined;
+    const file = await writeArchive("backup", contents, { appVersion: this.appVersion, createdAt: new Date(this.now()).toISOString() });
+    const result = await this.importArchive(file);
+    if (!result.ok) throw new Error(result.error.message);
+    const report = result.value as ImportReport;
+    const documents = contents.documents.filter((d) => this.records.documents.get(d.id)?.status === "issued").length;
+    return { documents, problems: report.problems };
   }
 
   private async importArchive(file: Blob): Promise<CommandResult> {

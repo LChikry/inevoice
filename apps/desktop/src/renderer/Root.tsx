@@ -1,5 +1,5 @@
 import { EngineClient } from "@inevoice/engine";
-import { AppShell, armThrow, EngineProvider, RenderBench, RenderProvider, reportError, StorageError } from "@inevoice/ui";
+import { AppShell, armThrow, ComputerContext, EngineProvider, RenderBench, RenderProvider, reportError, StorageError } from "@inevoice/ui";
 import "@inevoice/ui/page.css";
 import "@inevoice/ui/app.css";
 import { useEffect, useState } from "react";
@@ -39,6 +39,15 @@ export function Root() {
         setFailure(n.message);
       } else console.info("[engine]", n.message);
     });
+    // A copy that could not be saved in the issued-PDF folder is said where the user is, not only in Settings.
+    let saidProblem: string | undefined;
+    const offStatus = window.inevoice.library.onStatus((s) => {
+      const problem = s.pdfFolder.problem;
+      // Not while Settings is open: its "This computer" card says it already.
+      const inSettings = location.hash.startsWith("#/settings");
+      if (problem !== undefined && problem !== saidProblem && !inSettings) reportError(new Error(problem), "the issued-PDF folder");
+      saidProblem = problem;
+    });
     const offFailed = window.inevoice.onEngineFailed((message) => {
       reportError(new Error(message), "library", { inline: true });
       setFailure(message);
@@ -46,6 +55,7 @@ export function Root() {
     return () => {
       offConn();
       offNotice();
+      offStatus();
       offFailed();
     };
   }, []);
@@ -57,13 +67,17 @@ export function Root() {
       </RenderProvider>
     );
   }
-  if (failure) return <StorageError details={failure} />;
-  if (!connected) return <div className="loading">Loading…</div>;
-  return (
-    <EngineProvider client={client}>
-      <RenderProvider createWorker={createRenderWorker}>
-        <AppShell base="#" />
-      </RenderProvider>
-    </EngineProvider>
-  );
+  // The library's snapshots and the issued-PDF folder (DT2): Settings, and the error screen's way out.
+  let screen;
+  if (failure) screen = <StorageError details={failure} />;
+  else if (!connected) screen = <div className="loading">Loading…</div>;
+  else
+    screen = (
+      <EngineProvider client={client}>
+        <RenderProvider createWorker={createRenderWorker}>
+          <AppShell base="#" />
+        </RenderProvider>
+      </EngineProvider>
+    );
+  return <ComputerContext.Provider value={window.inevoice.library}>{screen}</ComputerContext.Provider>;
 }
